@@ -194,5 +194,12 @@
     "sequence": 15,
     "date": "2026-11-30",
     "description": "按官方文档更新 DeepSeek Harness 桌面客户端的提供商配置和排错步骤，并为 DeepSeek Chat 出站适配 Harness 的输出上限和默认存储字段。"
+  },
+  {
+    "version": "v0.2.26-mr-261130w16",
+    "upstream": "0.2.26",
+    "sequence": 16,
+    "date": "2026-11-30",
+    "description": "密钥分组弹窗按添加分组区四行记录的高度显示，路由区等高，切换分类、搜索与详情时保持尺寸。"
   }
 ]

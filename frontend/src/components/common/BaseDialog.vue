@@ -4,7 +4,7 @@
       <div
         v-if="show"
         class="modal-overlay"
-        :class="{ 'modal-overlay-fill': fillHeight }"
+        :class="{ 'modal-overlay-contained': !bodyScroll }"
         :style="zIndexStyle"
         :aria-labelledby="dialogId"
         role="dialog"
@@ -66,7 +66,7 @@ interface Props {
   show: boolean
   title: string
   width?: DialogWidth
-  fillHeight?: boolean
+  bodyScroll?: boolean
   closeOnEscape?: boolean
   closeOnClickOutside?: boolean
   showCloseButton?: boolean
@@ -79,6 +79,7 @@ interface Emits {
 
 const props = withDefaults(defineProps<Props>(), {
   width: 'normal',
+  bodyScroll: true,
   closeOnEscape: true,
   closeOnClickOutside: false,
   showCloseButton: true,
@@ -169,17 +170,16 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
-.modal-overlay-fill {
+.modal-overlay-contained {
   height: 100vh;
   height: 100dvh;
 }
 
-.modal-overlay-fill > .modal-content {
-  height: 100%;
-  max-height: none;
+.modal-overlay-contained > .modal-content {
+  max-height: 100%;
 }
 
-.modal-overlay-fill .modal-body {
+.modal-overlay-contained .modal-body {
   @apply flex min-h-0 flex-col overflow-hidden;
 }
 </style>

@@ -2,16 +2,16 @@
   <BaseDialog
     :show="show"
     :title="t('keys.routing.editTitle')"
-    width="full"
-    fill-height
+    width="wide"
+    :body-scroll="false"
     :close-on-escape="!saving"
     :show-close-button="!saving"
     @close="emit('close')"
   >
-    <div data-test="key-group-dialog" class="flex min-h-0 flex-1 flex-col" :aria-busy="saving">
-      <p class="mb-3 shrink-0 truncate text-sm font-medium text-gray-600 dark:text-gray-300" :title="keyName">{{ keyName }}</p>
+    <div data-test="key-group-dialog" class="grid min-h-0 flex-1 grid-cols-1 grid-rows-[auto_minmax(0,1fr)]" :aria-busy="saving">
+      <p class="mb-2 truncate text-sm font-medium text-gray-600 dark:text-gray-300" :title="keyName">{{ keyName }}</p>
 
-      <div v-show="detailId === null" class="flex min-h-0 flex-1 flex-col">
+      <div class="col-start-1 row-start-2 flex min-h-0 flex-col" :class="detailId !== null && 'opacity-0'" :inert="detailId !== null">
         <div class="mb-3 grid shrink-0 grid-cols-2 gap-1 rounded-xl bg-gray-100 p-1 dark:bg-dark-900 md:hidden">
           <button type="button" class="key-group-section" :aria-pressed="section === 'routes'" aria-controls="key-group-routes" data-test="view-key-group-routes" @click="section = 'routes'">
             {{ t('keys.routing.selectedGroups') }} <span class="ml-1 tabular-nums">{{ modelValue.length }}</span>
@@ -21,8 +21,8 @@
           </button>
         </div>
 
-        <div class="key-group-columns grid min-h-0 flex-1 grid-cols-1 grid-rows-[minmax(0,1fr)] gap-6 md:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
-          <section id="key-group-routes" class="key-group-routes min-w-0 overflow-y-auto overscroll-contain" :class="section !== 'routes' && 'hidden md:block'" aria-labelledby="key-group-routes-title">
+        <div class="grid min-h-0 flex-1 grid-cols-1 grid-rows-[minmax(0,1fr)] gap-6 md:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
+          <section id="key-group-routes" class="key-group-routes col-start-1 row-start-1 min-w-0 overflow-y-auto overscroll-contain" :class="section !== 'routes' && 'invisible md:visible'" aria-labelledby="key-group-routes-title">
             <div class="mb-3 flex items-center justify-between gap-2">
               <h4 id="key-group-routes-title" class="text-sm font-semibold text-gray-900 dark:text-white">{{ t('keys.routing.selectedGroups') }}</h4>
               <span class="text-xs tabular-nums text-gray-500 dark:text-gray-400" :aria-label="t('keys.routing.selectedCount', { count: modelValue.length })">{{ modelValue.length }}/{{ MAX_KEY_GROUPS }}</span>
@@ -57,13 +57,13 @@
             <p v-if="routes.length" class="mt-3 text-xs leading-5 text-gray-500 dark:text-gray-400">{{ t('keys.routing.billingHint') }}</p>
           </section>
 
-          <section id="key-group-options" class="key-group-options min-w-0 flex-col" :class="section === 'add' ? 'flex' : 'hidden md:flex'" aria-labelledby="key-group-options-title">
+          <section id="key-group-options" class="key-group-options col-start-1 row-start-1 flex min-h-0 min-w-0 flex-col md:col-start-2" :class="section !== 'add' && 'invisible md:visible'" aria-labelledby="key-group-options-title">
             <div class="shrink-0">
-              <div class="mb-3 flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
-                <h4 id="key-group-options-title" class="text-sm font-semibold text-gray-900 dark:text-white">{{ t('keys.routing.addGroup') }}</h4>
-                <span class="text-xs text-gray-500 dark:text-gray-400">{{ t('keys.routing.addHint') }}</span>
+              <div class="mb-2 flex items-center justify-between gap-2">
+                <h4 id="key-group-options-title" class="shrink-0 text-sm font-semibold text-gray-900 dark:text-white">{{ t('keys.routing.addGroup') }}</h4>
+                <span :role="atLimit ? 'status' : undefined" class="min-w-0 truncate text-xs text-gray-500 dark:text-gray-400">{{ t(atLimit ? 'keys.routing.limitReached' : 'keys.routing.addHint', { count: MAX_KEY_GROUPS }) }}</span>
               </div>
-              <fieldset class="mb-3 grid min-w-0 grid-cols-2 gap-2">
+              <fieldset class="mb-2 grid min-w-0 grid-cols-2 gap-2">
                 <legend class="sr-only">{{ t('keys.providerLabel') }}</legend>
                 <label v-for="category in categories" :key="category.provider" class="min-w-0">
                   <input type="radio" class="peer sr-only" name="key-group-provider" :value="category.provider" :checked="activeProvider === category.provider" :disabled="saving" @change="chooseProvider(category.provider)" />
@@ -80,11 +80,10 @@
                 <Icon name="search" size="sm" class="shrink-0 text-gray-500 dark:text-gray-400" aria-hidden="true" />
                 <input v-model="searchText" type="search" autocomplete="off" data-test="key-group-search" class="min-w-0 flex-1 bg-transparent text-sm text-gray-900 outline-none placeholder:text-gray-500 dark:text-gray-100 dark:placeholder:text-dark-400" :aria-label="t('keys.searchGroup')" :placeholder="t('keys.searchGroup')" :disabled="saving" />
               </label>
-              <p v-if="atLimit" role="status" class="mb-2 text-xs text-gray-500 dark:text-gray-400">{{ t('keys.routing.limitReached', { count: MAX_KEY_GROUPS }) }}</p>
             </div>
-            <div ref="optionResults" class="key-group-results min-h-0 shrink-0 rounded-xl">
+            <div ref="optionResults" class="key-group-results min-h-0 overflow-y-auto overscroll-contain rounded-xl">
               <ul v-if="filteredOptions.length" role="list" class="divide-y divide-gray-100 overflow-clip rounded-xl border border-gray-200 dark:divide-dark-700 dark:border-dark-700">
-                <li v-for="option in filteredOptions" :key="option.value" :data-group-id="option.value" class="flex min-w-0 items-center gap-2 px-2 py-1.5">
+                <li v-for="option in filteredOptions" :key="option.value" :data-group-id="option.value" class="key-group-option flex min-w-0 items-center gap-2 px-2">
                   <PlatformIcon :platform="option.platform" class="shrink-0 text-gray-500 dark:text-gray-400" aria-hidden="true" />
                   <button type="button" class="key-group-description" data-test="show-key-group-details" :title="option.label" :disabled="saving" @click="showDetails(option.value, $event)">
                     <span class="block truncate">{{ option.label }}</span>
@@ -110,7 +109,7 @@
         </div>
       </div>
 
-      <div v-if="detailId !== null" class="min-h-0 space-y-4 overflow-y-auto overscroll-contain" data-test="key-group-details">
+      <div v-if="detailId !== null" class="key-group-details col-start-1 row-start-2 min-h-0 space-y-4 overflow-y-auto overscroll-contain" data-test="key-group-details">
         <button type="button" class="btn btn-secondary btn-sm gap-1.5" data-test="back-to-key-groups" :disabled="saving" @click="closeDetails">
           <Icon name="chevronLeft" size="sm" aria-hidden="true" /> {{ t('keys.routing.backToGroups') }}
         </button>
@@ -301,8 +300,24 @@ async function addFromDetails() {
 </script>
 
 <style scoped>
-.key-group-columns {
-  container-type: size;
+.key-group-options {
+  --key-group-row-height: 3.5rem;
+  --key-group-results-height: calc(4 * var(--key-group-row-height) + 2px);
+}
+
+.key-group-results {
+  block-size: var(--key-group-results-height);
+  scrollbar-gutter: stable;
+}
+
+.key-group-option {
+  block-size: var(--key-group-row-height);
+}
+
+/* Only the available groups column sets the height of the shared grid row. */
+.key-group-routes,
+.key-group-details {
+  contain: size;
 }
 
 .key-group-routes {
@@ -313,21 +328,18 @@ async function addFromDetails() {
   display: none;
 }
 
-.key-group-options {
-  @apply overflow-y-auto overscroll-contain;
-  scrollbar-gutter: stable;
-}
-
-/* Keep the filters in view when there is enough space for both filters and results. */
-@container (min-height: 18rem) {
+/* A short window scrolls the controls and results together. */
+@media (max-height: 33rem) {
   .key-group-options {
-    overflow: visible;
-    scrollbar-gutter: auto;
+    @apply overflow-y-auto overscroll-contain;
+    scrollbar-gutter: stable;
   }
 
   .key-group-results {
-    @apply shrink overflow-y-auto overscroll-contain;
-    scrollbar-gutter: stable;
+    @apply shrink-0 overflow-visible;
+    block-size: auto;
+    min-block-size: var(--key-group-results-height);
+    scrollbar-gutter: auto;
   }
 }
 
@@ -360,11 +372,11 @@ async function addFromDetails() {
 }
 
 .key-group-category {
-  @apply flex h-full cursor-pointer items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-2 py-2 text-sm font-semibold text-gray-800 transition-colors hover:border-primary-300 peer-checked:border-primary-500 peer-checked:bg-primary-50/70 peer-checked:ring-1 peer-checked:ring-primary-500 peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-primary-500 peer-disabled:opacity-50 dark:border-dark-600 dark:bg-dark-800 dark:text-gray-100 dark:peer-checked:border-primary-500 dark:peer-checked:bg-primary-500/10;
+  @apply flex h-full cursor-pointer items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-2 py-1.5 text-sm font-semibold text-gray-800 transition-colors hover:border-primary-300 peer-checked:border-primary-500 peer-checked:bg-primary-50/70 peer-checked:ring-1 peer-checked:ring-primary-500 peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-primary-500 peer-disabled:opacity-50 dark:border-dark-600 dark:bg-dark-800 dark:text-gray-100 dark:peer-checked:border-primary-500 dark:peer-checked:bg-primary-500/10;
 }
 
 .key-group-search {
-  @apply mb-3 flex h-10 items-center gap-2 rounded-lg border border-gray-200 bg-gray-50 px-3 focus-within:border-primary-500 dark:border-dark-600 dark:bg-dark-900;
+  @apply mb-2 flex h-9 items-center gap-2 rounded-lg border border-gray-200 bg-gray-50 px-3 focus-within:border-primary-500 dark:border-dark-600 dark:bg-dark-900;
 }
 
 .key-group-added {
