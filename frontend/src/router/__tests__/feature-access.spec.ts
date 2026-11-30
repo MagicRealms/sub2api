@@ -17,8 +17,10 @@ const routerHarness = vi.hoisted(() => ({
 
 const authStore = vi.hoisted(() => ({
   checkAuth: vi.fn(),
+  refreshUser: vi.fn(),
   isAuthenticated: true,
   isAdmin: false,
+  isTester: false,
   isSimpleMode: false,
   hasPendingAuthSession: false,
 }))
@@ -118,8 +120,11 @@ describe('feature route guard', () => {
   })
 
   beforeEach(() => {
+    authStore.checkAuth.mockReset()
+    authStore.refreshUser.mockReset()
     authStore.isAuthenticated = true
     authStore.isAdmin = false
+    authStore.isTester = false
     authStore.isSimpleMode = false
     appStore.publicSettingsLoaded = false
     appStore.cachedPublicSettings = null
@@ -127,6 +132,38 @@ describe('feature route guard', () => {
     appStore.showError.mockReset()
     getPlatformCatalog.mockReset().mockResolvedValue(ADMIN_PLATFORM_CATALOG)
     resetPlatformCatalog()
+  })
+
+  it('waits for the startup profile and rejects a cached tester who was demoted', async () => {
+    authStore.isTester = true
+    const profile = createDeferred<{ role: string }>()
+    authStore.checkAuth.mockReturnValue(profile.promise)
+    const { navigation, next } = runGuard({ requiresTester: true }, '/tester/monitor')
+
+    expect(next).not.toHaveBeenCalled()
+    profile.resolve({ role: 'user' })
+    await navigation
+
+    expect(authStore.refreshUser).not.toHaveBeenCalled()
+    expect(next).toHaveBeenCalledWith('/dashboard')
+  })
+
+  it('opens monitoring when a fresh profile confirms the tester role', async () => {
+    authStore.refreshUser.mockResolvedValue({ role: 'tester' })
+    const { navigation, next } = runGuard({ requiresTester: true }, '/tester/monitor')
+    await navigation
+
+    expect(authStore.refreshUser).toHaveBeenCalledOnce()
+    expect(next).toHaveBeenCalledWith()
+  })
+
+  it('leaves monitoring closed if the current role cannot be checked', async () => {
+    authStore.isTester = true
+    authStore.refreshUser.mockRejectedValue(new Error('offline'))
+    const { navigation, next } = runGuard({ requiresTester: true }, '/tester/monitor')
+    await navigation
+
+    expect(next).toHaveBeenCalledWith('/dashboard')
   })
 
   it('waits for the first public-settings request before deciding payment access', async () => {

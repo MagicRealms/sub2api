@@ -109,7 +109,7 @@ export const useAuthStore = defineStore('auth', () => {
    * Call this on app startup to restore session
    * Also starts auto-refresh and immediately fetches latest user data
    */
-  function checkAuth(): void {
+  function checkAuth(): Promise<User> | undefined {
     const savedToken = localStorage.getItem(AUTH_TOKEN_KEY)
     const savedUser = localStorage.getItem(AUTH_USER_KEY)
     const savedRefreshToken = localStorage.getItem(REFRESH_TOKEN_KEY)
@@ -124,7 +124,8 @@ export const useAuthStore = defineStore('auth', () => {
         tokenExpiresAt.value = savedExpiresAt ? parseInt(savedExpiresAt, 10) : null
 
         // Immediately refresh user data from backend (async, don't block)
-        refreshUser().catch((error) => {
+        const userRefresh = refreshUser()
+        void userRefresh.catch((error) => {
           console.error('Failed to refresh user on init:', error)
         })
 
@@ -136,6 +137,7 @@ export const useAuthStore = defineStore('auth', () => {
         if (savedRefreshToken && tokenExpiresAt.value !== null) {
           scheduleTokenRefreshAt(tokenExpiresAt.value)
         }
+        return userRefresh
       } catch (error) {
         console.error('Failed to parse saved user data:', error)
         clearAuth({ preservePendingAuthSession: true })

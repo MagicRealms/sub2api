@@ -1,5 +1,5 @@
 <template>
-  <AppLayout :header-title="t('tester.title')" :header-subtitle="t('tester.description')">
+  <AppLayout v-if="canView" :header-title="t('tester.title')" :header-subtitle="t('tester.description')">
     <div class="space-y-5" :aria-busy="loading">
       <section class="rounded-2xl border border-primary-200 bg-gradient-to-br from-primary-50 via-white to-emerald-50 p-5 dark:border-primary-800/60 dark:from-dark-800 dark:via-dark-800 dark:to-primary-950/30">
         <div class="flex flex-wrap items-start justify-between gap-4">
@@ -13,7 +13,7 @@
               <Icon :name="exporting ? 'refresh' : 'download'" size="sm" class="mr-1.5" :class="exporting && 'animate-spin'" />
               {{ t(exporting ? 'tester.exportingData' : 'tester.exportData') }}
             </button>
-            <TesterHistoryResetButton :disabled="loading" @reset="afterReset" />
+            <TesterHistoryResetButton :disabled="loading" @reset="afterReset" @access-denied="accessDenied = true" />
             <button class="btn btn-primary" :disabled="loading" @click="load">{{ t('tester.refresh') }}</button>
           </div>
         </div>
@@ -109,14 +109,16 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useRoute, useRouter } from 'vue-router'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import Icon from '@/components/icons/Icon.vue'
 import Select from '@/components/common/Select.vue'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import TesterHistoryResetButton from '@/components/user/TesterHistoryResetButton.vue'
 import { useAppStore } from '@/stores/app'
+import { useAuthStore } from '@/stores/auth'
 import { apiClient } from '@/api/client'
 import { keysAPI, usageAPI } from '@/api'
 import { getTesterSnapshot, type TesterMetric, type TesterSnapshot } from '@/api/tester'
@@ -125,7 +127,12 @@ import type { ApiKey, UsageLog, UserErrorRequest, PaginatedResponse } from '@/ty
 import { saveAs } from 'file-saver'
 
 const { t } = useI18n()
+const route = useRoute()
+const router = useRouter()
 const appStore = useAppStore()
+const authStore = useAuthStore()
+const accessDenied = ref(false)
+const canView = computed(() => authStore.isAuthenticated && authStore.isTester && !accessDenied.value)
 const snapshot = ref<TesterSnapshot | null>(null)
 const period = ref<TesterPeriod>('today')
 const keyId = ref<number | null>(null)
@@ -182,7 +189,7 @@ const detailEntries = computed(() => {
   ]
 })
 async function loadMoreKeys() {
-  if (keysLoading) return
+  if (keysLoading || !canView.value) return
   keysLoading = true
   try {
     const result = await keysAPI.list(keyPage + 1, 100, undefined, { signal: keyController.signal })
@@ -194,6 +201,7 @@ async function loadMoreKeys() {
   finally { keysLoading = false }
 }
 async function load() {
+  if (!canView.value) return
   if (keysFailed.value) void loadMoreKeys()
   controller?.abort()
   controller = new AbortController()
@@ -218,12 +226,19 @@ async function load() {
     errors.value = failed?.data.items || []
     hasNext.value = page.value * 20 < (usage?.total ?? failed?.data.total ?? 0)
     loadFailed.value = false
-  } catch { if (!signal.aborted && current === seq) loadFailed.value = true }
+  } catch (error) {
+    if (signal.aborted || current !== seq) return
+    if ((error as { status?: number } | null)?.status === 403) {
+      accessDenied.value = true
+    } else {
+      loadFailed.value = true
+    }
+  }
   finally { if (current === seq) loading.value = false }
 }
 async function exportReport() {
   const current = snapshot.value
-  if (!current || exporting.value) return
+  if (!current || exporting.value || !canView.value) return
   exporting.value = true
   const controller = new AbortController()
   exportController = controller
@@ -349,6 +364,21 @@ function afterReset(visibleAfter: string) {
   page.value = 1
   void load()
 }
+function cancelRequests() {
+  controller?.abort()
+  exportController?.abort()
+  keyController.abort()
+  seq++
+}
+
+watch(canView, allowed => {
+  if (allowed) return
+  cancelRequests()
+  void router.replace(authStore.isAuthenticated
+    ? '/dashboard'
+    : { path: '/login', query: { redirect: route.fullPath } })
+}, { immediate: true })
+
 onMounted(() => { void load(); void loadMoreKeys() })
-onUnmounted(() => { controller?.abort(); exportController?.abort(); keyController.abort(); seq++ })
+onUnmounted(cancelRequests)
 </script>

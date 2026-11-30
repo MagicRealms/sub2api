@@ -1,13 +1,22 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
+import { reactive } from 'vue'
 import TesterMonitorView from '../TesterMonitorView.vue'
 
+const auth = reactive({ isAuthenticated: true, isTester: true })
+const router = vi.hoisted(() => ({ replace: vi.fn() }))
 const api=vi.hoisted(()=>({ snapshot:vi.fn(),query:vi.fn(),keys:vi.fn(),errors:vi.fn() }))
 const exportState=vi.hoisted(()=>({ saveAs:vi.fn(),success:vi.fn(),error:vi.fn(),workbook:null as any }))
 vi.mock('@/api/tester',()=>({ getTesterSnapshot:api.snapshot }))
 vi.mock('@/api',()=>({usageAPI:{query:api.query},keysAPI:{list:api.keys}}))
 vi.mock('@/api/client',()=>({apiClient:{get:api.errors}}))
 vi.mock('@/stores/app',()=>({useAppStore:()=>({showSuccess:exportState.success,showError:exportState.error})}))
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => auth }))
+vi.mock('vue-router', async importOriginal => ({
+  ...await importOriginal<typeof import('vue-router')>(),
+  useRouter: () => router,
+  useRoute: () => ({ fullPath: '/tester/monitor' }),
+}))
 vi.mock('file-saver',()=>({saveAs:exportState.saveAs}))
 vi.mock('xlsx',()=>({
   utils:{
@@ -30,6 +39,8 @@ function render() {
 }
 beforeEach(()=>{
   vi.clearAllMocks()
+  auth.isAuthenticated = true
+  auth.isTester = true
   exportState.workbook=null
   api.snapshot.mockResolvedValue(snapshot)
   api.query.mockResolvedValue({items:[],total:0})
@@ -68,6 +79,30 @@ describe('personal tester monitoring',()=>{
     expect(w.get('[role="alert"]').text()).toBe('tester.loadFailed')
     expect(w.text()).toContain('$0.320000')
   })
+  it('hides monitoring and stops its requests when the tester role is revoked', async () => {
+    const w = render()
+    await flushPromises()
+
+    auth.isTester = false
+    await flushPromises()
+
+    expect(w.text()).toBe('')
+    expect(router.replace).toHaveBeenCalledWith('/dashboard')
+    expect(api.snapshot.mock.calls[0][1].aborted).toBe(true)
+  })
+
+  it('leaves monitoring when a refresh is forbidden while the cached role is still tester', async () => {
+    const w = render()
+    await flushPromises()
+    api.snapshot.mockRejectedValueOnce({ status: 403 })
+
+    await w.findAll('button').find(button => button.text() === 'tester.refresh')!.trigger('click')
+    await flushPromises()
+
+    expect(w.text()).toBe('')
+    expect(router.replace).toHaveBeenCalledWith('/dashboard')
+  })
+
   it('exports the selected test range and model/group comparison as a workbook',async()=>{
     const w=render();await flushPromises()
     api.query.mockResolvedValueOnce({items:[{

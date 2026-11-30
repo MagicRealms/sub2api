@@ -883,11 +883,23 @@ router.beforeEach(async (to, _from, next) => {
   navigationLoading.startNavigation()
 
   const authStore = useAuthStore()
+  const loginRedirect = { path: '/login', query: { redirect: to.fullPath } }
 
   // Restore auth state from localStorage on first navigation (page refresh)
+  let initialUserRefresh: ReturnType<typeof authStore.checkAuth>
   if (!authInitialized) {
-    authStore.checkAuth()
+    initialUserRefresh = authStore.checkAuth()
     authInitialized = true
+  }
+
+  if (to.meta.requiresTester === true) {
+    const user = authStore.isAuthenticated
+      ? await (initialUserRefresh ?? authStore.refreshUser()).catch(() => null)
+      : null
+    if (user?.role !== 'tester' || !authStore.isAuthenticated) {
+      next(authStore.isAuthenticated ? '/dashboard' : loginRedirect)
+      return
+    }
   }
 
   // Set page title
@@ -975,15 +987,7 @@ router.beforeEach(async (to, _from, next) => {
   // Route requires authentication
   if (!authStore.isAuthenticated) {
     // Not authenticated, redirect to login
-    next({
-      path: '/login',
-      query: { redirect: to.fullPath } // Save intended destination
-    })
-    return
-  }
-
-  if (to.meta.requiresTester === true && !authStore.isTester) {
-    next('/dashboard')
+    next(loginRedirect)
     return
   }
 

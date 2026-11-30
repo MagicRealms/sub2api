@@ -23,7 +23,7 @@ import BaseDialog from '@/components/common/BaseDialog.vue'
 import Icon from '@/components/icons/Icon.vue'
 
 withDefaults(defineProps<{ disabled?: boolean }>(), { disabled: false })
-const emit = defineEmits<{ reset: [visibleAfter: string] }>()
+const emit = defineEmits<{ reset: [visibleAfter: string]; accessDenied: [] }>()
 const auth = useAuthStore()
 const app = useAppStore()
 const { t } = useI18n()
@@ -38,7 +38,13 @@ async function clear() {
     show.value = false
     app.showSuccess(t('tester.cleared'))
     emit('reset', result.visible_after)
-  } catch { app.showError(t('tester.clearFailed')) }
+  } catch (error) {
+    if ((error as { status?: number } | null)?.status === 403) {
+      show.value = false
+      emit('accessDenied')
+    }
+    app.showError(t('tester.clearFailed'))
+  }
   finally { busy.value = false }
 }
 </script>

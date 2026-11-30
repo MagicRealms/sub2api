@@ -54,4 +54,16 @@ describe('tester history clear control', () => {
     expect(state.error).toHaveBeenCalledWith('tester.clearFailed')
     w.unmount()
   })
+  it('closes the dialog and reports lost access when clearing is forbidden', async () => {
+    state.reset.mockRejectedValue({ status: 403 })
+    const w = render()
+
+    await w.get('button').trigger('click')
+    await w.findAll('button').find(button => button.text() === 'tester.confirmClear')!.trigger('click')
+    await flushPromises()
+
+    expect(w.emitted('accessDenied')).toEqual([[]])
+    expect(w.text()).not.toContain('tester.clearHint')
+    w.unmount()
+  })
 })
