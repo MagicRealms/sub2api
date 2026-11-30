@@ -6,7 +6,7 @@
       @click="toggle"
       :disabled="disabled"
       :aria-expanded="isOpen"
-      :aria-haspopup="true"
+      aria-haspopup="listbox"
       :id="id"
       :aria-label="ariaLabel ?? 'Select option'"
       :aria-describedby="ariaDescribedby"
@@ -51,7 +51,7 @@
         <div
           v-if="isOpen"
           ref="dropdownRef"
-          class="select-dropdown-portal"
+          class="select-dropdown-portal flex flex-col"
           :class="[instanceId]"
           :style="dropdownStyle"
           role="listbox"
@@ -61,7 +61,7 @@
           @keydown="onDropdownKeyDown"
         >
           <!-- Search input -->
-          <div v-if="isSearchable" class="select-search">
+          <div v-if="isSearchable" ref="searchRowRef" class="select-search">
             <Icon name="search" size="sm" class="text-gray-400" />
             <input
               ref="searchInputRef"
@@ -188,6 +188,7 @@ const searchQuery = ref('')
 const focusedIndex = ref(-1)
 const containerRef = ref<HTMLElement | null>(null)
 const triggerRef = ref<HTMLButtonElement | null>(null)
+const searchRowRef = ref<HTMLElement | null>(null)
 const searchInputRef = ref<HTMLInputElement | null>(null)
 const dropdownRef = ref<HTMLElement | null>(null)
 const optionsListRef = ref<HTMLElement | null>(null)
@@ -231,9 +232,7 @@ const dropdownStyle = computed(() => {
     minWidth: `${minWidth}px`,
     maxWidth: `${availableWidth}px`,
     zIndex: String(floatingLayer(containerRef.value!)),
-    maxHeight: `${Math.max(0, dropdownPosition.value === 'top' ? rect.top - viewport.top - 4 : viewport.bottom - rect.bottom - 4)}px`,
-    overflowY: 'auto',
-    overscrollBehavior: 'contain'
+    maxHeight: `${Math.max(0, dropdownPosition.value === 'top' ? rect.top - viewport.top - 4 : viewport.bottom - rect.bottom - 4)}px`
   }
 
   if (dropdownPosition.value === 'top') {
@@ -341,6 +340,7 @@ const findPrevEnabledIndex = (startIndex: number): number => {
 watch(filteredOptions, () => {
   if (!isOpen.value) return
   focusedIndex.value = findNextEnabledIndex(0)
+  calculateDropdownPosition()
   if (focusedIndex.value >= 0) scrollToFocused()
 })
 
@@ -360,13 +360,16 @@ const updateTriggerRect = () => {
   }
 }
 
-const calculateDropdownPosition = () => {
-  if (!containerRef.value) return
+const calculateDropdownPosition = (event?: Event) => {
+  if (!containerRef.value || (event?.target instanceof Node && dropdownRef.value?.contains(event.target))) return
   updateTriggerRect()
 
   nextTick(() => {
-    if (!dropdownRef.value || !triggerRect.value) return
-    const dropdownHeight = dropdownRef.value.offsetHeight || 240
+    const options = optionsListRef.value
+    if (!dropdownRef.value || !triggerRect.value || !options) return
+    const maxOptionsHeight = parseFloat(getComputedStyle(options).maxHeight)
+    const optionsHeight = Number.isFinite(maxOptionsHeight) ? Math.min(options.scrollHeight, maxOptionsHeight) : options.scrollHeight
+    const dropdownHeight = optionsHeight + (searchRowRef.value?.offsetHeight ?? 0) + 2
     const viewport = floatingViewport(containerRef.value!)
     const spaceBelow = viewport.bottom - triggerRect.value.bottom - 4
     const spaceAbove = triggerRect.value.top - viewport.top - 4
@@ -403,10 +406,11 @@ watch(isOpen, (open) => {
     }
 
     if (isSearchable.value) {
-      nextTick(() => searchInputRef.value?.focus())
+      nextTick(() => searchInputRef.value?.focus({ preventScroll: true }))
     } else {
-      nextTick(() => dropdownRef.value?.focus())
+      nextTick(() => dropdownRef.value?.focus({ preventScroll: true }))
     }
+    scrollToFocused()
     // Add scroll listener to update position
     window.addEventListener('scroll', calculateDropdownPosition, { capture: true, passive: true })
     window.addEventListener('resize', calculateDropdownPosition)
@@ -587,19 +591,19 @@ onUnmounted(() => {
 }
 
 .select-dropdown-portal .select-search {
-  @apply flex items-center gap-2 px-3 py-2;
+  @apply flex shrink-0 items-center gap-2 px-3 py-2;
   @apply border-b border-gray-100 dark:border-dark-700;
 }
 
 .select-dropdown-portal .select-search-input {
-  @apply flex-1 bg-transparent text-sm;
+  @apply min-w-0 flex-1 bg-transparent text-sm;
   @apply text-gray-900 dark:text-gray-100;
   @apply placeholder:text-gray-400 dark:placeholder:text-dark-400;
   @apply focus:outline-none;
 }
 
 .select-dropdown-portal .select-options {
-  @apply max-h-80 overflow-y-auto py-1 outline-none;
+  @apply relative min-h-0 max-h-80 overflow-x-hidden overflow-y-auto overscroll-contain py-1 outline-none;
 }
 
 .select-dropdown-portal .select-option {

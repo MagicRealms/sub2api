@@ -69,7 +69,6 @@
             <RouterLink :to="step === 'account' ? (authStore.isAuthenticated ? '/dashboard' : '/login') : '/keys'" class="mt-4 inline-flex items-center gap-1 text-sm font-medium text-primary-700 hover:text-primary-600 dark:text-primary-400">{{ t(`usageGuide.preparation.${step}.action`) }}<Icon name="arrowRight" size="sm" /></RouterLink>
           </article>
         </div>
-        <div class="mt-4 flex gap-3 rounded-xl bg-amber-50 px-4 py-3 text-sm leading-6 text-amber-800 dark:bg-amber-950/30 dark:text-amber-200"><Icon name="lightbulb" size="md" class="mt-0.5 shrink-0" /><p>{{ t('usageGuide.groupNote') }}</p></div>
       </section>
 
       <section id="clients" aria-labelledby="clients-title">
@@ -84,24 +83,29 @@
 
         <article :id="`guide-${activeClient}`" :key="activeClient" class="guide-card mt-4 overflow-hidden" :aria-label="activeClientName">
           <div class="flex flex-wrap items-center justify-between gap-4 border-b border-gray-100 px-5 py-4 dark:border-dark-800 sm:px-6">
-            <div><h3 class="font-semibold text-gray-900 dark:text-white">{{ activeClientName }}</h3><p class="mt-1 text-xs text-gray-500 dark:text-dark-400">{{ activeClient === 'cherry' ? t('usageGuide.noTerminal') : 'OpenAI Responses API' }}</p></div>
-            <div v-if="activeClient !== 'cherry'" class="flex rounded-lg bg-gray-100 p-1 dark:bg-dark-800" :aria-label="t('usageGuide.os')">
+            <div><h3 class="font-semibold text-gray-900 dark:text-white">{{ activeClientName }}</h3><p class="mt-1 text-xs text-gray-500 dark:text-dark-400">OpenAI Responses API</p></div>
+            <div v-if="activeClient !== 'harness'" class="flex rounded-lg bg-gray-100 p-1 dark:bg-dark-800" :aria-label="t('usageGuide.os')">
               <button v-for="os in operatingSystems" :key="os" type="button" :aria-pressed="activeOs === os" class="rounded-md px-3 py-1.5 text-xs font-medium" :class="activeOs === os ? 'bg-white text-gray-900 shadow-sm dark:bg-dark-600 dark:text-white' : 'text-gray-500 dark:text-dark-300'" :data-test="`os-${os}`" @click="activeOs = os">{{ os === 'windows' ? 'Windows · PowerShell' : 'macOS / Linux' }}</button>
             </div>
-            <a v-else href="https://www.cherryai.com/" target="_blank" rel="noopener noreferrer" class="guide-text-link">{{ t('usageGuide.downloadCherry') }}<Icon name="externalLink" size="sm" /></a>
+            <a v-else :href="harnessDocs" target="_blank" rel="noopener noreferrer" class="guide-text-link">{{ t('usageGuide.harness.docs') }}<Icon name="externalLink" size="sm" /></a>
           </div>
 
           <div class="space-y-6 p-5 sm:p-6">
-            <template v-if="activeClient === 'cherry'">
-              <div><h4 class="guide-step-title"><span>1</span>{{ t('usageGuide.cherry.addTitle') }}</h4><p class="guide-step-text">{{ t('usageGuide.cherry.addText') }}</p></div>
+            <template v-if="activeClient === 'harness'">
               <div>
-                <h4 class="guide-step-title"><span>2</span>{{ t('usageGuide.cherry.fieldsTitle') }}</h4>
-                <div class="mt-3 divide-y divide-gray-100 rounded-xl border border-gray-200 dark:divide-dark-700 dark:border-dark-700">
-                  <div v-for="field in cherryFields" :key="field.id" class="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:justify-between"><span class="shrink-0 text-sm text-gray-500 dark:text-dark-300">{{ field.label }}</span><div class="flex min-w-0 items-center justify-between gap-3 sm:justify-end"><code class="break-all text-sm text-gray-900 dark:text-gray-100">{{ field.value }}</code><button v-if="field.copy" type="button" class="shrink-0 rounded p-1.5 text-gray-400 hover:bg-gray-100 hover:text-primary-600 dark:hover:bg-dark-700" :aria-label="t('usageGuide.copyCode', { label: field.label })" @click="copyToClipboard(field.value)"><Icon name="copy" size="sm" /></button></div></div>
-                </div>
-                <p class="mt-3 text-xs leading-6 text-gray-500 dark:text-dark-400">{{ t('usageGuide.cherry.urlNote') }}</p>
+                <h4 class="guide-step-title"><span>1</span>{{ t('usageGuide.harness.startTitle') }}</h4>
+                <p class="guide-step-text">{{ t('usageGuide.harness.startText') }} <a href="https://nodejs.org/en/download" target="_blank" rel="noopener noreferrer" class="guide-text-link">Node.js ↗</a></p>
+                <GuideCodeBlock class="mt-3" label="Terminal" code="npx @deepseek-ai/dsh web" />
+                <p class="mt-3 text-xs leading-6 text-gray-500 dark:text-dark-400">{{ t('usageGuide.harness.localUrl') }} <code>http://127.0.0.1:3080</code></p>
               </div>
-              <div><h4 class="guide-step-title"><span>3</span>{{ t('usageGuide.cherry.chatTitle') }}</h4><p class="guide-step-text">{{ t('usageGuide.cherry.chatText') }}</p></div>
+              <div>
+                <h4 class="guide-step-title"><span>2</span>{{ t('usageGuide.harness.providerTitle') }}</h4>
+                <p class="guide-step-text">{{ t('usageGuide.harness.providerText') }}</p>
+                <div class="mt-3 divide-y divide-gray-100 rounded-xl border border-gray-200 dark:divide-dark-700 dark:border-dark-700">
+                  <div v-for="field in harnessFields" :key="field.label" class="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:justify-between"><span class="shrink-0 text-sm text-gray-500 dark:text-dark-300">{{ field.label }}</span><div class="flex min-w-0 items-center justify-between gap-3 sm:justify-end"><code class="break-all text-sm text-gray-900 dark:text-gray-100">{{ field.value }}</code><button v-if="field.copy" type="button" class="shrink-0 rounded p-1.5 text-gray-400 hover:bg-gray-100 hover:text-primary-600 dark:hover:bg-dark-700" :aria-label="t('usageGuide.copyCode', { label: field.label })" @click="copyToClipboard(field.value)"><Icon name="copy" size="sm" /></button></div></div>
+                </div>
+              </div>
+              <div><h4 class="guide-step-title"><span>3</span>{{ t('usageGuide.harness.chatTitle') }}</h4><p class="guide-step-text">{{ t('usageGuide.harness.chatText') }}</p></div>
             </template>
 
             <template v-else-if="activeClient === 'codex'">
@@ -167,12 +171,12 @@ const sections = ['prepare', 'clients', 'verify', 'faq'] as const
 const preparation = ['account', 'key', 'config'] as const
 const questions = ['key', 'model', 'auth', 'notFound', 'rate', 'balance', 'context', 'website'] as const
 const clients = [
-  { id: 'cherry', name: 'Cherry Studio', icon: 'chat' },
+  { id: 'harness', name: 'DeepSeek Harness', icon: 'chat' },
   { id: 'codex', name: 'Codex', icon: 'cube' },
   { id: 'opencode', name: 'OpenCode', icon: 'terminal' },
   { id: 'api', name: 'API / cURL', icon: 'link' }
 ] as const
-const activeClient = ref<(typeof clients)[number]['id']>('cherry')
+const activeClient = ref<(typeof clients)[number]['id']>('harness')
 const activeClientName = computed(() => clients.find(client => client.id === activeClient.value)?.name)
 const operatingSystems = ['unix', 'windows'] as const
 const activeOs = ref<(typeof operatingSystems)[number]>(/Win/i.test(navigator.userAgent) ? 'windows' : 'unix')
@@ -186,12 +190,14 @@ const baseRoot = computed(() => {
 const apiBase = computed(() => `${baseRoot.value}/v1`)
 const exampleModel = 'gpt-6.1-sol'
 const keyPlaceholder = 'YOUR_API_KEY'
-const cherryFields = computed(() => [
-  { id: 'name', label: t('usageGuide.fields.name'), value: appStore.siteName, copy: false },
-  { id: 'type', label: t('usageGuide.fields.type'), value: 'OpenAI', copy: false },
-  { id: 'url', label: 'API Host / Base URL', value: baseRoot.value, copy: true },
-  { id: 'key', label: 'API Key', value: t('usageGuide.fields.keyValue'), copy: false },
-  { id: 'model', label: 'Model ID', value: exampleModel, copy: true }
+const harnessDocs = 'https://deepseek-harness.github.io/deepseek-harness/guide/providers'
+const harnessFields = computed(() => [
+  { label: 'Provider ID', value: 'sunworld', copy: true },
+  { label: t('usageGuide.fields.name'), value: appStore.siteName, copy: false },
+  { label: 'Base URL', value: apiBase.value, copy: true },
+  { label: t('usageGuide.harness.protocol'), value: 'OpenAI Responses', copy: false },
+  { label: 'API Key', value: t('usageGuide.fields.keyValue'), copy: false },
+  { label: 'Model ID', value: exampleModel, copy: true }
 ])
 const codexConfigPath = computed(() => activeOs.value === 'windows' ? '%USERPROFILE%\\.codex\\config.toml' : '~/.codex/config.toml')
 const codexConfig = computed(() => `model_provider = "sub2api"
@@ -223,7 +229,7 @@ const responseCommand = computed(() => activeOs.value === 'windows'
   : `curl -N '${apiBase.value}/responses' \\\n+  -H "Authorization: Bearer $SUB2API_API_KEY" \\\n+  -H 'Content-Type: application/json' \\\n+  -d '{"model":"${exampleModel}","input":"Say hello in one sentence.","stream":true}'`)
 const sources = [
   { name: 'OpenAI Docs', url: 'https://developers.openai.com/codex/config-advanced/' },
-  { name: 'Cherry Studio', url: 'https://www.cherryai.com/docs/en/pre-basic/settings/providers/' },
+  { name: 'DeepSeek Harness', url: 'https://github.com/deepseek-ai/deepseek-harness#run' },
   { name: 'OpenCode', url: 'https://opencode.ai/docs/providers/' }
 ]
 </script>

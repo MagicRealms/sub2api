@@ -21,7 +21,7 @@
         />
       </span>
     </button>
-    <FloatingPanel :open="isOpen" :anchor="containerRef" align="start" match-width @close="isOpen = false; searchQuery = ''" class="select-dropdown proxy-selector-panel">
+    <FloatingPanel :open="isOpen" :anchor="containerRef" align="start" match-width :max-height="300" @close="isOpen = false; searchQuery = ''" class="select-dropdown proxy-selector-panel">
         <!-- Search and Batch Test Header -->
         <div class="select-header">
           <div class="select-search">
@@ -347,7 +347,6 @@ onUnmounted(() => {
   @apply rounded-xl;
   @apply border border-gray-200;
   @apply shadow-lg shadow-black/10;
-  @apply overflow-hidden;
 }
 
 :global(.dark .proxy-selector-panel) {
@@ -355,7 +354,7 @@ onUnmounted(() => {
 }
 
 .select-header {
-  @apply flex items-center gap-2 px-3 py-2;
+  @apply sticky top-0 z-10 flex items-center gap-2 bg-white px-3 py-2 dark:bg-dark-800;
   @apply border-b border-gray-100 dark:border-dark-700;
 }
 
@@ -378,7 +377,7 @@ onUnmounted(() => {
 }
 
 .select-options {
-  @apply max-h-60 overflow-y-auto py-1;
+  @apply py-1;
 }
 
 .select-option {

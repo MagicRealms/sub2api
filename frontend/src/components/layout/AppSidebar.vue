@@ -129,7 +129,7 @@
           <router-link
             v-for="item in personalNavItems"
             :key="item.path"
-            :to="item.path"
+            :to="{ path: item.path, query: item.query }"
             class="sidebar-link mb-1"
             :class="{ 'sidebar-link-active': isActive(item.path), 'sidebar-link-collapsed': sidebarCollapsed }"
             :title="sidebarCollapsed ? item.label : undefined"
@@ -149,7 +149,7 @@
           <router-link
             v-for="item in userNavItems"
             :key="item.path"
-            :to="item.path"
+            :to="{ path: item.path, query: item.query }"
             class="sidebar-link mb-1"
             :class="{ 'sidebar-link-active': isActive(item.path), 'sidebar-link-collapsed': sidebarCollapsed }"
             :title="sidebarCollapsed ? item.label : undefined"
@@ -208,7 +208,7 @@
 <script setup lang="ts">
 import { computed, h, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useMediaQuery } from '@vueuse/core'
-import { useRoute, useRouter } from 'vue-router'
+import { useRoute, useRouter, type LocationQueryRaw } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { useAdminSettingsStore, useAppStore, useAuthStore, useOnboardingStore } from '@/stores'
 import VersionBadge from '@/components/common/VersionBadge.vue'
@@ -222,6 +222,7 @@ import { useBatchImageAccess } from '@/composables/useBatchImageAccess'
 
 interface NavItem {
   path: string
+  query?: LocationQueryRaw
   label: string
   icon: unknown
   iconSvg?: string
@@ -296,6 +297,7 @@ const DashboardIcon = { render: () => h(WorkspaceIcon, { name: 'board' }) }
 const KeyIcon = { render: () => h(WorkspaceIcon, { name: 'key' }) }
 
 const GuideIcon = { render: () => h(WorkspaceIcon, { name: 'guide' }) }
+const ModelPlazaIcon = { render: () => h(WorkspaceIcon, { name: 'models' }) }
 
 const BatchImageIcon = { render: () => h(WorkspaceIcon, { name: 'image' }) }
 
@@ -561,6 +563,7 @@ const flagChannelMonitor = makeSidebarFlag(FeatureFlags.channelMonitor)
 const flagChannelIQ = makeSidebarFlag(FeatureFlags.channelIQ)
 const flagPayment = makeSidebarFlag(FeatureFlags.payment)
 const flagAvailableChannels = makeSidebarFlag(FeatureFlags.availableChannels)
+const flagModelPlaza = makeSidebarFlag(FeatureFlags.modelPlaza)
 const flagSubscription = makeSidebarFlag(FeatureFlags.subscription)
 
 // 购买入口文案随站点计费模式切换：仅充值 → 「充值」，仅订阅 → 「订阅」，否则「充值/订阅」。
@@ -596,6 +599,7 @@ function buildSelfNavItems(withDashboard: boolean): NavItem[] {
     { path: '/keys', label: t('nav.apiKeys'), icon: KeyIcon },
     { path: '/test-center', label: t('nav.testCenter'), icon: TestCenterIcon },
     { path: '/guide', label: t('usageGuide.nav'), icon: GuideIcon },
+    { path: '/model-plaza', query: { embedded: '1' }, label: t('nav.modelPlaza'), icon: ModelPlazaIcon, featureFlag: flagModelPlaza },
     { path: '/batch-image', label: t('nav.batchImage'), icon: BatchImageIcon, hideInSimpleMode: true, featureFlag: flagBatchImageAccess },
     ...(authStore.isTester ? [{ path: '/tester/monitor', label: t('tester.title'), icon: SignalIcon, hideInSimpleMode: true }] : []),
     { path: '/usage', label: t('nav.usage'), icon: { render: () => h(WorkspaceIcon, { name: 'analysis' }) }, hideInSimpleMode: true },

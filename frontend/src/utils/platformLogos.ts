@@ -6,6 +6,7 @@ const logos = import.meta.glob<string>('../assets/platform-logos/*.{svg,png}', {
 
 const aliases = new Map([
   ['claude', 'anthropic'],
+  ['route_relay', 'composite'],
   ['moonshot', 'kimi'],
   ['moonshotai', 'kimi'],
   ['xai', 'grok'],

@@ -34,8 +34,8 @@
       </div>
       <!-- Dropdown List -->
       <FloatingPanel
-        :open="!!(showDropdown)" :anchor="dropdownAnchorRef" align="start" match-width @close="showDropdown = false"
-        class="rounded-lg border border-gray-200 bg-white shadow-lg dark:border-dark-600 dark:bg-dark-700"
+        :open="!!(showDropdown)" :anchor="dropdownAnchorRef" align="start" match-width :max-height="260" @close="showDropdown = false"
+        class="rounded-xl border border-gray-200 bg-white shadow-lg dark:border-dark-600 dark:bg-dark-700"
       >
         <div class="sticky top-0 border-b border-gray-200 bg-white p-2 dark:border-dark-600 dark:bg-dark-700">
           <input
@@ -46,7 +46,7 @@
             @click.stop
           />
         </div>
-        <div class="max-h-52 overflow-auto">
+        <div>
           <div
             v-for="model in filteredModels"
             :key="model.value"

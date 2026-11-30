@@ -31,21 +31,21 @@ export default {
       key: { title: '创建自己的 API 密钥', text: '打开“API 密钥”，点击“创建密钥”，取个好记的名称，并选择需要使用的分组。复制生成的完整密钥。', action: '前往 API 密钥' },
       config: { title: '认准地址与模型', text: 'API Key 是刚才复制的那一串字符。Base URL 填本站 API 地址，模型名称按密钥分组支持的 Model ID 填写。', action: '查看密钥接入配置' }
     },
-    groupNote: '分组决定这把密钥可以调用哪些模型，以及对应的计费方式。请按你的使用需求选择；如果分组注明“无 Astra”，就不能用该密钥调用 Astra 模型。',
     clientsTitle: '你想用它做什么？',
-    clientsHint: '点击你使用的客户端，跟着下面的步骤配置。第一次体验聊天，可以从 Cherry Studio 开始。',
-    clientSummaries: { cherry: '聊天、问答、日常 AI 助手', codex: '让 AI 帮你阅读和编写代码', opencode: '在终端里使用 AI 编程助手', api: '接入应用或检查 API 连通性' },
-    noTerminal: '图形界面 · 按字段填写即可',
+    clientsHint: '选择你使用的客户端，按下方步骤接入本站 API。',
+    clientSummaries: { harness: '在浏览器中使用 DeepSeek 的智能体客户端', codex: '让 AI 帮你阅读和编写代码', opencode: '在终端里使用 AI 编程助手', api: '接入应用或检查 API 连通性' },
     os: '选择操作系统',
-    downloadCherry: '下载 Cherry Studio',
-    fields: { name: '服务商名称', type: '服务商类型', keyValue: '粘贴你在本站创建的完整密钥' },
-    cherry: {
-      addTitle: '安装客户端，添加一个服务商',
-      addText: '下载并安装 Cherry Studio。打开“设置 → 模型服务”，添加服务商，类型选择 OpenAI，名称可以填写本站名称。不同版本的按钮名称可能略有区别。',
-      fieldsTitle: '照着填写这些信息',
-      urlNote: '这里填写根地址，不加 /v1 或 /responses，Cherry Studio 会补齐请求路径。若使用其他客户端，请按该客户端的要求填写地址。',
-      chatTitle: '添加模型，开始第一段对话',
-      chatText: '保存密钥后，同步/获取模型并添加需要的模型；也可以手动填写上方示例 Model ID。打开服务商开关，回到聊天页，选择刚刚添加的模型，发送一句“你好”。如果版本提供 OpenAI Responses 协议选项，可选用该协议。'
+    fields: { name: '显示名称', keyValue: '粘贴你在本站创建的完整密钥' },
+    harness: {
+      docs: '官方配置文档',
+      startTitle: '启动 DeepSeek Harness',
+      startText: '安装 Node.js 后，打开终端运行下面的命令。',
+      localUrl: '浏览器会自动打开 Web 界面，也可以手动访问',
+      providerTitle: '添加本站为模型提供商',
+      providerText: '进入“设置 → 模型 → 添加模型提供商”，切换到“自定义模型 API”，按下表填写。基础 URL 保留 /v1。',
+      protocol: 'API 协议',
+      chatTitle: '选择模型并发起对话',
+      chatText: '在模型目录点击“获取可用模型”，或手动填入密钥可以调用的模型 ID。保存后返回聊天，选择刚添加的提供商和模型，发送一句“你好”。'
     },
     codex: {
       installTitle: '安装 Codex',
@@ -86,11 +86,11 @@ export default {
       key: { q: 'API Key 是什么？填登录密码可以吗？', a: 'API Key 是在本站“API 密钥”页面创建的调用凭证。请粘贴完整密钥，前后不要带空格。登录密码、其他平台的密钥都不能代替它。不要把完整密钥发给他人或放进公开截图。' },
       model: { q: '提示 model_not_allowed / model not found？', a: '先核对模型 ID 是否拼写正确，再检查这把密钥绑定的分组和模型限制。客户端展示某个模型不代表你的分组一定有权限；换成已开放的模型，或创建绑定合适分组的新密钥。' },
       auth: { q: '401 / 403，提示密钥或权限有问题？', a: '确认 API 地址指向本站，密钥来自本站且没有多余空格。再查看密钥是否停用、过期、额度用尽或被 IP 白名单限制。403 也可能来自分组或模型权限，请按完整报错排查。' },
-      notFound: { q: '404 / 路径不存在，地址到底怎么填？', a: 'Codex 和 OpenCode 示例的 Base URL 以 /v1 结尾；Cherry Studio 按本页填写根地址。不要重复拼接 /v1/v1，也不要把完整的 /v1/responses 或 /v1/chat/completions 当作普通 Base URL。不同客户端填法有区别，请使用对应教程。' },
+      notFound: { q: '404 / 路径不存在，地址到底怎么填？', a: 'DeepSeek Harness、Codex 和 OpenCode 示例的 Base URL 都以 /v1 结尾。请复制对应教程中的地址，避免重复添加 /v1 或填写完整的接口路径。' },
       rate: { q: '429、繁忙或没有可用账号，怎么办？', a: '先降低同时进行的对话或任务数量，稍后重试。检查自己的并发、速率和套餐额度。若仍持续报错，请把时间、客户端、模型和已隐藏密钥的报错信息发给管理员，以便检查渠道状态。' },
       balance: { q: '还有余额，为什么仍提示额度不足？', a: '除了账户余额，还要检查密钥自身的额度、过期时间，以及所选分组对应的订阅是否有效或达到周期上限。额度以账户、密钥和分组的实际限制共同决定。' },
       context: { q: '对话太长，提示 context_length_exceeded？', a: '新建对话，减少附带的历史内容或文件；编程客户端可先压缩上下文。调整客户端的上下文设置不会增加模型实际支持的窗口，超长对话也会增加费用。' },
-      website: { q: '能直接在 ChatGPT 官网里填这个密钥吗？', a: '请使用支持自定义 API 地址的客户端或应用，例如本页的 Cherry Studio、Codex、OpenCode。中转站账户余额用于本站 API 调用，不等同于 ChatGPT 官网会员。' }
+      website: { q: '能直接在 ChatGPT 官网里填这个密钥吗？', a: '请使用支持自定义 API 地址的客户端，例如本页的 DeepSeek Harness、Codex 或 OpenCode。本站账户余额用于本站 API 调用。' }
     },
     supportNote: '需要帮助时，请提供：发生时间、客户端名称、模型 ID、报错截图或文字。请隐藏完整 API 密钥；保留 request_id 有助于管理员定位问题。',
     sourcesNote: '按本站接入方式整理 · 客户端细节可查阅官方文档'

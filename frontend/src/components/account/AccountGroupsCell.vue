@@ -27,7 +27,7 @@
     </div>
 
     <!-- Popover 显示完整列表 -->
-    <FloatingPanel :open="showPopover" :anchor="moreButtonRef" :min-width="192" @close="showPopover = false" class="w-96 rounded-lg border border-gray-200 bg-white p-3 shadow-lg dark:border-dark-600 dark:bg-dark-800">
+    <FloatingPanel :open="showPopover" :anchor="moreButtonRef" :min-width="192" :max-height="300" @close="showPopover = false" class="w-96 rounded-xl border border-gray-200 bg-white p-3 shadow-lg dark:border-dark-600 dark:bg-dark-800">
           <div class="mb-2 flex items-center justify-between">
             <span class="text-xs font-medium text-gray-500 dark:text-gray-400">
               {{ t('admin.accounts.groupCountTotal', { count: groups.length }) }}
@@ -41,7 +41,7 @@
               </svg>
             </button>
           </div>
-          <div class="max-h-64 space-y-3 overflow-y-auto">
+          <div class="space-y-3">
             <div v-for="section in groupSections" :key="section.role" class="space-y-1.5">
               <p class="text-xs font-medium text-gray-500 dark:text-gray-400">{{ section.label }} · {{ section.groups.length }}</p>
               <div class="flex flex-wrap gap-1.5">

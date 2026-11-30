@@ -24,8 +24,8 @@
     </button>
 
     <!-- Hover/Click Tooltip -->
-    <FloatingPanel :open="tooltipOpen" :anchor="containerRef" align="end" @close="tooltipOpen = false"
-        class="w-[340px] overflow-hidden rounded-xl border border-gray-200 bg-white shadow-xl dark:border-dark-700 dark:bg-dark-800"
+    <FloatingPanel :open="tooltipOpen" :anchor="containerRef" align="end" :max-height="340" @close="tooltipOpen = false"
+        class="w-[340px] rounded-xl border border-gray-200 bg-white shadow-xl dark:border-dark-700 dark:bg-dark-800"
       >
         <div class="border-b border-gray-100 p-3 dark:border-dark-700">
           <h3 class="text-sm font-semibold text-gray-900 dark:text-white">
@@ -36,7 +36,7 @@
           </p>
         </div>
 
-        <div class="max-h-64 overflow-y-auto">
+        <div>
           <div
             v-for="subscription in displaySubscriptions"
             :key="subscription.id"

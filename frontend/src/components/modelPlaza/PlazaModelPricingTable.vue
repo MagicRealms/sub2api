@@ -65,7 +65,8 @@
           <!-- 模型名 + 非 token 计费模式徽章;分时时段行额外标注时段 -->
           <td class="border-r border-gray-100 py-2.5 pl-5 pr-4 align-middle dark:border-dark-700/60">
             <div class="flex flex-wrap items-center gap-1.5">
-              <span class="inline-flex min-w-0 items-center gap-1">
+              <span class="inline-flex min-w-0 items-center gap-1.5">
+                <ModelIcon :model="m.name" size="14px" hide-fallback class="shrink-0" aria-hidden="true" />
                 <span class="min-w-0 break-words font-medium text-gray-900 dark:text-white">{{ m.name }}</span>
                 <button
                   type="button"
@@ -343,6 +344,7 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { formatScaled, resolveIntervalPrices, type PricingCurrency } from '@/utils/pricing'
 import Icon from '@/components/icons/Icon.vue'
+import ModelIcon from '@/components/common/ModelIcon.vue'
 import { useClipboard } from '@/composables/useClipboard'
 import { platformAccentColor, platformBadgeLightClass, platformLabel } from '@/utils/platformColors'
 import {

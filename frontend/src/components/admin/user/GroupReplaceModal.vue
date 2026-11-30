@@ -20,11 +20,11 @@
       </div>
 
       <!-- 可选分组列表 -->
-      <div v-if="availableGroups.length > 0" class="max-h-64 space-y-2 overflow-y-auto">
+      <div v-if="availableGroups.length > 0" class="space-y-2">
         <label
           v-for="group in availableGroups"
           :key="group.id"
-          class="flex cursor-pointer items-center gap-3 rounded-lg border-2 p-3 transition-all"
+          class="flex cursor-pointer items-center gap-3 rounded-xl border-2 p-3 transition-all"
           :class="selectedGroupId === group.id
             ? 'border-primary-400 bg-primary-50/50 dark:border-primary-500 dark:bg-primary-900/20'
             : 'border-gray-200 hover:border-gray-300 dark:border-dark-600 dark:hover:border-dark-500'"

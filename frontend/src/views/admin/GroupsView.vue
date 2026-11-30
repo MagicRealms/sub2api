@@ -74,7 +74,7 @@
               </button>
               <FloatingPanel
                 :open="showColumnDropdown" :anchor="columnDropdownRef" align="end" :max-height="320" @close="showColumnDropdown = false"
-                class="max-h-80 w-48 overflow-y-auto rounded-lg border border-gray-200 bg-white py-1 shadow-lg dark:border-dark-600 dark:bg-dark-800"
+                class="w-48 rounded-xl border border-gray-200 bg-white py-1 shadow-lg dark:border-dark-600 dark:bg-dark-800"
               >
                 <button
                   v-for="col in toggleableColumns"
@@ -816,7 +816,7 @@
               </div>
             </div>
             <div
-              class="max-h-64 space-y-2 overflow-y-auto p-2"
+              class="space-y-2 p-2"
             >
               <p v-if="createModelAllowlistLoading" class="text-xs text-gray-500 dark:text-gray-400">
                 {{ t("admin.groups.modelAllowlist.loading") }}
@@ -2062,7 +2062,7 @@
                           accountSearchResults[getCreateRuleSearchKey(rule)]
                             ?.length > 0
                         )" :match-width="true" :max-height="192" @close="showAccountDropdown[getCreateRuleSearchKey(rule)] = false"
-                        class="max-h-48 w-full overflow-auto rounded-lg border bg-white shadow-lg dark:border-dark-600 dark:bg-dark-800"
+                        class="w-full rounded-xl border bg-white shadow-lg dark:border-dark-600 dark:bg-dark-800"
                       >
                         <button
                           v-for="account in accountSearchResults[
@@ -2512,7 +2512,7 @@
               </div>
             </div>
             <div
-              class="max-h-64 space-y-2 overflow-y-auto p-2"
+              class="space-y-2 p-2"
             >
               <p v-if="editModelAllowlistLoading" class="text-xs text-gray-500 dark:text-gray-400">
                 {{ t("admin.groups.modelAllowlist.loading") }}
@@ -3767,7 +3767,7 @@
                           accountSearchResults[getEditRuleSearchKey(rule)]
                             ?.length > 0
                         )" :match-width="true" :max-height="192" @close="showAccountDropdown[getEditRuleSearchKey(rule)] = false"
-                        class="max-h-48 w-full overflow-auto rounded-lg border bg-white shadow-lg dark:border-dark-600 dark:bg-dark-800"
+                        class="w-full rounded-xl border bg-white shadow-lg dark:border-dark-600 dark:bg-dark-800"
                       >
                         <button
                           v-for="account in accountSearchResults[

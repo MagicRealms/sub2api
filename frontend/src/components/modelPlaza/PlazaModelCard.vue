@@ -29,9 +29,27 @@
 
     <div class="my-3 flex min-w-0 items-center gap-2" @click.stop @keydown.stop>
       <label :for="selectId" class="shrink-0 text-[10px] text-gray-500 dark:text-dark-400">{{ t('modelPlaza.cards.availableGroups') }} <span class="tabular-nums">{{ entry.variants.length }}</span></label>
-      <select :id="selectId" class="input min-w-0 flex-1 truncate rounded-lg py-1.5 pl-2 pr-6 text-[11px] dark:bg-dark-900 dark:text-gray-100" :value="variant.group.id" :aria-label="t('modelPlaza.cards.selectModelGroup', { name: entry.name })" data-test="model-group-select" @change="selectGroup">
-        <option v-for="item in entry.variants" :key="item.group.id" :value="item.group.id">{{ item.group.name }} · {{ modelRate(item) }}×{{ item.group.is_exclusive ? ` · ${t('modelPlaza.badges.exclusive')}` : '' }}</option>
-      </select>
+      <Select
+        :id="selectId"
+        class="plaza-group-select min-w-0 flex-1"
+        :model-value="variant.group.id"
+        :options="groupOptions"
+        :aria-label="t('modelPlaza.cards.selectModelGroup', { name: entry.name })"
+        data-test="model-group-select"
+        @update:model-value="selectGroup"
+      >
+        <template #selected="{ option }">
+          <span v-if="option" class="flex min-w-0 items-center gap-1.5" :title="String(option.label)">
+            <PlatformIcon :platform="option.platform as GroupPlatform" size="xs" aria-hidden="true" />
+            <span class="truncate">{{ option.label }}</span>
+          </span>
+        </template>
+        <template #option="{ option, selected }">
+          <PlatformIcon :platform="option.platform as GroupPlatform" size="sm" aria-hidden="true" />
+          <span class="min-w-0 flex-1 truncate" :title="option.label">{{ option.label }}</span>
+          <Icon v-if="selected" name="check" size="sm" class="shrink-0 text-primary-500" aria-hidden="true" />
+        </template>
+      </Select>
     </div>
 
     <div class="plaza-price-panel flex flex-1 flex-col rounded-xl border px-3 py-2.5" aria-live="polite" aria-atomic="true">
@@ -59,10 +77,13 @@ import { computed, ref, useId } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
 import ModelIcon from '@/components/common/ModelIcon.vue'
+import PlatformIcon from '@/components/common/PlatformIcon.vue'
+import Select from '@/components/common/Select.vue'
 import { useClipboard } from '@/composables/useClipboard'
 import { BILLING_MODE_IMAGE, BILLING_MODE_TOKEN } from '@/constants/channel'
 import { formatScaled } from '@/utils/pricing'
 import { platformAccentColor } from '@/utils/platformColors'
+import type { GroupPlatform } from '@/types'
 import { baseTokenPrices, modelKind, modelPlazaPlatformLabel, modelPriceUnitKey, modelPricingCurrency, modelRate, type PlazaModelEntry, type PlazaModelVariant } from './modelCards'
 
 const props = defineProps<{ entry: PlazaModelEntry }>()
@@ -72,6 +93,11 @@ const { copied, copyToClipboard } = useClipboard()
 const selectId = useId()
 const selectedGroupId = ref<number>()
 const variant = computed(() => props.entry.variants.find(v => v.group.id === selectedGroupId.value) ?? props.entry.variants[0]!)
+const groupOptions = computed(() => props.entry.variants.map(item => ({
+  value: item.group.id,
+  label: `${item.group.name} · ${modelRate(item)}×${item.group.is_exclusive ? ` · ${t('modelPlaza.badges.exclusive')}` : ''}`,
+  platform: item.group.platform
+})))
 const currency = computed(() => modelPricingCurrency(variant.value.model))
 const rate = computed(() => modelRate(variant.value))
 const mode = computed(() => variant.value.model.pricing?.billing_mode ?? BILLING_MODE_TOKEN)
@@ -102,12 +128,16 @@ function tokenPrice(value: number | null | undefined): string {
   return value == null ? '-' : formatScaled(value * rate.value, 1_000_000, 2, currency.value)
 }
 
-function selectGroup(event: Event) {
-  selectedGroupId.value = Number((event.target as HTMLSelectElement).value)
+function selectGroup(value: unknown) {
+  if (typeof value === 'number') selectedGroupId.value = value
 }
 </script>
 
 <style scoped>
+.plaza-group-select :deep(.select-trigger) {
+  @apply gap-1.5 rounded-lg px-2 py-1.5 text-[11px] dark:bg-dark-900;
+}
+
 .plaza-provider {
   color: var(--plaza-accent);
   background: color-mix(in srgb, var(--plaza-accent) 9%, transparent);

@@ -26,7 +26,7 @@
               <h4 id="key-group-routes-title" class="text-sm font-semibold text-gray-900 dark:text-white">{{ t('keys.routing.selectedGroups') }}</h4>
               <span class="text-xs tabular-nums text-gray-500 dark:text-gray-400" :aria-label="t('keys.routing.selectedCount', { count: modelValue.length })">{{ modelValue.length }}/{{ MAX_KEY_GROUPS }}</span>
             </div>
-            <ol v-if="routes.length" role="list" class="divide-y divide-gray-100 rounded-xl border border-gray-200 dark:divide-dark-700 dark:border-dark-700 md:max-h-[22rem] md:overflow-y-auto md:overscroll-contain">
+            <ol v-if="routes.length" role="list" class="divide-y divide-gray-100 overflow-clip rounded-xl border border-gray-200 dark:divide-dark-700 dark:border-dark-700">
               <li v-for="route in routes" :key="route.id" :data-route-id="route.id" class="flex min-w-0 items-center gap-1.5 p-2">
                 <span class="key-group-rank" :class="route.index === 0 && 'is-primary'" :aria-label="t('keys.routing.priority', { order: route.index + 1 })">{{ route.index + 1 }}</span>
                 <button type="button" class="key-group-description" data-test="show-key-group-details" :title="route.label" :disabled="saving" @click="showDetails(route.id, $event)">
@@ -79,7 +79,7 @@
               <input v-model="searchText" type="search" autocomplete="off" data-test="key-group-search" class="min-w-0 flex-1 bg-transparent text-sm text-gray-900 outline-none placeholder:text-gray-500 dark:text-gray-100 dark:placeholder:text-dark-400" :aria-label="t('keys.searchGroup')" :placeholder="t('keys.searchGroup')" :disabled="saving" />
             </label>
             <p v-if="atLimit" role="status" class="mb-2 text-xs text-gray-500 dark:text-gray-400">{{ t('keys.routing.limitReached', { count: MAX_KEY_GROUPS }) }}</p>
-            <ul v-if="filteredOptions.length" role="list" class="divide-y divide-gray-100 rounded-xl border border-gray-200 dark:divide-dark-700 dark:border-dark-700 md:max-h-64 md:overflow-y-auto md:overscroll-contain">
+            <ul v-if="filteredOptions.length" role="list" class="divide-y divide-gray-100 overflow-clip rounded-xl border border-gray-200 dark:divide-dark-700 dark:border-dark-700">
               <li v-for="option in filteredOptions" :key="option.value" :data-group-id="option.value" class="flex min-w-0 items-center gap-2 px-2 py-1.5">
                 <PlatformIcon :platform="option.platform" class="shrink-0 text-gray-500 dark:text-gray-400" aria-hidden="true" />
                 <button type="button" class="key-group-description" data-test="show-key-group-details" :title="option.label" :disabled="saving" @click="showDetails(option.value, $event)">

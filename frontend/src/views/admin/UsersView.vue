@@ -346,14 +346,20 @@
           <template #cell-groups="{ row }">
             <div v-if="allGroups.length > 0" class="flex flex-col gap-1">
               <!-- 专属分组行 -->
-              <span
+              <div
                 v-if="getUserGroups(row).exclusive.length > 0"
-                class="group/ex relative inline-flex cursor-pointer items-center gap-1 whitespace-nowrap text-xs"
-                @click.stop="toggleExpandedGroup(row.id, $event)"
+                class="inline-flex items-center gap-1 whitespace-nowrap text-xs"
               >
-                <Icon name="shield" size="xs" class="h-3.5 w-3.5 text-purple-500 dark:text-purple-400" />
-                <span class="font-medium text-purple-600 dark:text-purple-400">{{ getUserGroups(row).exclusive.length }}</span>
-                <span class="text-gray-500 dark:text-dark-400">{{ t('admin.users.exclusiveLabel') }}</span>
+                <button
+                  type="button"
+                  class="inline-flex items-center gap-1 rounded-md text-gray-500 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary-500 dark:text-dark-400"
+                  :aria-expanded="expandedGroupUserId === row.id"
+                  @click.stop="toggleExpandedGroup(row.id, $event)"
+                >
+                  <Icon name="shield" size="xs" class="h-3.5 w-3.5 text-purple-500 dark:text-purple-400" />
+                  <span class="font-medium text-purple-600 dark:text-purple-400">{{ getUserGroups(row).exclusive.length }}</span>
+                  <span>{{ t('admin.users.exclusiveLabel') }}</span>
+                </button>
                 <!-- Hover tooltip（操作菜单未打开时显示） -->
                 <HelpTooltip :disabled="expandedGroupUserId === row.id" :touch-trigger="false" width-class="w-64" class="!ml-0">
                   <div class="flex flex-col gap-0.5 whitespace-nowrap">
@@ -365,23 +371,25 @@
                   :open="expandedGroupUserId === row.id"
                   :anchor="expandedGroupAnchor"
                   :min-width="160"
+                  :max-height="300"
                   @close="expandedGroupUserId = null"
-                  class="rounded-lg border border-gray-200 bg-white py-1 text-xs shadow-xl dark:border-dark-600 dark:bg-dark-700"
+                  class="w-64 whitespace-normal rounded-xl border border-gray-200 bg-white p-1 text-xs shadow-xl dark:border-dark-600 dark:bg-dark-700"
                 >
                   <div class="border-b border-gray-100 px-3 py-1.5 text-[10px] font-medium uppercase tracking-wider text-gray-400 dark:border-dark-600 dark:text-dark-400">
                     {{ t('admin.users.clickToReplace') }}
                   </div>
-                  <div
+                  <button
                     v-for="g in getUserGroups(row).exclusive"
                     :key="g.id"
-                    class="flex cursor-pointer items-center gap-2 px-3 py-2 text-gray-700 transition-colors hover:bg-primary-50 hover:text-primary-600 dark:text-dark-200 dark:hover:bg-primary-900/30 dark:hover:text-primary-400"
+                    type="button"
+                    class="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-gray-700 transition-colors hover:bg-primary-50 hover:text-primary-600 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary-500 dark:text-dark-200 dark:hover:bg-primary-900/30 dark:hover:text-primary-400"
                     @click.stop="openGroupReplace(row, g)"
                   >
                     <Icon name="swap" size="xs" class="h-3.5 w-3.5 flex-shrink-0 opacity-50" />
-                    <span class="flex-1">{{ g.name }}</span>
-                  </div>
+                    <span class="min-w-0 flex-1 break-words">{{ g.name }}</span>
+                  </button>
                 </FloatingPanel>
-              </span>
+              </div>
               <!-- 公开分组行 -->
               <span
                 v-if="getUserGroups(row).publicGroups.length > 0"

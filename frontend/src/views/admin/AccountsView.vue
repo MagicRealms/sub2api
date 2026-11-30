@@ -75,8 +75,8 @@
                   <span class="hidden md:inline">{{ t('admin.accounts.moreActions') }}</span>
                   <Icon name="chevronDown" size="xs" class="ml-1 hidden md:inline" />
                 </button>
-                <FloatingPanel :open="showAccountToolsDropdown" :anchor="accountToolsTriggerRef" align="end" :min-width="320" :max-height="540" class="w-80 rounded-lg border border-gray-200 bg-white shadow-xl dark:border-dark-700 dark:bg-dark-800" @close="closeAccountToolsDropdown">
-                    <div class="overflow-y-auto p-2">
+                <FloatingPanel :open="showAccountToolsDropdown" :anchor="accountToolsTriggerRef" align="end" :min-width="320" :max-height="540" class="w-80 rounded-xl border border-gray-200 bg-white shadow-xl dark:border-dark-700 dark:bg-dark-800" @close="closeAccountToolsDropdown">
+                    <div class="p-2">
                       <div class="px-2 py-2">
                         <div class="text-xs font-semibold uppercase tracking-wide text-gray-400 dark:text-gray-500">
                           {{ t('admin.accounts.dataActions') }}

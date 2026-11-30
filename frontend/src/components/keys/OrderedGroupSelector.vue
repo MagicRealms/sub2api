@@ -10,7 +10,7 @@
         </span>
       </div>
 
-      <ol v-if="modelValue.length" class="max-h-52 space-y-1.5 overflow-y-auto overscroll-contain" aria-live="polite">
+      <ol v-if="modelValue.length" class="space-y-1.5" aria-live="polite">
         <li
           v-for="(id, index) in modelValue"
           :key="id"
@@ -74,7 +74,7 @@
         <span class="text-xs tabular-nums text-gray-500 dark:text-gray-400">{{ availableOptions.length }}</span>
       </div>
 
-      <div v-if="availableOptions.length" class="overflow-hidden rounded-md border border-gray-200 dark:border-dark-600">
+      <div v-if="availableOptions.length" class="overflow-clip rounded-xl border border-gray-200 dark:border-dark-600">
         <label class="flex h-9 items-center gap-2 border-b border-gray-200 bg-gray-50 px-3 dark:border-dark-600 dark:bg-dark-800">
           <Icon name="search" size="sm" class="shrink-0 text-gray-400" />
           <input
@@ -96,7 +96,7 @@
           ><Icon name="x" size="xs" /></button>
         </label>
 
-        <div class="max-h-52 space-y-1 overflow-y-auto overscroll-contain p-1.5">
+        <div class="space-y-1 p-1.5">
           <button
             v-for="option in filteredAvailableOptions"
             :key="option.value"

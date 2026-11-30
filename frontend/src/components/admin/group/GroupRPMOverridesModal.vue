@@ -32,7 +32,7 @@
               @focus="showDropdown = true"
             />
             <FloatingPanel :open="!!(showDropdown && searchResults.length > 0)" :match-width="true" :max-height="192" @close="showDropdown = false"
-              class="max-h-48 overflow-y-auto rounded-lg border border-gray-200 bg-white shadow-lg dark:border-dark-500 dark:bg-dark-700"
+              class="rounded-xl border border-gray-200 bg-white shadow-lg dark:border-dark-500 dark:bg-dark-700"
             >
               <button
                 v-for="user in searchResults"
@@ -100,8 +100,8 @@
         </div>
 
         <div v-else>
-          <div class="overflow-hidden rounded-lg border border-gray-200 dark:border-dark-600">
-            <div class="max-h-[420px] overflow-auto">
+          <div class="overflow-clip rounded-xl border border-gray-200 dark:border-dark-600">
+            <div class="overflow-x-auto">
               <table class="w-full min-w-max text-sm">
                 <thead class="sticky top-0 z-[1]">
                   <tr class="border-b border-gray-200 bg-gray-50 dark:border-dark-600 dark:bg-dark-700">

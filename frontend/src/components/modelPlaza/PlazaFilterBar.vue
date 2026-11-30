@@ -14,10 +14,25 @@
         <button v-if="search" type="button" :aria-label="t('modelPlaza.cards.clearSearch')" class="absolute right-2.5 top-1/2 -translate-y-1/2 rounded text-gray-400 hover:text-gray-600 dark:hover:text-gray-300" @click="$emit('update:search', '')"><Icon name="x" size="sm" /></button>
       </div>
       <div class="grid min-w-0 grid-cols-2 gap-3 sm:flex">
-        <select :value="groupId" :aria-label="t('modelPlaza.filters.groupLabel')" class="input min-w-0 rounded-xl py-2 text-sm dark:bg-dark-900 dark:text-gray-100 sm:max-w-[220px]" @change="$emit('update:groupId', ($event.target as HTMLSelectElement).value === 'all' ? 'all' : Number(($event.target as HTMLSelectElement).value))">
-          <option value="all">{{ t('modelPlaza.cards.allGroups') }}</option>
-          <option v-for="g in groups" :key="g.id" :value="g.id" :disabled="!groupEnabled(g)">{{ g.name }}</option>
-        </select>
+        <Select
+          class="plaza-group-filter min-w-0 sm:w-52"
+          :model-value="groupId"
+          :options="groupOptions"
+          :aria-label="t('modelPlaza.filters.groupLabel')"
+          @update:model-value="selectGroup"
+        >
+          <template #selected="{ option }">
+            <span v-if="option" class="flex min-w-0 items-center gap-2">
+              <PlatformIcon v-if="option.platform" :platform="option.platform as GroupPlatform" size="sm" aria-hidden="true" />
+              <span class="truncate">{{ option.label }}</span>
+            </span>
+          </template>
+          <template #option="{ option, selected }">
+            <PlatformIcon v-if="option.platform" :platform="option.platform as GroupPlatform" size="sm" aria-hidden="true" />
+            <span class="min-w-0 flex-1 truncate" :title="option.label">{{ option.label }}</span>
+            <Icon v-if="selected" name="check" size="sm" class="shrink-0 text-primary-500" aria-hidden="true" />
+          </template>
+        </Select>
         <select :value="rate" :aria-label="t('modelPlaza.filters.rateLabel')" class="input min-w-0 rounded-xl py-2 text-sm dark:bg-dark-900 dark:text-gray-100 sm:w-32" @change="$emit('update:rate', ($event.target as HTMLSelectElement).value === 'all' ? 'all' : Number(($event.target as HTMLSelectElement).value))">
           <option value="all">{{ t('modelPlaza.cards.allRates') }}</option>
           <option v-for="r in rates" :key="r" :value="r" :disabled="!rateEnabled(r)">{{ r }}×</option>
@@ -51,9 +66,11 @@
 </template>
 
 <script setup lang="ts">
+import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
 import PlatformIcon from '@/components/common/PlatformIcon.vue'
+import Select from '@/components/common/Select.vue'
 import { platformAccentColor } from '@/utils/platformColors'
 import type { GroupPlatform } from '@/types'
 import { modelPlazaPlatformLabel } from './modelCards'
@@ -73,7 +90,7 @@ const props = defineProps<{
   search: string
 }>()
 
-defineEmits<{
+const emit = defineEmits<{
   'update:platform': [value: string]
   'update:groupId': [value: number | 'all']
   'update:rate': [value: number | 'all']
@@ -82,6 +99,19 @@ defineEmits<{
 }>()
 
 const { t } = useI18n()
+const groupOptions = computed(() => [
+  { value: 'all', label: t('modelPlaza.cards.allGroups') },
+  ...props.groups.map(group => ({
+    value: group.id,
+    label: group.name,
+    platform: group.platform,
+    disabled: !groupEnabled(group)
+  }))
+])
+
+function selectGroup(value: unknown) {
+  if (value === 'all' || typeof value === 'number') emit('update:groupId', value)
+}
 
 /**
  * 三个维度互为约束(faceted):某选项可点 ⟺ 在「其他两维」当前选择下仍有分组命中。
@@ -120,6 +150,10 @@ function chipClass(active: boolean): string {
 </script>
 
 <style scoped>
+.plaza-group-filter :deep(.select-trigger) {
+  @apply px-3 py-2 dark:bg-dark-900;
+}
+
 /* 平台/分组 chip 的配色统一从 --chip-accent(平台主色)派生,新增平台无需扩展样式。
    激活态与非激活态在模板上互斥挂载,避免选择器优先级互相覆盖。 */
 .chip-tinted {

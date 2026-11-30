@@ -64,8 +64,8 @@
           @focus="onSearchFocus"
         />
         <FloatingPanel
-          :open="!!(showDropdown && (searchResults.length > 0 || searchKeyword.trim() !== ''))" :anchor="searchContainerRef" align="start" match-width @close="showDropdown = false"
-          class="max-h-48 w-full overflow-auto rounded-lg border bg-white shadow-lg dark:border-dark-600 dark:bg-dark-800"
+          :open="!!(showDropdown && (searchResults.length > 0 || searchKeyword.trim() !== ''))" :anchor="searchContainerRef" align="start" match-width :max-height="192" @close="showDropdown = false"
+          class="w-full rounded-xl border bg-white shadow-lg dark:border-dark-600 dark:bg-dark-800"
           data-testid="codex-manifest-dropdown"
         >
           <p
