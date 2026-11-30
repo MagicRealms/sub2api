@@ -2,6 +2,7 @@ package middleware
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -11,7 +12,41 @@ import (
 
 	"github.com/Wei-Shaw/sub2api/internal/util/errorprivacy"
 	"github.com/gin-gonic/gin"
+	"github.com/stretchr/testify/require"
 )
+
+func TestPublicGatewayErrorMessageAppliesToThirdPartyRequestsOnlyOnFailure(t *testing.T) {
+	lookups := 0
+	engine := gin.New()
+	engine.Use(PublicErrorPrivacyWithMessages(func(_ context.Context, reason errorprivacy.ClientReason) string {
+		lookups++
+		if reason == errorprivacy.InsufficientBalance {
+			return "此账户需要充值后才能继续调用。"
+		}
+		return ""
+	}), ClientRequestID())
+	engine.GET("/v1/models", func(c *gin.Context) {
+		if c.GetHeader("Authorization") == "Bearer permitted-test-key" {
+			c.JSON(http.StatusOK, gin.H{"data": []gin.H{{"id": "demo"}}})
+			return
+		}
+		AbortWithError(c, http.StatusForbidden, "INSUFFICIENT_BALANCE", "Insufficient account balance")
+	})
+	request := httptest.NewRequest(http.MethodGet, "/v1/models", nil)
+	request.Header.Set("Authorization", "Bearer permitted-test-key")
+	success := httptest.NewRecorder()
+	engine.ServeHTTP(success, request)
+	require.Equal(t, http.StatusOK, success.Code)
+	require.Zero(t, lookups)
+	require.JSONEq(t, `{"data":[{"id":"demo"}]}`, success.Body.String())
+
+	failure := httptest.NewRecorder()
+	engine.ServeHTTP(failure, httptest.NewRequest(http.MethodGet, "/v1/models", nil))
+	require.Equal(t, http.StatusForbidden, failure.Code)
+	require.NotEmpty(t, failure.Header().Get("X-Client-Request-ID"))
+	require.Equal(t, 1, lookups)
+	require.JSONEq(t, `{"error":{"type":"billing_error","code":"INSUFFICIENT_BALANCE","reason":"INSUFFICIENT_BALANCE","message_customized":true,"message":"太阳新世界（codex.magicrealms.top）：此账户需要充值后才能继续调用。"}}`, failure.Body.String())
+}
 
 type privacyRawCapture struct {
 	gin.ResponseWriter

@@ -13,6 +13,21 @@ export default {
         backup: '数据备份',
         payment: '支付设置',
       },
+      gatewayErrors: {
+        title: '客户端错误提示',
+        description: '按原因码修改第三方客户端和灵感工坊收到的网关错误文案。',
+        edit: '修改',
+        reason: '错误原因',
+        message: '返回给客户的提示',
+        messageHint: '留空使用默认提示。每项可单独保存。',
+        recoveryHint: '网关会附上协议兼容标记',
+        restoreDefault: '恢复默认',
+        retry: '重新加载',
+        loadFailed: '错误提示加载失败。',
+        invalidMessage: '请输入长度限制以内的纯文本。文案可使用本站地址。',
+        saveFailed: '保存失败，请重试。',
+        saved: '已保存。后续请求会使用这条设置。',
+      },
       features: {
         channelMonitor: {
           title: '渠道监控',

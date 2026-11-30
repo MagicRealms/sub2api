@@ -493,11 +493,12 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 	}
 
 	var publicProjector errorprivacy.Projector
+	publicMessages := errorprivacy.MessageLookupFromContext(ctx)
 	writeClientMessage := func(message []byte) error {
 		writeCtx, cancel := newOpenAIWSDownstreamWriteContext(ctx, hooks, s.openAIWSWriteTimeout())
 		defer cancel()
 		message = restoreCodexToolNamesFromContext(c, message)
-		if projected, changed := publicProjector.JSON(message, true); changed {
+		if projected, changed := publicProjector.JSONWithMessages(message, true, publicMessages); changed {
 			message = projected
 		}
 		return clientConn.Write(writeCtx, coderws.MessageText, message)

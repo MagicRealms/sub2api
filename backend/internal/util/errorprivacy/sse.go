@@ -17,10 +17,10 @@ func SSEWithUpstream(event []byte, upstream bool) []byte {
 }
 
 func SSEWithProjector(event []byte, upstream bool, projector *Projector) []byte {
-	return SSEWithReason(event, upstream, projector, ClientFailure{})
+	return SSEWithMessages(event, upstream, projector, ClientFailure{}, nil)
 }
 
-func SSEWithReason(event []byte, upstream bool, projector *Projector, failure ClientFailure) []byte {
+func SSEWithMessages(event []byte, upstream bool, projector *Projector, failure ClientFailure, messages MessageLookup) []byte {
 	lines := bytes.Split(event, []byte("\n"))
 	var data [][]byte
 	for _, line := range lines {
@@ -31,13 +31,13 @@ func SSEWithReason(event []byte, upstream bool, projector *Projector, failure Cl
 	}
 	if len(data) == 0 {
 		if SSEType(event) == "error" || SSEType(event) == "response.failed" {
-			return SSEFallback()
+			return SSEFallbackWithMessages(messages)
 		}
 		return ScrubBytes(event)
 	}
 	payload := bytes.Join(data, []byte("\n"))
 	errorEvent := SSEType(event) == "error" || SSEType(event) == "response.failed"
-	updated, errorEnvelope := JSONWithReason(payload, upstream, failure)
+	updated, errorEnvelope := JSONWithMessages(payload, upstream, failure, messages)
 	changed := errorEnvelope
 	if errorEnvelope {
 		updated, _ = ScrubJSON(updated)
@@ -55,10 +55,10 @@ func SSEWithReason(event []byte, upstream bool, projector *Projector, failure Cl
 		return replaceSSEData(event, updated)
 	}
 	if errorEvent && !errorEnvelope {
-		updated, changed = Fallback(), true
+		updated, changed = FallbackWithMessages(messages), true
 	}
 	if !changed {
-		updated = Fallback()
+		updated = FallbackWithMessages(messages)
 	}
 	var out bytes.Buffer
 	wroteData := false
@@ -177,5 +177,9 @@ func NormalSSEPrefix(prefix []byte) bool {
 }
 
 func SSEFallback() []byte {
-	return append(append([]byte("event: error\ndata: "), Fallback()...), '\n', '\n')
+	return SSEFallbackWithMessages(nil)
+}
+
+func SSEFallbackWithMessages(messages MessageLookup) []byte {
+	return append(append([]byte("event: error\ndata: "), FallbackWithMessages(messages)...), '\n', '\n')
 }

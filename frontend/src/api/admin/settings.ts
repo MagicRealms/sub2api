@@ -1615,9 +1615,33 @@ export async function resetWebSearchUsage(payload: {
   );
 }
 
+export interface GatewayErrorMessage {
+  reason: string;
+  default_message: string;
+  recovery_hint?: string;
+  message: string;
+}
+
+export async function getGatewayErrorMessages(): Promise<{ items: GatewayErrorMessage[]; max_length: number }> {
+  const { data } = await apiClient.get<{ items: GatewayErrorMessage[]; max_length: number }>(
+    "/admin/settings/gateway-error-messages",
+  );
+  return data;
+}
+
+export async function updateGatewayErrorMessage(reason: string, message: string): Promise<{ reason: string; message: string }> {
+  const { data } = await apiClient.put<{ reason: string; message: string }>(
+    `/admin/settings/gateway-error-messages/${encodeURIComponent(reason)}`,
+    { message },
+  );
+  return data;
+}
+
 export const settingsAPI = {
   getSettings,
   updateSettings,
+  getGatewayErrorMessages,
+  updateGatewayErrorMessage,
   testSmtpConnection,
   sendTestEmail,
   getEmailTemplates,

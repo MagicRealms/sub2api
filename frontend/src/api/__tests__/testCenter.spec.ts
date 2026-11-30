@@ -91,6 +91,22 @@ describe('user test center gateway client', () => {
     })
   })
 
+  it('uses only the projected gateway customization as customer-facing text', async () => {
+    const response = new Response(JSON.stringify({ error: {
+      reason: 'INSUFFICIENT_BALANCE', message_customized: true,
+      message: '太阳新世界（codex.magicrealms.top）：请充值后继续使用。',
+    } }), { status: 403 })
+    await expect(listTestModels({ ...opts, fetchImpl: vi.fn().mockResolvedValue(response) })).rejects.toMatchObject({
+      code: 'insufficientBalance', publicMessage: '请充值后继续使用。',
+    })
+    const unsafe = new Response(JSON.stringify({ error: {
+      reason: 'INSUFFICIENT_BALANCE', message_customized: true, message: `key ${opts.apiKey}`,
+    } }), { status: 403 })
+    await expect(listTestModels({ ...opts, fetchImpl: vi.fn().mockResolvedValue(unsafe) })).rejects.toMatchObject({
+      code: 'insufficientBalance', publicMessage: '',
+    })
+  })
+
   it('reports local billing exhaustion if the stream has already begun', async () => {
     const { response } = sse(frame({ error: { type: 'billing_error', message: 'insufficient balance' } }))
     await expect(runChatTest({ ...opts, fetchImpl: vi.fn().mockResolvedValue(response) })).rejects.toMatchObject({

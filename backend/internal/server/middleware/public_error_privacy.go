@@ -26,6 +26,13 @@ func PublicErrorPrivacy(upstreamOnly ...bool) gin.HandlerFunc {
 	return publicResponsePrivacy(false, upstreamOnly...)
 }
 
+func PublicErrorPrivacyWithMessages(source func(context.Context, errorprivacy.ClientReason) string) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		c.Request = c.Request.WithContext(errorprivacy.WithMessageLookup(c.Request.Context(), source))
+		withPublicResponsePrivacy(c, false, nil, func() { c.Next() })
+	}
+}
+
 // PublicIdentity applies the narrow identity projection to user panel responses.
 // Admin routes retain their full provider catalog and original diagnostics.
 func PublicIdentity() gin.HandlerFunc {
@@ -68,7 +75,8 @@ func withPublicResponsePrivacy(c *gin.Context, identityOnly bool, upstreamOnly [
 	original := c.Writer
 	writer := &publicErrorWriter{
 		ResponseWriter: original, status: original.Status(), size: -1, state: state, identityOnly: identityOnly,
-		reason: errorprivacy.ClientReasonMarkerFromContext(c.Request.Context()),
+		reason:   errorprivacy.ClientReasonMarkerFromContext(c.Request.Context()),
+		messages: errorprivacy.MessageLookupFromContext(c.Request.Context()),
 	}
 	c.Writer = writer
 	defer func() {
@@ -88,6 +96,7 @@ type publicErrorWriter struct {
 	mu                            sync.Mutex
 	state                         *publicErrorPrivacyState
 	reason                        *errorprivacy.ClientReasonMarker
+	messages                      errorprivacy.MessageLookup
 	status, size                  int
 	committed, finished, hijacked bool
 	pending                       []byte
@@ -182,7 +191,7 @@ func (w *publicErrorWriter) Write(body []byte) (int, error) {
 		if w.identityOnly {
 			projected, changed = errorprivacy.ScrubJSON(body)
 		} else {
-			projected, changed = errorprivacy.PublicJSONWithReason(body, w.state.upstream.Load(), w.reason.Load())
+			projected, changed = errorprivacy.PublicJSONWithMessages(body, w.state.upstream.Load(), w.reason.Load(), w.messages)
 		}
 	} else if strings.HasPrefix(contentType, "text/") {
 		projected = errorprivacy.ScrubBytes(body)
@@ -234,7 +243,7 @@ func (w *publicErrorWriter) writeSSE(body []byte) {
 					w.rawWrite(w.normalScrubber.Write(part[remaining:]))
 				} else {
 					w.streamDiscard = true
-					w.rawWrite(errorprivacy.SSEFallback())
+					w.rawWrite(errorprivacy.SSEFallbackWithMessages(w.messages))
 				}
 				w.pending = nil
 			}
@@ -244,7 +253,7 @@ func (w *publicErrorWriter) writeSSE(body []byte) {
 				w.rawWrite(w.normalScrubber.Finish())
 			}
 			if len(w.pending) > 0 {
-				w.rawWrite(errorprivacy.SSEWithReason(w.pending, w.state.upstream.Load(), &w.projector, w.reason.Load()))
+				w.rawWrite(errorprivacy.SSEWithMessages(w.pending, w.state.upstream.Load(), &w.projector, w.reason.Load(), w.messages))
 			}
 			w.pending = w.pending[:0]
 			w.streamNormal, w.streamDiscard = false, false
@@ -272,7 +281,7 @@ func (w *publicErrorWriter) flushError() {
 	if w.committed {
 		return
 	}
-	body := errorprivacy.Fallback()
+	var body []byte
 	if !w.overflow {
 		if w.identityOnly {
 			if json.Valid(w.pending) {
@@ -280,9 +289,12 @@ func (w *publicErrorWriter) flushError() {
 			} else {
 				body = errorprivacy.ScrubBytes(w.pending)
 			}
-		} else if projected, changed := errorprivacy.JSONWithReason(w.pending, w.state.upstream.Load(), w.reason.Load()); changed {
+		} else if projected, changed := errorprivacy.JSONWithMessages(w.pending, w.state.upstream.Load(), w.reason.Load(), w.messages); changed {
 			body, _ = errorprivacy.ScrubJSON(projected)
 		}
+	}
+	if w.overflow || (body == nil && !w.identityOnly) {
+		body = errorprivacy.FallbackWithMessages(w.messages)
 	}
 	if !w.identityOnly || w.overflow || json.Valid(body) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
@@ -337,7 +349,7 @@ func (w *publicErrorWriter) finish() {
 	}
 	if w.streaming() && len(w.pending) > 0 {
 		w.commit(true)
-		w.rawWrite(errorprivacy.SSEWithReason(w.pending, w.state.upstream.Load(), &w.projector, w.reason.Load()))
+		w.rawWrite(errorprivacy.SSEWithMessages(w.pending, w.state.upstream.Load(), &w.projector, w.reason.Load(), w.messages))
 	}
 	if w.streamNormal {
 		w.rawWrite(w.normalScrubber.Finish())

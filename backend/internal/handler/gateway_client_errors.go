@@ -27,22 +27,30 @@ func markGatewayParseFailure(c *gin.Context, body []byte, err error) {
 // Ops. The reason is written only by the public response projector.
 func gatewayBillingErrorDetails(c *gin.Context, err error) (status int, code, message string, retryAfter int) {
 	status, code, message, retryAfter = billingErrorDetails(err)
-	reason := errorprivacy.ClientReason(code)
+	errorprivacy.MarkRequestReason(c.Request, billingClientReason(err, errorprivacy.ClientReason(code)))
+	return
+}
+
+func billingClientReason(err error, fallback errorprivacy.ClientReason) errorprivacy.ClientReason {
 	switch {
 	case errors.Is(err, errInflightPricingUnavailable), errors.Is(err, service.ErrModelPricingUnavailable):
-		reason = errorprivacy.ModelPricingUnavailable
+		return errorprivacy.ModelPricingUnavailable
 	case errors.Is(err, service.ErrInsufficientBalance):
-		reason = errorprivacy.InsufficientBalance
+		return errorprivacy.InsufficientBalance
+	case errors.Is(err, service.ErrBillingServiceUnavailable):
+		return errorprivacy.BillingServiceUnavailable
 	case errors.Is(err, service.ErrSubscriptionExpired), errors.Is(err, service.ErrSubscriptionNotFound):
-		reason = errorprivacy.SubscriptionNotFound
+		return errorprivacy.SubscriptionNotFound
 	case errors.Is(err, service.ErrAPIKeyRateLimit5hExceeded), errors.Is(err, service.ErrAPIKeyRateLimit1dExceeded), errors.Is(err, service.ErrAPIKeyRateLimit7dExceeded):
-		reason = errorprivacy.KeyWindowLimit
+		return errorprivacy.KeyWindowLimit
 	case errors.Is(err, service.ErrDailyLimitExceeded), errors.Is(err, service.ErrWeeklyLimitExceeded), errors.Is(err, service.ErrMonthlyLimitExceeded),
 		errors.Is(err, service.ErrUserPlatformDailyQuotaExhausted), errors.Is(err, service.ErrUserPlatformWeeklyQuotaExhausted), errors.Is(err, service.ErrUserPlatformMonthlyQuotaExhausted):
-		reason = errorprivacy.UsageLimitExceeded
+		return errorprivacy.UsageLimitExceeded
+	case errors.Is(err, service.ErrGroupRPMExceeded), errors.Is(err, service.ErrUserRPMExceeded):
+		return errorprivacy.RateLimited
+	default:
+		return fallback
 	}
-	errorprivacy.MarkRequestReason(c.Request, reason)
-	return
 }
 
 func exhaustedUpstreamReason(status int, failure *service.UpstreamFailoverError) errorprivacy.ClientReason {

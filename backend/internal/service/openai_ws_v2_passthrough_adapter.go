@@ -32,6 +32,7 @@ type openAIWSClientFrameConn struct {
 	restoreResponseModel func([]byte) []byte
 	restoreToolNames     func([]byte) []byte
 	publicProjector      errorprivacy.Projector
+	publicMessages       errorprivacy.MessageLookup
 }
 
 // openAIWSPolicyEnforcingFrameConn wraps a client-side FrameConn and runs
@@ -653,7 +654,7 @@ func (c *openAIWSClientFrameConn) WriteFrame(ctx context.Context, msgType coderw
 		if c.restoreToolNames != nil {
 			payload = c.restoreToolNames(payload)
 		}
-		if projected, changed := c.publicProjector.JSON(payload, true); changed {
+		if projected, changed := c.publicProjector.JSONWithMessages(payload, true, c.publicMessages); changed {
 			payload = projected
 		}
 	}
@@ -960,6 +961,7 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 	turnLifecycle := newOpenAIWSPassthroughTurnLifecycle(true)
 	var acceptedTurnStartedAt atomic.Pointer[time.Time]
 	clientFrameConn := &openAIWSClientFrameConn{
+		publicMessages:       errorprivacy.MessageLookupFromContext(ctx),
 		conn:                 clientConn,
 		controlCtx:           ctx,
 		interTurnIdleTimeout: s.openAIWSIngressInterTurnIdleTimeout(),

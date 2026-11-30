@@ -123,6 +123,8 @@ type SettingService struct {
 	proxyRepo                   ProxyRepository // for resolving websearch provider proxy URLs
 	cfg                         *config.Config
 	onUpdate                    func() // Callback when settings are updated (for cache invalidation)
+	gatewayErrorMessageMu       sync.Mutex
+	gatewayErrorMessageCache    atomic.Pointer[cachedGatewayErrorMessages]
 	version                     string // Application version
 	webSearchManagerBuilder     WebSearchManagerBuilder
 	antigravityUAVersionCache   atomic.Value // *cachedAntigravityUserAgentVersion

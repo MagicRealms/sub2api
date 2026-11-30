@@ -1,4 +1,5 @@
 const gatewayReasons = {
+  gateway_error: 'requestFailed',
   request_body_empty: 'requestBodyEmpty',
   invalid_json: 'invalidJSON',
   invalid_request: 'invalidRequest',
@@ -88,7 +89,7 @@ const manageKey: ReadonlySet<TestCenterErrorKind> = new Set([
 ])
 
 export class TestCenterError extends Error {
-  constructor(readonly code: TestCenterErrorKind, readonly diagnostics: Diagnostics = {}) {
+  constructor(readonly code: TestCenterErrorKind, readonly diagnostics: Diagnostics = {}, readonly publicMessage = '') {
     super(code)
     this.name = 'TestCenterError'
   }
@@ -100,6 +101,12 @@ export class TestCenterError extends Error {
 
 export function asTestCenterError(error: unknown): TestCenterError {
   return error instanceof TestCenterError ? error : new TestCenterError('requestFailed')
+}
+
+export function gatewayErrorKindForReason(reason: string): TestCenterErrorKind | undefined {
+  if (Object.prototype.hasOwnProperty.call(gatewayReasons, reason)) {
+    return gatewayReasons[reason as keyof typeof gatewayReasons]
+  }
 }
 
 function publicToken(value: unknown, key: string): string | undefined {
@@ -141,8 +148,13 @@ export function testGatewayError(payload: unknown, key: string, diagnostics: Dia
     requestId: diagnostics.requestId ?? publicToken(root.request_id ?? detail.request_id, key),
     gatewayCode,
   }
-  if (reason && Object.prototype.hasOwnProperty.call(gatewayReasons, reason)) {
-    return new TestCenterError(gatewayReasons[reason as keyof typeof gatewayReasons], { ...display, reason })
+  const kind = reason && gatewayErrorKindForReason(reason)
+  if (kind) {
+    const message = detail.message_customized === true && typeof detail.message === 'string' &&
+      detail.message.length <= 1024 && (!key || !detail.message.includes(key))
+      ? detail.message.replace(/^太阳新世界（codex\.magicrealms\.top）：/, '')
+      : ''
+    return new TestCenterError(kind, { ...display, reason }, message)
   }
   // Support a previously deployed gateway during a rolling update. Its public
   // privacy middleware preserves these exact messages only for local errors.

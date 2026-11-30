@@ -150,11 +150,11 @@ func scrubJSONValue(value *any) bool {
 // PublicJSON applies error projection first, then the narrow identity filter
 // to ordinary successful JSON as well.
 func PublicJSON(body []byte, upstream bool) ([]byte, bool) {
-	return PublicJSONWithReason(body, upstream, ClientFailure{})
+	return PublicJSONWithMessages(body, upstream, ClientFailure{}, nil)
 }
 
-func PublicJSONWithReason(body []byte, upstream bool, failure ClientFailure) ([]byte, bool) {
-	if projected, changed := JSONWithReason(body, upstream, failure); changed {
+func PublicJSONWithMessages(body []byte, upstream bool, failure ClientFailure, messages MessageLookup) ([]byte, bool) {
+	if projected, changed := JSONWithMessages(body, upstream, failure, messages); changed {
 		scrubbed, _ := ScrubJSON(projected)
 		return scrubbed, true
 	}
@@ -196,7 +196,7 @@ func UpstreamMessage(message string) string {
 	if reason := upstreamReason(message); reason != "" {
 		return Site + "：" + publicErrors[reason].message
 	}
-	return Site + "请求暂时无法完成，请稍后重试。"
+	return Site + defaultGatewayMessage
 }
 
 // RejectedRequestReason is for an upstream response already classified as a
@@ -255,6 +255,10 @@ func JSON(body []byte, upstream bool) ([]byte, bool) {
 }
 
 func JSONWithReason(body []byte, upstream bool, failure ClientFailure) ([]byte, bool) {
+	return JSONWithMessages(body, upstream, failure, nil)
+}
+
+func JSONWithMessages(body []byte, upstream bool, failure ClientFailure, messages MessageLookup) ([]byte, bool) {
 	trimmed := bytes.TrimSpace(body)
 	if len(trimmed) == 0 || trimmed[0] != '{' {
 		return body, false
@@ -284,7 +288,7 @@ func JSONWithReason(body []byte, upstream bool, failure ClientFailure) ([]byte, 
 	if len(body) > MaxErrorBytes {
 		// Existing transport limits bound the frame; inspect only its type here,
 		// without decoding/copying its potentially large diagnostic payload.
-		return Fallback(), true
+		return FallbackWithMessages(messages), true
 	}
 	var root map[string]json.RawMessage
 	if json.Unmarshal(body, &root) != nil || root == nil {
@@ -302,12 +306,12 @@ func JSONWithReason(body []byte, upstream bool, failure ClientFailure) ([]byte, 
 		}
 	}
 	if nonNull(root["error"]) {
-		out["error"] = projectError(root["error"], upstream, failure)
+		out["error"] = projectError(root["error"], upstream, failure, messages)
 		if nonNull(root["message"]) {
 			out["message"] = messageJSON(stringValue(root["message"]), upstream)
 		}
 	} else if nonNull(root["message"]) {
-		projectErrorDetails(out, root, upstream, failure)
+		projectErrorDetails(out, root, upstream, failure, messages)
 	}
 	if response != nil {
 		projected := pick(response, "id", "object", "status", "created_at")
@@ -317,37 +321,53 @@ func JSONWithReason(body []byte, upstream bool, failure ClientFailure) ([]byte, 
 			projected["output"] = json.RawMessage(`[]`)
 		}
 		if nonNull(response["error"]) {
-			projected["error"] = projectError(response["error"], upstream, failure)
+			projected["error"] = projectError(response["error"], upstream, failure, messages)
 		}
 		out["response"], _ = json.Marshal(projected)
 	}
 	if len(out) == 0 {
-		return Fallback(), true
+		return FallbackWithMessages(messages), true
 	}
 	result, err := json.Marshal(out)
 	if err != nil {
-		return Fallback(), true
+		return FallbackWithMessages(messages), true
 	}
 	return result, true
 }
 
-func projectError(raw json.RawMessage, upstream bool, failure ClientFailure) json.RawMessage {
+func projectError(raw json.RawMessage, upstream bool, failure ClientFailure, messages MessageLookup) json.RawMessage {
 	var fields map[string]json.RawMessage
 	if json.Unmarshal(raw, &fields) != nil || fields == nil {
-		return messageJSON(stringValue(raw), upstream)
+		message := stringValue(raw)
+		if reason := failure.reason; reason != "" || upstream {
+			if reason == "" {
+				reason = upstreamReason(message)
+			}
+			if custom := messages.message(reasonOrGeneric(reason)); custom != "" {
+				projected, _ := json.Marshal(Site + "：" + custom)
+				return projected
+			}
+		}
+		return messageJSON(message, upstream)
 	}
 	out := pick(fields, "type", "code", "param", "status", "status_code", "request_id", "event_id")
-	projectErrorDetails(out, fields, upstream, failure)
+	projectErrorDetails(out, fields, upstream, failure, messages)
 	result, _ := json.Marshal(out)
 	return result
 }
 
-func projectErrorDetails(out, fields map[string]json.RawMessage, upstream bool, failure ClientFailure) {
+func projectErrorDetails(out, fields map[string]json.RawMessage, upstream bool, failure ClientFailure, messages MessageLookup) {
 	reason := failure.reason
 	if details, known := publicErrors[reason]; known {
 		out["reason"], _ = json.Marshal(reason)
 		message := details.message
-		if failure.model != "" {
+		if custom := messages.message(reason); custom != "" {
+			message = custom
+			out["message_customized"] = json.RawMessage(`true`)
+			if failure.model != "" {
+				message += " 请求的模型为 " + failure.model + "。"
+			}
+		} else if failure.model != "" {
 			message = "当前分组无法调用模型 " + failure.model + "。请刷新模型列表并选择可用模型。"
 		}
 		if failure.sizeLimit > 0 {
@@ -372,7 +392,14 @@ func projectErrorDetails(out, fields map[string]json.RawMessage, upstream bool, 
 	if upstream {
 		// Also use machine-readable semantics when an upstream omits its message.
 		message += " " + stringValue(fields["code"]) + " " + stringValue(fields["type"])
-		if inferred := upstreamReason(message); inferred != "" {
+		inferred := upstreamReason(message)
+		if custom := messages.message(reasonOrGeneric(inferred)); custom != "" {
+			out["reason"], _ = json.Marshal(reasonOrGeneric(inferred))
+			out["message"], _ = json.Marshal(Site + "：" + custom)
+			out["message_customized"] = json.RawMessage(`true`)
+			return
+		}
+		if inferred != "" {
 			out["reason"], _ = json.Marshal(inferred)
 		}
 	}
@@ -419,7 +446,17 @@ func nonNull(value json.RawMessage) bool     { return len(value) > 0 && string(v
 func stringValue(raw json.RawMessage) string { var s string; _ = json.Unmarshal(raw, &s); return s }
 
 func Fallback() []byte {
-	result, _ := json.Marshal(map[string]any{"error": map[string]any{"type": "upstream_error", "message": UpstreamMessage("")}})
+	return FallbackWithMessages(nil)
+}
+
+func FallbackWithMessages(messages MessageLookup) []byte {
+	detail := map[string]any{"type": "upstream_error", "message": UpstreamMessage("")}
+	if custom := messages.message(GenericFailure); custom != "" {
+		detail["message"] = Site + "：" + custom
+		detail["reason"] = GenericFailure
+		detail["message_customized"] = true
+	}
+	result, _ := json.Marshal(map[string]any{"error": detail})
 	return result
 }
 
@@ -481,11 +518,14 @@ func Headers(headers http.Header, errorResponse bool) {
 // CloseReason keeps WebSocket reasons valid UTF-8 and within the control-frame
 // budget. Raw causes remain on the internal error, never on the close frame.
 func CloseReason(reason string) string {
-	reason = Text(strings.TrimSpace(reason))
-	if len(reason) <= 120 {
+	return truncateCloseReason(Text(strings.TrimSpace(reason)), 120)
+}
+
+func truncateCloseReason(reason string, limit int) string {
+	if len(reason) <= limit {
 		return reason
 	}
-	reason = reason[:120]
+	reason = reason[:limit]
 	for !utf8.ValidString(reason) {
 		reason = reason[:len(reason)-1]
 	}

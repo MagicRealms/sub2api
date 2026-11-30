@@ -49,7 +49,7 @@ func RegisterGatewayRoutes(
 	}
 	clientRequestID := middleware.ClientRequestID()
 	opsErrorLogger := handler.OpsErrorLoggerMiddleware(opsService)
-	publicErrorPrivacy := middleware.PublicErrorPrivacy()
+	publicErrorPrivacy := middleware.PublicErrorPrivacyWithMessages(settingService.GatewayErrorMessage)
 	orderedGroups := orderedKeyGroupRouting(r, apiKeyService, h.Gateway)
 	endpointNorm := handler.InboundEndpointMiddleware()
 	compositeTarget := compositeTargetPlatformMiddleware(compositeResolver)

@@ -23,9 +23,13 @@ type publicTextStream struct {
 }
 
 func (p *Projector) JSON(body []byte, upstream bool) ([]byte, bool) {
+	return p.JSONWithMessages(body, upstream, nil)
+}
+
+func (p *Projector) JSONWithMessages(body []byte, upstream bool, messages MessageLookup) ([]byte, bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	projected, changed := PublicJSON(body, upstream)
+	projected, changed := PublicJSONWithMessages(body, upstream, ClientFailure{}, messages)
 	typ := gjson.GetBytes(body, "type").String()
 	responseID := gjson.GetBytes(body, "response_id").String()
 	if len(responseID) > 128 {

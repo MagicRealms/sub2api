@@ -6352,6 +6352,7 @@
 
         <!-- Tab: General -->
         <div v-show="activeTab === 'general'" class="space-y-6">
+          <GatewayErrorMessageEditor />
           <!-- Site Settings -->
           <div class="card">
             <div
@@ -9021,6 +9022,7 @@ import {
   type RechargeBonusTierDraft,
 } from "@/utils/rechargeBonus";
 import RegistrationEmailBlacklistEditor from "@/components/admin/settings/RegistrationEmailBlacklistEditor.vue";
+import GatewayErrorMessageEditor from "@/components/admin/settings/GatewayErrorMessageEditor.vue";
 import OpenAIFastPolicyUserSelector from "@/views/admin/settings/OpenAIFastPolicyUserSelector.vue";
 import { useClipboard } from "@/composables/useClipboard";
 import {

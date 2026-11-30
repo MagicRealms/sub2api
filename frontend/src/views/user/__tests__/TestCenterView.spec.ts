@@ -40,6 +40,17 @@ beforeEach(() => {
 })
 
 describe('user test center', () => {
+  it('shows the configured notice with the balance action', async () => {
+    listModels.mockRejectedValueOnce(new TestCenterError('insufficientBalance', { status: 403 }, '余额耗尽，请充值后继续。'))
+    const wrapper = render()
+    await flushPromises()
+    const notice = wrapper.get('[role="alert"]')
+    expect(notice.text()).toContain('余额耗尽，请充值后继续。')
+    expect(notice.text()).not.toContain('账户余额不足')
+    expect(notice.get('a').text()).toBe('去充值')
+    wrapper.unmount()
+  })
+
   it('explains a zero-balance key and reloads models after the balance is restored', async () => {
     listModels.mockRejectedValueOnce(new TestCenterError('insufficientBalance', {
       status: 403, reason: 'INSUFFICIENT_BALANCE', requestId: 'balance-403',

@@ -540,6 +540,7 @@ func (s *OpenAIGatewayService) ProxyLiveSideband(
 	}()
 	go func() {
 		var publicProjector errorprivacy.Projector
+		publicMessages := errorprivacy.MessageLookupFromContext(proxyCtx)
 		for {
 			messageType, payload, readErr := upstream.ReadFrame(proxyCtx)
 			if readErr != nil {
@@ -547,7 +548,7 @@ func (s *OpenAIGatewayService) ProxyLiveSideband(
 				return
 			}
 			if messageType == coderws.MessageText {
-				if projected, changed := publicProjector.JSON(payload, true); changed {
+				if projected, changed := publicProjector.JSONWithMessages(payload, true, publicMessages); changed {
 					payload = projected
 				}
 			}

@@ -13,6 +13,21 @@ export default {
         backup: 'Backup',
         payment: 'Payment',
       },
+      gatewayErrors: {
+        title: 'Client error messages',
+        description: 'Edit gateway error messages by reason code for third-party clients and Inspiration Studio.',
+        edit: 'Edit',
+        reason: 'Error reason',
+        message: 'Message for customers',
+        messageHint: 'Leave blank to use the default. Save each message separately.',
+        recoveryHint: 'The gateway adds this protocol hint',
+        restoreDefault: 'Restore default',
+        retry: 'Reload',
+        loadFailed: 'Could not load client error messages.',
+        invalidMessage: 'Use plain text within the character limit. You can include this site’s address.',
+        saveFailed: 'Could not save the message. Try again.',
+        saved: 'Saved. New requests will use this setting.',
+      },
       features: {
         channelMonitor: {
           title: 'Channel Monitor',

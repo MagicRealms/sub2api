@@ -1,7 +1,10 @@
 <template>
   <div role="alert" class="studio-request-error">
-    <strong>{{ t(`testCenter.gatewayErrors.${error.code}.title`) }}</strong>
-    <p>{{ t(hintKey) }}</p>
+    <p v-if="error.publicMessage" class="whitespace-pre-line font-medium">{{ error.publicMessage }}</p>
+    <template v-else>
+      <strong>{{ t(`testCenter.gatewayErrors.${error.code}.title`) }}</strong>
+      <p>{{ t(hintKey) }}</p>
+    </template>
     <p v-if="error.diagnostics.retryAfter">
       {{ t('testCenter.retryAfter', { seconds: error.diagnostics.retryAfter }) }}
     </p>

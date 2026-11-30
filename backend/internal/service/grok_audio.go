@@ -213,6 +213,7 @@ func (s *OpenAIGatewayService) ProxyGrokRealtimeConn(ctx context.Context, c *gin
 	// Upstream → client
 	go func() {
 		var publicProjector errorprivacy.Projector
+		publicMessages := errorprivacy.MessageLookupFromContext(ctx)
 		for {
 			msg, readErr := conn.ReadMessage(ctx)
 			if readErr != nil {
@@ -222,7 +223,7 @@ func (s *OpenAIGatewayService) ProxyGrokRealtimeConn(ctx context.Context, c *gin
 			if grokRealtimeEventHasAudio(msg) {
 				audioObserved.Store(true)
 			}
-			if projected, changed := publicProjector.JSON(msg, true); changed {
+			if projected, changed := publicProjector.JSONWithMessages(msg, true, publicMessages); changed {
 				msg = projected
 			}
 			if writeErr := client.Write(ctx, coderws.MessageText, msg); writeErr != nil {
