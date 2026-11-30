@@ -2156,6 +2156,7 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthrough(
 	failedMessage := ""
 	clientOutputStarted := false
 	codexFailureTerminal := account != nil && account.Platform == PlatformOpenAI
+	deepSeekHarness := isDeepSeekHarnessRequest(c)
 	failureDelivered := false
 	suppressCurrentEvent := false
 	responseFailedPending := false
@@ -2457,6 +2458,11 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthrough(
 				firstTokenMs = &ms
 			}
 			s.parseSSEUsageBytesWithType(dataBytes, eventType, usage)
+			if deepSeekHarness && eventType == "response.done" {
+				if normalized, ok := normalizeDeepSeekHarnessResponsesDone(dataBytes); ok {
+					line = "data: " + string(normalized)
+				}
+			}
 		}
 		if line == "" {
 			pendingSSEEventType = ""

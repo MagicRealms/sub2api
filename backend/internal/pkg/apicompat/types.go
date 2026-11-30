@@ -896,6 +896,29 @@ type ChatFunctionCall struct {
 	Arguments string `json:"arguments"`
 }
 
+func (f *ChatFunctionCall) UnmarshalJSON(data []byte) error {
+	var wire struct {
+		Name      string          `json:"name"`
+		Arguments json.RawMessage `json:"arguments"`
+	}
+	if err := json.Unmarshal(data, &wire); err != nil {
+		return err
+	}
+	arguments := bytes.TrimSpace(wire.Arguments)
+	var text string
+	if len(arguments) > 0 {
+		if arguments[0] == '{' {
+			// Some Chat-compatible providers send a JSON object instead of a
+			// quoted argument string. Keep the object's exact representation.
+			text = string(arguments)
+		} else if err := json.Unmarshal(arguments, &text); err != nil {
+			return err
+		}
+	}
+	*f = ChatFunctionCall{Name: wire.Name, Arguments: text}
+	return nil
+}
+
 // ChatCompletionsResponse is the non-streaming response from POST /v1/chat/completions.
 type ChatCompletionsResponse struct {
 	ID                string       `json:"id"`

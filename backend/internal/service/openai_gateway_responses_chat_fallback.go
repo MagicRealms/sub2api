@@ -95,6 +95,9 @@ func (s *OpenAIGatewayService) forwardResponsesViaRawChatCompletions(
 		writeOpenAIResponsesFallbackError(c, http.StatusBadRequest, "invalid_request_error", err.Error())
 		return nil, fmt.Errorf("convert responses to chat completions: %w", err)
 	}
+	if isDeepSeekHarnessRequest(c) {
+		normalizeDeepSeekHarnessChatRequest(chatReq, account)
+	}
 
 	reasoningEffort := extractOpenAIReasoningEffortFromBody(body, upstreamModel, billingModel, originalModel)
 	// 国产模型默认 effort 补充：需要 mappedModel 判定，推迟到 billingModel 算出之后。
@@ -222,17 +225,31 @@ func (s *OpenAIGatewayService) streamChatCompletionsAsResponses(
 ) (*OpenAIForwardResult, error) {
 	requestID := resp.Header.Get("x-request-id")
 	writeStreamHeaders := s.newStreamHeaderWriter(c, resp.Header)
+	deepSeekHarness := isDeepSeekHarnessRequest(c)
+	requireTerminal := deepSeekHarness || isDeepSeekCatalogModel(upstreamModel)
 
 	state := apicompat.NewChatCompletionsToResponsesStreamState(originalModel)
 	state.CustomTools = customTools
 	state.FunctionTools = functionTools
 	state.ToolSearchDeclared = toolSearch
 	state.NamespaceTools = namespaceTools
+	state.StrictToolCalls = deepSeekHarness
 	clientDisconnected := false
+	var prelude []apicompat.ResponsesStreamEvent
 
 	writeEvents := func(events []apicompat.ResponsesStreamEvent) {
 		if clientDisconnected || len(events) == 0 {
 			return
+		}
+		if deepSeekHarness && !c.Writer.Written() && len(events) == 1 && events[0].Type == "response.created" {
+			// Role-only Chat chunks carry no generated output. Keep the
+			// connection eligible for the existing pre-output failover.
+			prelude = events
+			return
+		}
+		if len(prelude) > 0 {
+			events = append(prelude, events...)
+			prelude = nil
 		}
 		writeStreamHeaders()
 		for _, event := range events {
@@ -255,20 +272,37 @@ func (s *OpenAIGatewayService) streamChatCompletionsAsResponses(
 		}
 		c.Writer.Flush()
 	}
+	writeHarnessFailure := func(code, message string) {
+		if !deepSeekHarness || c.Request.Context().Err() != nil {
+			return
+		}
+		if c.Writer.Written() {
+			writeEvents(apicompat.FailChatCompletionsResponsesStream(state, code, message))
+			return
+		}
+		c.JSON(http.StatusBadGateway, gin.H{"error": gin.H{
+			"type": "upstream_error", "code": code, "message": message,
+		}})
+	}
 
 	scan := s.scanCCStream(c, resp, "openai responses chat fallback", requestID, startTime, func(chunk *apicompat.ChatCompletionsChunk) {
 		events := apicompat.ChatCompletionsChunkToResponsesEvents(chunk, state)
 		s.cacheReasoningItemsFromEvents(events)
 		writeEvents(events)
-	}, isDeepSeekCatalogModel(upstreamModel))
+	}, requireTerminal)
 
 	if scan.Err != nil {
-		if isDeepSeekCatalogModel(upstreamModel) && errors.Is(scan.Err, ErrOpenAIUpstreamStreamTruncated) {
-			if !c.Writer.Written() {
+		if requireTerminal && errors.Is(scan.Err, ErrOpenAIUpstreamStreamTruncated) {
+			if !c.Writer.Written() && !openAIUsageHasTokens(&scan.Usage) && (!deepSeekHarness || !scan.SawErrorFrame) {
 				return nil, newOpenAIRawStreamTruncatedFailoverError(c, account, requestID, scan.Err)
 			}
 			recordOpenAIRawStreamTruncation(c, account, requestID, scan.Err, "http_error")
 		}
+		code, message := classifyOpenAIUpstreamStreamReadError(scan.Err)
+		if scan.SawErrorFrame {
+			code, message = "upstream_error", "Upstream request failed"
+		}
+		writeHarnessFailure(code, message)
 		return &OpenAIForwardResult{
 			RequestID:                     requestID,
 			UpstreamHeaders:               resp.Header,
@@ -286,7 +320,9 @@ func (s *OpenAIGatewayService) streamChatCompletionsAsResponses(
 			FirstTokenMs:                  scan.FirstTokenMs,
 		}, fmt.Errorf("stream usage incomplete: %w", scan.Err)
 	}
-	if err := state.ValidateToolCallArguments(); err != nil {
+	if err := state.ValidateToolCallArguments(); err != nil &&
+		!(deepSeekHarness && (state.FinishReason == "length" || state.FinishReason == "content_filter")) {
+		writeHarnessFailure("upstream_invalid_tool_arguments", "Upstream returned an incomplete or invalid tool call")
 		return &OpenAIForwardResult{
 			RequestID:                     requestID,
 			UpstreamHeaders:               resp.Header,
@@ -303,6 +339,11 @@ func (s *OpenAIGatewayService) streamChatCompletionsAsResponses(
 			Duration:                      time.Since(startTime),
 			FirstTokenMs:                  scan.FirstTokenMs,
 		}, fmt.Errorf("invalid tool call arguments from upstream: %w", err)
+	}
+	if deepSeekHarness && !c.Writer.Written() && !openAIUsageHasTokens(&scan.Usage) &&
+		state.Text.Len() == 0 && state.Reasoning.Len() == 0 && len(state.ToolCalls) == 0 &&
+		state.FinishReason != "length" && state.FinishReason != "content_filter" {
+		return nil, newOpenAIResponsesEmptyCompletedFailoverError(c, account, requestID)
 	}
 
 	finalEvents := apicompat.FinalizeChatCompletionsResponsesStream(state)

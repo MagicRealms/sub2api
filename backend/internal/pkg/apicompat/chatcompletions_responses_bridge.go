@@ -1411,9 +1411,9 @@ func ChatCompletionsResponseToResponses(resp *ChatCompletionsResponse, model str
 	if len(resp.Choices) > 0 {
 		choice := resp.Choices[0]
 		out.Output = chatMessageToResponsesOutput(choice.Message, customTools, functionTools, toolSearch, namespaceTools)
-		if choice.FinishReason == "length" {
+		if details := chatResponsesIncompleteDetails(choice.FinishReason); details != nil {
 			out.Status = "incomplete"
-			out.IncompleteDetails = &ResponsesIncompleteDetails{Reason: "max_output_tokens"}
+			out.IncompleteDetails = details
 		}
 	}
 	if len(out.Output) == 0 {
@@ -1430,6 +1430,17 @@ func chatServiceTier(resp *ChatCompletionsResponse) string {
 		return ""
 	}
 	return resp.ServiceTier
+}
+
+func chatResponsesIncompleteDetails(finishReason string) *ResponsesIncompleteDetails {
+	switch finishReason {
+	case "length":
+		return &ResponsesIncompleteDetails{Reason: "max_output_tokens"}
+	case "content_filter":
+		return &ResponsesIncompleteDetails{Reason: "content_filter"}
+	default:
+		return nil
+	}
 }
 
 func chatMessageToResponsesOutput(message ChatMessage, customTools, functionTools map[string]bool, toolSearch bool, namespaceTools map[string]NamespacedToolName) []ResponsesOutput {
@@ -1621,7 +1632,7 @@ type ChatCompletionsToResponsesStreamState struct {
 	ReasoningItemID string
 	ReasoningIndex  int
 	ReasoningOpen   bool
-	ReasoningDone   bool
+	reasoningStart  int
 
 	// Message item + output_text content-part lifecycle.
 	MessageItemID string
@@ -1631,11 +1642,20 @@ type ChatCompletionsToResponsesStreamState struct {
 	Text      strings.Builder
 	Reasoning strings.Builder
 
-	// Tool-call lifecycle, keyed by the upstream tool_call index.
+	// Tool-call lifecycle, keyed by the order in which upstream calls appear.
+	// A provider can use sparse indices or identify a continuation by id alone.
 	ToolCalls           map[int]*ChatToolCall
 	ToolItemIDs         map[int]string
 	ToolOutputIndex     map[int]int
+	toolSlotsByIndex    map[int]int
+	toolSlotsByID       map[string]int
+	lastToolSlot        int
+	conflictingToolCall bool
 	toolArgumentBuffers map[int]*strings.Builder
+	completedOutput     []ResponsesOutput
+	// StrictToolCalls requires object arguments and drops unfinished calls
+	// when a provider reports an incomplete turn.
+	StrictToolCalls bool
 
 	// CustomTools 是客户端请求中 custom/freeform 工具的名字集合（见
 	// CustomToolNames）。命中的调用按 custom_tool_call 生命周期下发，codex 才能
@@ -1682,6 +1702,9 @@ func NewChatCompletionsToResponsesStreamState(model string) *ChatCompletionsToRe
 		ToolCalls:        make(map[int]*ChatToolCall),
 		ToolItemIDs:      make(map[int]string),
 		ToolOutputIndex:  make(map[int]int),
+		toolSlotsByIndex: make(map[int]int),
+		toolSlotsByID:    make(map[string]int),
+		completedOutput:  []ResponsesOutput{},
 		toolIsCustom:     make(map[int]bool),
 		toolIsToolSearch: make(map[int]bool),
 		toolNamespace:    make(map[int]NamespacedToolName),
@@ -1691,16 +1714,21 @@ func NewChatCompletionsToResponsesStreamState(model string) *ChatCompletionsToRe
 
 // ValidateToolCallArguments checks the accumulated function-call arguments
 // before the stream is finalized. A tool call whose argument stream was
-// truncated must not be emitted as a completed Responses item: Codex will
-// persist it and replay it on the next turn, where a Chat Completions provider
-// rejects the whole request.
+// truncated must not be emitted as a completed Responses item. Clients such as
+// DeepSeek Harness can execute and replay every finalized call in the turn.
 func (state *ChatCompletionsToResponsesStreamState) ValidateToolCallArguments() error {
 	if state == nil {
 		return nil
 	}
+	if state.conflictingToolCall {
+		return fmt.Errorf("conflicting identity in upstream tool call")
+	}
 	for idx, toolCall := range state.ToolCalls {
 		if toolCall == nil {
 			continue
+		}
+		if strings.TrimSpace(toolCall.Function.Name) == "" {
+			return fmt.Errorf("upstream tool call has no name")
 		}
 		if state.toolIsCustom[idx] || state.toolIsToolSearch[idx] {
 			continue
@@ -1712,26 +1740,37 @@ func (state *ChatCompletionsToResponsesStreamState) ValidateToolCallArguments() 
 		if !json.Valid([]byte(arguments)) {
 			return fmt.Errorf("tool call %q (%s) arguments are invalid JSON", toolCall.ID, toolCall.Function.Name)
 		}
+		if state.StrictToolCalls && arguments[0] != '{' {
+			return fmt.Errorf("tool call %q (%s) arguments must be a JSON object", toolCall.ID, toolCall.Function.Name)
+		}
 	}
 	return nil
 }
 
 // chatToolCallSlot picks the state slot for a streamed tool-call delta.
-// Standard upstreams send an index, which is used as is. Google AI Studio's
-// OpenAI-compatible endpoint omits it and streams each parallel call whole,
-// with its own id, in its own chunk; defaulting to 0 merged those calls into
-// one invalid JSON argument string. Without an index, a delta continues the
-// last call when it has no id or repeats that call's id, and otherwise opens
-// the next slot (slots stay contiguous, as closeChatToolItems expects).
+// An explicit index and a previously observed call id refer to the same slot.
+// An unindexed fragment without an id continues the last call, as used by
+// providers that send all fragments of a single call together.
 func chatToolCallSlot(state *ChatCompletionsToResponsesStreamState, toolCall ChatToolCall) int {
+	idSlot, hasID := state.toolSlotsByID[toolCall.ID]
 	if toolCall.Index != nil {
-		return *toolCall.Index
-	}
-	last := len(state.ToolCalls) - 1
-	if last >= 0 {
-		if prev := state.ToolCalls[last]; prev != nil && (toolCall.ID == "" || toolCall.ID == prev.ID) {
-			return last
+		if slot, ok := state.toolSlotsByIndex[*toolCall.Index]; ok {
+			if hasID && slot != idSlot {
+				state.conflictingToolCall = true
+			}
+			return slot
 		}
+		if !hasID {
+			idSlot = len(state.ToolCalls)
+		}
+		state.toolSlotsByIndex[*toolCall.Index] = idSlot
+		return idSlot
+	}
+	if hasID {
+		return idSlot
+	}
+	if last := state.ToolCalls[state.lastToolSlot]; last != nil && (toolCall.ID == "" || last.ID == "") {
+		return state.lastToolSlot
 	}
 	return len(state.ToolCalls)
 }
@@ -1739,6 +1778,7 @@ func chatToolCallSlot(state *ChatCompletionsToResponsesStreamState, toolCall Cha
 func (state *ChatCompletionsToResponsesStreamState) allocOutputIndex() int {
 	idx := state.nextOutputIndex
 	state.nextOutputIndex++
+	state.completedOutput = append(state.completedOutput, ResponsesOutput{})
 	return idx
 }
 
@@ -1751,7 +1791,7 @@ func ChatCompletionsChunkToResponsesEvents(
 	if chunk == nil || state == nil {
 		return nil
 	}
-	if chunk.ID != "" {
+	if !state.CreatedSent && chunk.ID != "" {
 		state.ResponseID = chunk.ID
 	}
 	if state.Model == "" && chunk.Model != "" {
@@ -1799,14 +1839,12 @@ func ChatCompletionsChunkToResponsesEvents(
 		}
 		for _, toolCall := range choice.Delta.ToolCalls {
 			idx := chatToolCallSlot(state, toolCall)
+			state.lastToolSlot = idx
 			stored, ok := state.ToolCalls[idx]
 			if !ok {
 				// A tool call closes any open reasoning item first.
 				events = append(events, closeChatReasoningItem(state)...)
 				copyCall := toolCall
-				if copyCall.ID == "" {
-					copyCall.ID = generateItemID()
-				}
 				copyCall.Type = "function"
 				// Arguments are accumulated by the shared block below so the
 				// emitted delta and the stored value stay in sync. Some upstreams
@@ -1817,15 +1855,24 @@ func ChatCompletionsChunkToResponsesEvents(
 				copyCall.Function.Arguments = ""
 				state.ToolCalls[idx] = &copyCall
 				stored = &copyCall
-				state.ToolItemIDs[idx] = generateItemID()
-				state.ToolOutputIndex[idx] = state.allocOutputIndex()
 			} else {
 				if toolCall.ID != "" {
+					if stored.ID != "" && stored.ID != toolCall.ID {
+						state.conflictingToolCall = true
+						continue
+					}
 					stored.ID = toolCall.ID
 				}
 				if toolCall.Function.Name != "" {
+					if state.toolAnnounced[idx] && stored.Function.Name != toolCall.Function.Name {
+						state.conflictingToolCall = true
+						continue
+					}
 					stored.Function.Name = toolCall.Function.Name
 				}
+			}
+			if toolCall.ID != "" {
+				state.toolSlotsByID[toolCall.ID] = idx
 			}
 			events = append(events, announceChatToolItem(state, idx, stored, false)...)
 			if toolCall.Function.Arguments != "" {
@@ -1865,6 +1912,9 @@ func FinalizeChatCompletionsResponsesStream(state *ChatCompletionsToResponsesStr
 	// or empty completion).
 	events = append(events, closeChatReasoningItem(state)...)
 	events = append(events, synthesizeChatReasoningFallbackMessage(state)...)
+	if state.MessageItemID == "" && len(state.ToolCalls) == 0 {
+		events = append(events, ensureChatToResponsesMessageItem(state)...)
+	}
 
 	if state.MessageItemID != "" {
 		if state.TextPartOpen {
@@ -1893,22 +1943,26 @@ func FinalizeChatCompletionsResponsesStream(state *ChatCompletionsToResponsesStr
 		}))
 	}
 
-	// Close every function_call item opened during the stream. Codex finalizes a
-	// tool call only after function_call_arguments.done + output_item.done for
-	// that item; without them the call never completes and the session wedges.
-	// Mirrors cc-switch's finalize_tools.
-	events = append(events, closeChatToolItems(state)...)
-
-	// 终止事件名必须与 response.status 一致：被 max_tokens 截断的流以
-	// response.incomplete 收尾（与 Anthropic→Responses 转换器及原生上游一致），
-	// 否则只看事件类型的客户端会把截断当作正常完成。
+	// An incomplete turn cannot authorize pending tool execution. Omit its
+	// unfinished slots from terminal output while preserving text and reasoning.
+	incompleteDetails := chatResponsesIncompleteDetails(state.FinishReason)
 	eventType := "response.completed"
 	status := "completed"
-	var incompleteDetails *ResponsesIncompleteDetails
-	if state.FinishReason == "length" {
+	suppressToolCompletion := incompleteDetails != nil &&
+		(state.StrictToolCalls || incompleteDetails.Reason == "content_filter")
+	if !suppressToolCompletion {
+		events = append(events, closeChatToolItems(state)...)
+	}
+	if incompleteDetails != nil {
 		eventType = "response.incomplete"
 		status = "incomplete"
-		incompleteDetails = &ResponsesIncompleteDetails{Reason: "max_output_tokens"}
+		output := state.completedOutput[:0]
+		for _, item := range state.completedOutput {
+			if item.Type != "" {
+				output = append(output, item)
+			}
+		}
+		state.completedOutput = output
 	}
 
 	state.CompletedSent = true
@@ -1920,12 +1974,34 @@ func FinalizeChatCompletionsResponsesStream(state *ChatCompletionsToResponsesStr
 			Model:             state.Model,
 			Status:            status,
 			ServiceTier:       state.ServiceTier,
-			Output:            state.chatOutput(),
+			Output:            state.completedOutput,
 			Usage:             state.Usage,
 			IncompleteDetails: incompleteDetails,
 		},
 	}))
 	return events
+}
+
+// FailChatCompletionsResponsesStream ends a started stream without finalizing
+// any pending calls. Strict clients need a terminal error to discard the turn.
+func FailChatCompletionsResponsesStream(state *ChatCompletionsToResponsesStreamState, code, message string) []ResponsesStreamEvent {
+	if state == nil || state.CompletedSent {
+		return nil
+	}
+	events := ensureChatToResponsesCreated(state)
+	state.CompletedSent = true
+	return append(events, chatToResponsesEvent(state, "response.failed", &ResponsesStreamEvent{
+		Response: &ResponsesResponse{
+			ID:        state.ResponseID,
+			Object:    "response",
+			CreatedAt: state.Created,
+			Model:     state.Model,
+			Status:    "failed",
+			Output:    []ResponsesOutput{},
+			Usage:     state.Usage,
+			Error:     &ResponsesError{Code: code, Message: message},
+		},
+	}))
 }
 
 func ensureChatToResponsesCreated(state *ChatCompletionsToResponsesStreamState) []ResponsesStreamEvent {
@@ -1950,10 +2026,11 @@ func ensureChatToResponsesCreated(state *ChatCompletionsToResponsesStreamState) 
 // reasoning_summary_part.added) before the first reasoning delta. Codex renders
 // streaming reasoning only when this summary-part lifecycle is present.
 func ensureChatReasoningItem(state *ChatCompletionsToResponsesStreamState) []ResponsesStreamEvent {
-	if state.ReasoningOpen || state.ReasoningDone {
+	if state.ReasoningOpen {
 		return nil
 	}
 	state.ReasoningOpen = true
+	state.reasoningStart = state.Reasoning.Len()
 	state.ReasoningItemID = generateItemID()
 	state.ReasoningIndex = state.allocOutputIndex()
 	return []ResponsesStreamEvent{
@@ -1977,8 +2054,7 @@ func closeChatReasoningItem(state *ChatCompletionsToResponsesStreamState) []Resp
 		return nil
 	}
 	state.ReasoningOpen = false
-	state.ReasoningDone = true
-	reasoning := state.Reasoning.String()
+	reasoning := state.Reasoning.String()[state.reasoningStart:]
 	return []ResponsesStreamEvent{
 		chatToResponsesEvent(state, "response.reasoning_summary_text.done", &ResponsesStreamEvent{
 			OutputIndex:  state.ReasoningIndex,
@@ -2062,9 +2138,8 @@ func ensureChatToResponsesTextPart(state *ChatCompletionsToResponsesStreamState)
 	})}
 }
 
-// announceChatToolItem 在类型可判定时发出工具调用的 output_item.added。custom
-// 工具的判定依赖名字：名字未到且请求里存在 custom 工具时延迟宣告，避免 added/done
-// 的项类型不一致；force 用于流收尾，名字始终未到时按 function_call 兜底。
+// Announce a call only once its name and id are known. DeepSeek Harness reads
+// both from output_item.added and uses the same pair for its next tool result.
 func announceChatToolItem(
 	state *ChatCompletionsToResponsesStreamState,
 	idx int,
@@ -2074,8 +2149,11 @@ func announceChatToolItem(
 	if state.toolAnnounced[idx] {
 		return nil
 	}
-	if !force && stored.Function.Name == "" && (len(state.CustomTools) > 0 || len(state.FunctionTools) > 0 || state.ToolSearchDeclared || len(state.NamespaceTools) > 0) {
+	if !force && (stored.Function.Name == "" || stored.ID == "") {
 		return nil
+	}
+	if stored.ID == "" {
+		stored.ID = "call_" + strings.TrimPrefix(generateItemID(), "item_")
 	}
 	state.toolAnnounced[idx] = true
 	customName, isCustom := customToolCallName(stored.Function.Name, state.CustomTools, state.FunctionTools, state.NamespaceTools)
@@ -2089,6 +2167,15 @@ func announceChatToolItem(
 	if isToolSearch {
 		itemType = "tool_search_call"
 	}
+	itemID := generateItemID()
+	switch itemType {
+	case "function_call":
+		itemID = "fc_" + strings.TrimPrefix(itemID, "item_")
+	case "custom_tool_call":
+		itemID = "ctc_" + strings.TrimPrefix(itemID, "item_")
+	}
+	state.ToolItemIDs[idx] = itemID
+	state.ToolOutputIndex[idx] = state.allocOutputIndex()
 	// namespace 子工具的调用仍按 function_call 生命周期下发，但 added/done 项要
 	// 还原为裸子工具名 + namespace 字段（codex 按 namespace+name 路由）。
 	itemName, itemNamespace := stored.Function.Name, ""
@@ -2137,12 +2224,8 @@ func closeChatToolItems(state *ChatCompletionsToResponsesStreamState) []Response
 		if !ok || toolCall == nil {
 			continue
 		}
-		itemID, opened := state.ToolItemIDs[i]
-		if !opened {
-			continue
-		}
-		// 名字始终未到导致尚未宣告的调用，收尾前按最终名字兜底宣告。
 		events = append(events, announceChatToolItem(state, i, toolCall, true)...)
+		itemID := state.ToolItemIDs[i]
 		arguments := toolCall.Function.Arguments
 		if strings.TrimSpace(arguments) == "" {
 			arguments = "{}"
@@ -2226,77 +2309,6 @@ func closeChatToolItems(state *ChatCompletionsToResponsesStreamState) []Response
 	return events
 }
 
-func (state *ChatCompletionsToResponsesStreamState) chatOutput() []ResponsesOutput {
-	var outputs []ResponsesOutput
-	if state.Reasoning.Len() > 0 {
-		outputs = append(outputs, ResponsesOutput{
-			Type: "reasoning",
-			ID:   generateItemID(),
-			Summary: []ResponsesSummary{{
-				Type: "summary_text",
-				Text: state.Reasoning.String(),
-			}},
-		})
-	}
-	if state.MessageItemID != "" || len(state.ToolCalls) == 0 {
-		outputs = append(outputs, ResponsesOutput{
-			Type: "message",
-			ID:   nonEmpty(state.MessageItemID, generateItemID()),
-			Role: "assistant",
-			Content: []ResponsesContentPart{{
-				Type: "output_text",
-				Text: state.Text.String(),
-			}},
-			Status: "completed",
-		})
-	}
-	for i := 0; i < len(state.ToolCalls); i++ {
-		toolCall, ok := state.ToolCalls[i]
-		if !ok || toolCall == nil {
-			continue
-		}
-		arguments := toolCall.Function.Arguments
-		if strings.TrimSpace(arguments) == "" {
-			arguments = "{}"
-		}
-		if state.toolIsCustom[i] {
-			outputs = append(outputs, ResponsesOutput{
-				Type:   "custom_tool_call",
-				ID:     generateItemID(),
-				CallID: toolCall.ID,
-				Name:   customNameForStreamTool(state, toolCall.Function.Name),
-				Input:  extractCustomToolCallInput(arguments),
-				Status: "completed",
-			})
-			continue
-		}
-		if state.toolIsToolSearch[i] {
-			outputs = append(outputs, ResponsesOutput{
-				Type:      "tool_search_call",
-				ID:        generateItemID(),
-				CallID:    toolCall.ID,
-				Arguments: arguments,
-				Status:    "completed",
-			})
-			continue
-		}
-		name, namespace := toolCall.Function.Name, ""
-		if ns, ok := state.toolNamespace[i]; ok {
-			name, namespace = ns.Name, ns.Namespace
-		}
-		outputs = append(outputs, ResponsesOutput{
-			Type:      "function_call",
-			ID:        generateItemID(),
-			CallID:    toolCall.ID,
-			Name:      name,
-			Namespace: namespace,
-			Arguments: arguments,
-			Status:    "completed",
-		})
-	}
-	return outputs
-}
-
 func chatToResponsesEvent(
 	state *ChatCompletionsToResponsesStreamState,
 	eventType string,
@@ -2307,6 +2319,9 @@ func chatToResponsesEvent(
 	evt := *template
 	evt.Type = eventType
 	evt.SequenceNumber = seq
+	if eventType == "response.output_item.done" && evt.Item != nil {
+		state.completedOutput[evt.OutputIndex] = *evt.Item
+	}
 	return evt
 }
 

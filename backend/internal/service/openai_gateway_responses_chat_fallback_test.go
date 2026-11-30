@@ -5,6 +5,7 @@ package service
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -14,11 +15,216 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Wei-Shaw/sub2api/internal/pkg/apicompat"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/openai_compat"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 	"github.com/tidwall/gjson"
 )
+
+func TestForwardResponses_DeepSeekHarnessReplaysParallelToolCalls(t *testing.T) {
+	// DSH pi-ai records call_id|id and name from output_item.added, then sends
+	// function_call and function_call_output items on its next request.
+	request := []byte(`{"model":"gpt-5.4","stream":true,"store":false,"input":[{"role":"user","content":[{"type":"input_text","text":"Read two notes."}]}],"tools":[{"type":"function","name":"read_note","strict":false,"parameters":{"type":"object","properties":{"name":{"type":"string"}}}},{"type":"function","name":"read_index","strict":true,"parameters":{"type":"object"}}]}`)
+	rec := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(rec)
+	c.Request = httptest.NewRequest(http.MethodPost, "/v1/responses", bytes.NewReader(request))
+	c.Request.Header.Set("User-Agent", "deepseek-harness/0.2.3-alpha.3 (+https://github.com/deepseek-ai/deepseek-harness) dsh-profile/web")
+	chunks := []string{
+		`{"id":"chat_tools","choices":[{"delta":{"role":"assistant"}}]}`,
+		`{"choices":[{"delta":{"reasoning_content":"Read both notes."}}]}`,
+		`{"choices":[{"delta":{"tool_calls":[{"index":4,"function":{"name":"read_note","arguments":"{\"name\":"}}]}}]}`,
+		`{"choices":[{"delta":{"tool_calls":[{"index":10,"id":"call_second","function":{"name":"read_note","arguments":{"name":"second"}}}]}}]}`,
+		`{"choices":[{"delta":{"tool_calls":[{"index":4,"id":"call_first","function":{"arguments":"\"first\"}"}}]}}]}`,
+		`{"choices":[{"delta":{},"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":4,"completion_tokens":5,"total_tokens":9}}`,
+		"[DONE]",
+	}
+	upstream := &httpUpstreamRecorder{resp: &http.Response{
+		StatusCode: http.StatusOK,
+		Header:     http.Header{"Content-Type": []string{"text/event-stream"}},
+		Body:       io.NopCloser(strings.NewReader("data: " + strings.Join(chunks, "\n\ndata: ") + "\n\n")),
+	}}
+	service := &OpenAIGatewayService{cfg: rawChatCompletionsTestConfig(), httpUpstream: upstream}
+	account := forceChatResponsesFallbackAccount()
+	result, err := service.Forward(c.Request.Context(), c, account, request)
+	require.NoError(t, err)
+	require.Equal(t, 5, result.Usage.OutputTokens)
+	require.False(t, gjson.GetBytes(upstream.lastBody, "tools.0.function.strict").Exists())
+	require.True(t, gjson.GetBytes(upstream.lastBody, "tools.1.function.strict").Bool())
+
+	announced := map[int]apicompat.ResponsesOutput{}
+	finished := map[int]apicompat.ResponsesOutput{}
+	var terminal *apicompat.ResponsesResponse
+	for _, line := range strings.Split(rec.Body.String(), "\n") {
+		payload, ok := extractOpenAISSEDataLine(line)
+		if !ok || payload == "[DONE]" {
+			continue
+		}
+		var event apicompat.ResponsesStreamEvent
+		require.NoError(t, json.Unmarshal([]byte(payload), &event))
+		switch event.Type {
+		case "response.output_item.added":
+			announced[event.OutputIndex] = *event.Item
+		case "response.output_item.done":
+			a, ok := announced[event.OutputIndex]
+			require.True(t, ok)
+			require.Equal(t, a.ID, event.Item.ID)
+			require.Equal(t, a.CallID, event.Item.CallID)
+			require.Equal(t, a.Name, event.Item.Name)
+			finished[event.OutputIndex] = *event.Item
+		case "response.completed":
+			terminal = event.Response
+		}
+	}
+	require.NotNil(t, terminal)
+	require.Len(t, terminal.Output, 3)
+	require.Equal(t, announced[0].ID, terminal.Output[0].ID)
+	require.Equal(t, "reasoning", terminal.Output[0].Type)
+	require.Equal(t, "chat_tools", terminal.ID)
+	byCall := map[string]string{}
+	var input []json.RawMessage
+	for i, item := range terminal.Output {
+		require.Equal(t, finished[i], item)
+		raw, err := json.Marshal(item)
+		require.NoError(t, err)
+		input = append(input, raw)
+		if item.Type != "function_call" {
+			continue
+		}
+		require.True(t, strings.HasPrefix(item.ID, "fc_"), item.ID)
+		byCall[item.CallID] = gjson.Get(item.Arguments, "name").String()
+	}
+	require.Equal(t, map[string]string{"call_first": "first", "call_second": "second"}, byCall)
+	input = append(input,
+		json.RawMessage(`{"type":"function_call_output","call_id":"call_second","output":"Second note"}`),
+		json.RawMessage(`{"type":"function_call_output","call_id":"call_first","output":"First note"}`),
+	)
+	secondBody, err := json.Marshal(map[string]any{"model": "gpt-5.4", "input": input, "stream": false})
+	require.NoError(t, err)
+	second, _ := gin.CreateTestContext(httptest.NewRecorder())
+	second.Request = httptest.NewRequest(http.MethodPost, "/v1/responses", bytes.NewReader(secondBody))
+	second.Request.Header.Set("User-Agent", c.Request.UserAgent())
+	upstream.resp = &http.Response{
+		StatusCode: http.StatusOK, Header: http.Header{"Content-Type": []string{"application/json"}},
+		Body: io.NopCloser(strings.NewReader(`{"choices":[{"message":{"role":"assistant","content":"Both notes read."},"finish_reason":"stop"}]}`)),
+	}
+	_, err = service.Forward(second.Request.Context(), second, account, secondBody)
+	require.NoError(t, err)
+	require.Equal(t, "Read both notes.", gjson.GetBytes(upstream.lastBody, "messages.0.reasoning_content").String())
+	for i, callID := range []string{"call_second", "call_first"} {
+		require.Equal(t, callID, gjson.GetBytes(upstream.lastBody, fmt.Sprintf("messages.0.tool_calls.%d.id", i)).String())
+		require.Equal(t, callID, gjson.GetBytes(upstream.lastBody, fmt.Sprintf("messages.%d.tool_call_id", i+1)).String())
+	}
+}
+
+func TestForwardResponses_DeepSeekHarnessTruncatedAndInvalidTools(t *testing.T) {
+	for _, tt := range []struct {
+		name       string
+		chunks     []string
+		code       string
+		failover   bool
+		outputUsed bool
+	}{
+		{
+			name:     "role-only EOF stays eligible for failover",
+			chunks:   []string{`{"choices":[{"delta":{"role":"assistant"}}]}`},
+			failover: true,
+		},
+		{
+			name: "empty completed response stays eligible for failover",
+			chunks: []string{
+				`{"choices":[{"delta":{"role":"assistant"},"finish_reason":"stop"}]}`,
+				"[DONE]",
+			},
+			failover: true,
+		},
+		{
+			name:   "partial arguments ending at EOF",
+			chunks: []string{`{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_read","function":{"name":"read_note","arguments":"{\"name\":"}}]}}]}`},
+			code:   OpenAIUpstreamStreamTruncatedCode, outputUsed: true,
+		},
+		{
+			name: "array arguments are invalid for Harness functions",
+			chunks: []string{
+				`{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_read","function":{"name":"read_note","arguments":"[\"first\"]"}}]}}]}`,
+				`{"choices":[{"delta":{},"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":4,"completion_tokens":5,"total_tokens":9}}`,
+				"[DONE]",
+			},
+			code: "upstream_invalid_tool_arguments", outputUsed: true,
+		},
+		{
+			name:   "provider error frame is not replayed",
+			chunks: []string{`{"error":{"message":"Internal error from an upstream host"}}`},
+			code:   "upstream_error",
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			body := []byte(`{"model":"gpt-5.4","input":"Read the note.","stream":true}`)
+			rec := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(rec)
+			c.Request = httptest.NewRequest(http.MethodPost, "/responses", bytes.NewReader(body))
+			c.Request.Header.Set("User-Agent", "deepseek-harness/0.2.3-alpha.3")
+			upstream := &httpUpstreamRecorder{resp: &http.Response{
+				StatusCode: http.StatusOK,
+				Header:     http.Header{"Content-Type": []string{"text/event-stream"}},
+				Body:       io.NopCloser(strings.NewReader("data: " + strings.Join(tt.chunks, "\n\ndata: ") + "\n\n")),
+			}}
+			service := &OpenAIGatewayService{cfg: rawChatCompletionsTestConfig(), httpUpstream: upstream}
+			result, err := service.Forward(c.Request.Context(), c, forceChatResponsesFallbackAccount(), body)
+			require.Error(t, err)
+			var failover *UpstreamFailoverError
+			if tt.failover {
+				require.ErrorAs(t, err, &failover)
+				require.Empty(t, rec.Body.String())
+				return
+			}
+			require.NotErrorAs(t, err, &failover)
+			require.NotNil(t, result)
+			require.Contains(t, rec.Body.String(), tt.code)
+			require.NotContains(t, rec.Body.String(), "Internal error from an upstream host")
+			require.NotContains(t, rec.Body.String(), "response.completed")
+			require.NotContains(t, rec.Body.String(), "response.output_item.done")
+			if tt.outputUsed {
+				require.Contains(t, rec.Body.String(), "event: response.failed")
+			} else {
+				require.Equal(t, http.StatusBadGateway, rec.Code)
+			}
+		})
+	}
+}
+
+func TestForwardResponses_DeepSeekHarnessReportsToolOutputLimit(t *testing.T) {
+	for _, tt := range []struct{ finishReason, incompleteReason string }{
+		{"length", "max_output_tokens"},
+		{"content_filter", "content_filter"},
+	} {
+		t.Run(tt.finishReason, func(t *testing.T) {
+			body := []byte(`{"model":"gpt-5.4","input":"Read the note.","stream":true}`)
+			rec := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(rec)
+			c.Request = httptest.NewRequest(http.MethodPost, "/v1/responses", bytes.NewReader(body))
+			c.Request.Header.Set("User-Agent", "deepseek-harness/0.2.3-alpha.3")
+			chunks := []string{
+				`{"choices":[{"delta":{"tool_calls":[{"index":1,"id":"call_read","function":{"name":"read_note","arguments":"{\"name\":"}}]}}]}`,
+				fmt.Sprintf(`{"choices":[{"delta":{},"finish_reason":%q}],"usage":{"prompt_tokens":4,"completion_tokens":5,"total_tokens":9}}`, tt.finishReason),
+				"[DONE]",
+			}
+			upstream := &httpUpstreamRecorder{resp: &http.Response{
+				StatusCode: http.StatusOK, Header: http.Header{"Content-Type": []string{"text/event-stream"}},
+				Body: io.NopCloser(strings.NewReader("data: " + strings.Join(chunks, "\n\ndata: ") + "\n\n")),
+			}}
+			svc := &OpenAIGatewayService{cfg: rawChatCompletionsTestConfig(), httpUpstream: upstream}
+			result, err := svc.Forward(c.Request.Context(), c, forceChatResponsesFallbackAccount(), body)
+			require.NoError(t, err)
+			require.Equal(t, 5, result.Usage.OutputTokens)
+			wire := rec.Body.String()
+			require.Contains(t, wire, "event: response.incomplete")
+			require.Contains(t, wire, `"incomplete_details":{"reason":"`+tt.incompleteReason+`"}`)
+			require.NotContains(t, wire, "response.function_call_arguments.done")
+			require.NotContains(t, wire, "response.output_item.done")
+		})
+	}
+}
 
 func TestForwardResponses_ChatFallbackPreservesProvidedStartTime(t *testing.T) {
 	for _, stream := range []bool{false, true} {
@@ -296,7 +502,7 @@ func TestForwardResponses_DeepSeekTruncatedStreamDoesNotComplete(t *testing.T) {
 		c.Request = httptest.NewRequest(http.MethodPost, "/v1/responses", bytes.NewReader(body))
 		upstream := &httpUpstreamRecorder{resp: &http.Response{
 			StatusCode: http.StatusOK,
-			Header: http.Header{"Content-Type": []string{"text/event-stream"}},
+			Header:     http.Header{"Content-Type": []string{"text/event-stream"}},
 			Body: io.NopCloser(strings.NewReader(
 				`data: {"id":"chat_1","model":"deepseek-reasoner","choices":[{"index":0,"delta":{"content":"partial"},"finish_reason":null}]}` + "\n\n" + tail,
 			)),

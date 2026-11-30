@@ -152,5 +152,12 @@
     "sequence": 9,
     "date": "2026-11-30",
     "description": "统一分组展开区的圆角和单层滚动；在使用教程下添加模型广场入口并区分模型与分组图标；更新 DeepSeek Harness 接入教程，替换路由分组图标。"
+  },
+  {
+    "version": "v0.2.26-mr-261130w10",
+    "upstream": "0.2.26",
+    "sequence": 10,
+    "date": "2026-11-30",
+    "description": "适配 DeepSeek Harness 的 Responses 工具调用，修复并行指令的标识和参数收尾，兼容 DeepSeek Chat 输出限额，并明确返回截断或失败终止事件。"
   }
 ]

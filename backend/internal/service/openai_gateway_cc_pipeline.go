@@ -287,6 +287,8 @@ type ccStreamScanState struct {
 	FirstTokenMs *int
 	// SawDone 表示上游发出了 [DONE] 哨兵。
 	SawDone bool
+	// SawErrorFrame distinguishes a provider-declared failure from an early EOF.
+	SawErrorFrame bool
 	// Err 为 scanner 读错误（客户端 context 取消不属于此类，会原样带出）。
 	// 非 nil 时调用方必须跳过 finalize 并返回 usage-incomplete 错误，避免
 	// 把上游截断伪装成正常收尾。
@@ -323,6 +325,10 @@ func (s *OpenAIGatewayService) scanCCStream(
 		if requireTerminal {
 			failure := gjson.Get(payload, "error")
 			if failure.Exists() && failure.Type != gjson.Null {
+				if u := extractCCStreamUsage(payload); u != nil {
+					st.Usage = *u
+				}
+				st.SawErrorFrame = true
 				st.Err = ErrOpenAIUpstreamStreamTruncated
 				return st
 			}

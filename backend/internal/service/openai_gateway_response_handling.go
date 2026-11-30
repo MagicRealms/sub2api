@@ -255,6 +255,7 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 	failedMessage := ""
 	clientOutputStarted := false
 	codexFailureTerminal := account != nil && account.IsOpenAIOAuthLike()
+	deepSeekHarness := isDeepSeekHarnessRequest(c)
 	upstreamRequestID := strings.TrimSpace(resp.Header.Get("x-request-id"))
 	var streamEarlyErr error
 	terminalFailurePending := false
@@ -724,6 +725,11 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 				dataBytes = stampedData
 				data = string(stampedData)
 				line = "data: " + data
+			}
+			if deepSeekHarness && eventType == "response.done" {
+				if normalized, ok := normalizeDeepSeekHarnessResponsesDone(dataBytes); ok {
+					line = "data: " + string(normalized)
+				}
 			}
 			// Replace model in response if needed.
 			if needModelReplace {
