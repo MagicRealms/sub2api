@@ -22,7 +22,7 @@
 import { computed, ref } from 'vue'
 import { useMutationObserver } from '@vueuse/core'
 import WorkspaceIcon from '@/components/workspace/WorkspaceIcon.vue'
-import { formatTokenMillions } from '@/utils/workspace'
+import { cacheHitPercent, costPerMillionTokens, formatTokenMillions } from '@/utils/workspace'
 import { useI18n } from 'vue-i18n'
 import {
   Chart as ChartJS,
@@ -83,8 +83,8 @@ const totals = computed(() => props.trendData.reduce((sum, d) => ({
   cost: sum.cost + Number(d.actual_cost || 0),
 }), { tokens: 0, prompt: 0, cache: 0, cost: 0 }))
 const overviewMetrics = computed(() => [
-  { metric: 'cache_hit_rate' as const, label: t('usage.cacheHitRate'), value: `${(totals.value.prompt > 0 ? totals.value.cache / totals.value.prompt * 100 : 0).toFixed(1)}%`, note: t('usage.cacheHitRateBasis') },
-  { metric: 'unit_cost' as const, label: t('usage.unitCost'), value: `$${(totals.value.tokens > 0 ? totals.value.cost / totals.value.tokens * 1_000_000 : 0).toFixed(2)}`, note: t('usage.unitCostPerMillion') },
+  { metric: 'cache_hit_rate' as const, label: t('usage.cacheHitRate'), value: `${cacheHitPercent(totals.value.cache, totals.value.prompt).toFixed(1)}%`, note: t('usage.cacheHitRateBasis') },
+  { metric: 'unit_cost' as const, label: t('usage.unitCost'), value: `$${costPerMillionTokens(totals.value.cost, totals.value.tokens).toFixed(2)}`, note: t('usage.unitCostPerMillion') },
   { metric: 'tokens' as const, label: t('admin.dashboard.totalTokens'), value: formatTokenMillions(totals.value.tokens), note: t('usage.inSelectedRange') },
 ])
 const summaryValue = computed(() => {
@@ -93,12 +93,12 @@ const summaryValue = computed(() => {
   if (metric.value === 'cache_hit_rate') {
     const cacheRead = props.trendData.reduce((sum, d) => sum + Number(d.cache_read_tokens || 0), 0)
     const promptTokens = props.trendData.reduce((sum, d) => sum + Number(d.input_tokens || 0) + Number(d.cache_read_tokens || 0) + Number(d.cache_creation_tokens || 0), 0)
-    return `${promptTokens > 0 ? ((cacheRead / promptTokens) * 100).toFixed(1) : '0.0'}%`
+    return `${cacheHitPercent(cacheRead, promptTokens).toFixed(1)}%`
   }
   if (metric.value === 'unit_cost') {
     const tokens = props.trendData.reduce((sum, d) => sum + Number(d.total_tokens || 0), 0)
     const cost = props.trendData.reduce((sum, d) => sum + Number(d.actual_cost || 0), 0)
-    return `$${(tokens > 0 ? (cost / tokens) * 1_000_000 : 0).toFixed(2)}`
+    return `$${costPerMillionTokens(cost, tokens).toFixed(2)}`
   }
   return formatTokenMillions(props.trendData.reduce((sum, d) => sum + d.input_tokens + d.output_tokens + d.cache_creation_tokens + d.cache_read_tokens, 0))
 })
@@ -121,8 +121,8 @@ const chartData = computed(() => {
     const values = props.trendData.map((d) => {
       const tokens = Number(d.total_tokens || 0)
       const promptTokens = Number(d.input_tokens || 0) + Number(d.cache_read_tokens || 0) + Number(d.cache_creation_tokens || 0)
-      if (isRate) return promptTokens > 0 ? (Number(d.cache_read_tokens || 0) / promptTokens) * 100 : 0
-      if (isUnitCost) return tokens > 0 ? (Number(d.actual_cost || 0) / tokens) * 1_000_000 : 0
+      if (isRate) return cacheHitPercent(Number(d.cache_read_tokens || 0), promptTokens)
+      if (isUnitCost) return costPerMillionTokens(Number(d.actual_cost || 0), tokens)
       return metric.value === 'cost' ? Number(d.actual_cost || 0) : Number(d.requests || 0)
     })
     const label = isRate ? t('usage.cacheHitRate') : isUnitCost ? `${t('usage.unitCost')} (${t('usage.unitCostPerMillion')})` : metric.value === 'cost' ? t('usage.cost') : t('admin.dashboard.requests')

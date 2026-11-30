@@ -12,7 +12,7 @@
   >
     <div class="flex items-start gap-2.5">
       <span class="plaza-provider grid h-9 w-9 shrink-0 place-items-center rounded-xl ring-1 ring-inset ring-black/5 dark:ring-white/10">
-        <PlatformIcon :platform="entry.platform as GroupPlatform" size="md" />
+        <ModelIcon :model="entry.name" size="16px" aria-hidden="true" />
       </span>
       <div class="min-w-0 flex-1">
         <div class="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[10px] text-gray-500 dark:text-dark-400">
@@ -58,12 +58,11 @@
 import { computed, ref, useId } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
-import PlatformIcon from '@/components/common/PlatformIcon.vue'
+import ModelIcon from '@/components/common/ModelIcon.vue'
 import { useClipboard } from '@/composables/useClipboard'
 import { BILLING_MODE_IMAGE, BILLING_MODE_TOKEN } from '@/constants/channel'
 import { formatScaled } from '@/utils/pricing'
 import { platformAccentColor } from '@/utils/platformColors'
-import type { GroupPlatform } from '@/types'
 import { baseTokenPrices, modelKind, modelPlazaPlatformLabel, modelPriceUnitKey, modelPricingCurrency, modelRate, type PlazaModelEntry, type PlazaModelVariant } from './modelCards'
 
 const props = defineProps<{ entry: PlazaModelEntry }>()

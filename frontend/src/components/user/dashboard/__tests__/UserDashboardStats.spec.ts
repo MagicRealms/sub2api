@@ -14,6 +14,7 @@ vi.mock('vue-i18n', async () => {
 })
 
 import UserDashboardStats from '../ModelWorkspace.vue'
+import UserDashboardSummary from '../UserDashboardStats.vue'
 import type { UserDashboardStats as UserStatsType, PlatformDashboardStats } from '@/api/usage'
 import type { PlatformQuotaItem } from '@/types'
 
@@ -80,6 +81,32 @@ function mountStats(stats: UserStatsType, platformQuotas: PlatformQuotaItem[] | 
 function cardPlatforms(w: VueWrapper): string[] {
   return w.findAll('[data-testid="platform-card"]').map((c) => c.attributes('data-platform') ?? '')
 }
+
+describe('dashboard cache summary', () => {
+  it('shows the cache hit rate and actual cost per million tokens after today’s cache count', async () => {
+    const summary = mount(UserDashboardSummary, {
+      props: {
+        stats: makeStats({
+          today_input_tokens: 200_000,
+          today_cache_creation_tokens: 100_000,
+          today_cache_read_tokens: 700_000,
+          today_output_tokens: 1_000_000,
+          today_tokens: 2_000_000,
+          today_cost: 10,
+          today_actual_cost: 3.6,
+        }),
+        balance: 0,
+        isSimple: false,
+      },
+    })
+    const badges = summary.findAll('.sw-secondary-metrics b').map(item => item.text())
+    expect(badges.slice(1, 4)).toEqual(['0.8 M', '70.0%', '$1.80/M'])
+
+    await summary.setProps({ stats: makeStats() })
+    expect(summary.get('[data-test="dashboard-cache-hit-rate"]').text()).toBe('0.0%')
+    expect(summary.get('[data-test="dashboard-unit-cost"]').text()).toBe('$0.00/M')
+  })
+})
 
 describe('ModelWorkspace 平台用量与配额', () => {
   it('只有用量的平台才产生卡片；三档全空的限额记录不产生卡片', () => {

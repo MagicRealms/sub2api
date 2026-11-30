@@ -19,15 +19,17 @@ describe('provider logos', () => {
     expect(icon.get('svg path').attributes('d')).toMatch(/^M12 2C6\.48/)
   })
 
-  it('shares the provider marks with model families and keeps other model icons', async () => {
-    const icon = mount(ModelIcon, { props: { model: 'moonshot-v1', size: '20px' } })
-    const mark = icon.get<HTMLImageElement>('img')
-    expect(mark.attributes('src')).toContain('/platform-logos/kimi.svg')
-    expect(mark.element.style.width).toBe('20px')
+  it('uses the Anthropic mark for the group and a sunburst for the Claude model', async () => {
+    const group = mount(PlatformIcon, { props: { platform: 'anthropic' } })
+    expect(group.get('img').attributes('src')).toContain('/platform-logos/anthropic.svg')
 
-    await icon.setProps({ model: 'mistral-small' })
-    expect(icon.find('img').exists()).toBe(false)
-    expect(icon.get('svg path').exists()).toBe(true)
+    const model = mount(ModelIcon, { props: { model: 'claude-opus-5-5', size: '20px' } })
+    expect(model.get('svg').attributes('width')).toBe('20px')
+    expect(model.get('svg path').attributes('d')).toMatch(/^M4\.709 15\.955/)
+    expect(model.get('svg path').attributes('fill')).toBe('#D97706')
+
+    await group.setProps({ platform: 'composite' })
+    expect(group.get('img').attributes('src')).toContain('/platform-logos/composite.png')
   })
 
   it('shares monitor marks while keeping the original unknown-provider fallback', async () => {

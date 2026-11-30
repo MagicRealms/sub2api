@@ -95,6 +95,7 @@ describe('Model Plaza cards and filters', () => {
     await anthropic!.trigger('click')
     expect(wrapper.findAll('[data-test="plaza-model-card"]')).toHaveLength(1)
     expect(wrapper.find('[data-test="plaza-model-card"]').attributes('data-model')).toBe('claude-opus-5-5')
+    expect(wrapper.get('[data-model="claude-opus-5-5"] svg.model-icon path').attributes('d')).toMatch(/^M4\.709 15\.955/)
     await wrapper.find('select[aria-label="modelPlaza.filters.groupLabel"]').setValue('1')
     await wrapper.setProps({ response: { groups: [group(2)], description: '' } })
     expect(wrapper.findAll('[data-test="plaza-model-card"]')).toHaveLength(2)

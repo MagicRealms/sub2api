@@ -84,7 +84,10 @@
                 <PlatformIcon :platform="option.platform" class="shrink-0 text-gray-500 dark:text-gray-400" aria-hidden="true" />
                 <button type="button" class="key-group-description" data-test="show-key-group-details" :title="option.label" :disabled="saving" @click="showDetails(option.value, $event)">
                   <span class="block truncate">{{ option.label }}</span>
-                  <span v-if="option.description" class="mt-0.5 block truncate text-xs font-normal text-gray-500 dark:text-gray-400">{{ option.description }}</span>
+                  <span v-if="option.allowImageGeneration || option.description" class="mt-0.5 flex min-w-0 items-center gap-1.5 text-xs font-normal text-gray-500 dark:text-gray-400">
+                    <span v-if="option.allowImageGeneration" class="shrink-0 font-medium text-primary-700 dark:text-primary-300">{{ t('keys.routing.imageCapable') }}</span>
+                    <span v-if="option.description" class="truncate">{{ option.description }}</span>
+                  </span>
                 </button>
                 <span v-if="rateLabel(option)" class="shrink-0 text-xs tabular-nums text-gray-600 dark:text-gray-300">{{ rateLabel(option) }}</span>
                 <span v-if="selectedIds.has(option.value)" class="key-group-added" data-test="key-group-added">

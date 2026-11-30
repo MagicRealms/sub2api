@@ -1164,7 +1164,7 @@ import { maskApiKey } from '@/utils/maskApiKey'
 import PlatformIcon from '@/components/common/PlatformIcon.vue'
 import { platformBadgeLightClass } from '@/utils/platformColors'
 import { KEY_GROUP_PROVIDERS, KEY_GROUP_PROVIDER_ICONS, getKeyGroupProvider, type KeyGroupProvider } from '@/utils/keyGroupProviders'
-import { MAX_KEY_GROUPS, keyGroupRateLabel, type OrderedGroupOption } from '@/utils/orderedKeyGroups'
+import { MAX_KEY_GROUPS, keyGroupRateLabel, sortKeyGroupOptions, type OrderedGroupOption } from '@/utils/orderedKeyGroups'
 import {
   CC_SWITCH_USAGE_SCRIPT,
   buildCcSwitchImportDeeplink,
@@ -1466,7 +1466,7 @@ const toGroupOption = (group: Group): OrderedGroupOption => ({
   platform: group.platform,
   allowImageGeneration: group.allow_image_generation,
 })
-const groupOptions = computed(() => groups.value.map(toGroupOption))
+const groupOptions = computed(() => sortKeyGroupOptions(groups.value.map(toGroupOption)))
 const groupOptionsById = computed(() => new Map(groupOptions.value.map(group => [group.value, group])))
 
 const createProvider = ref<KeyGroupProvider>('anthropic')

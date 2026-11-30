@@ -297,7 +297,7 @@ describe('user KeysView column settings', () => {
     wrapper.unmount()
   })
 
-  it('opens the group dialog from the key name, filters by provider and saves the route order', async () => {
+  it('prioritizes image groups and lower effective rates in the picker, then saves the chosen route order', async () => {
     const key = { ...createApiKey(), group_id: 1, group_ids: [1, 2] } as ApiKey
     listKeys.mockResolvedValueOnce({ items: [key], total: 1, page: 1, page_size: 20, pages: 1 })
     updateKey.mockResolvedValue({ ...key, group_id: 3, group_ids: [3, 1, 2] })
@@ -307,9 +307,12 @@ describe('user KeysView column settings', () => {
       { id: 3, name: 'Images', description: 'Generation', platform: 'openai', rate_multiplier: 1, subscription_type: 'standard', allow_image_generation: true, peak_rate_enabled: true, peak_start: '12:00', peak_end: '13:00', peak_rate_multiplier: 2 },
       { id: 4, name: 'Subscription', platform: 'gemini', subscription_type: 'subscription' },
       { id: 5, name: 'Domestic', platform: 'deepseek', rate_multiplier: 0.4 },
+      { id: 6, name: 'Discounted text', platform: 'openai', rate_multiplier: 1.7 },
+      { id: 7, name: 'Premium media', platform: 'openai', rate_multiplier: 3, allow_image_generation: true },
+      { id: 8, name: 'OpenAI subscription', platform: 'openai', rate_multiplier: 0.05, subscription_type: 'subscription' },
     ])
     getPublicSettings.mockResolvedValue({ server_utc_offset: '+08:00' })
-    getUserGroupRates.mockResolvedValue({ 3: 0 })
+    getUserGroupRates.mockResolvedValue({ 3: 0, 6: 0.1 })
 
     const wrapper = await mountView()
     await wrapper.get('[data-testid="key-name-group-trigger"]').trigger('click')
@@ -323,7 +326,8 @@ describe('user KeysView column settings', () => {
     const optionIds = () => dialog.findAll('[data-group-id]').map(row => row.attributes('data-group-id'))
     const pickCategory = (provider: string) => dialog.get(`input[name="key-group-provider"][value="${provider}"]`).setValue(true)
     expect(routeOrder()).toEqual(['1', '2'])
-    expect(optionIds()).toEqual(['1', '3'])
+    expect(optionIds()).toEqual(['3', '7', '6', '1', '8'])
+    expect(dialog.get('[data-group-id="7"]').text()).toContain('keys.routing.imageCapable')
     await pickCategory('anthropic')
     expect(optionIds()).toEqual(['2'])
     await pickCategory('domestic')

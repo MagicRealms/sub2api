@@ -14,7 +14,9 @@
     </div>
     <div class="sw-secondary-metrics">
       <div><span>{{ t('dashboard.apiKeys') }}</span><b>{{ stats.active_api_keys }} / {{ stats.total_api_keys }}</b></div>
-      <div><span>{{ t('dashboard.cacheToday') }}</span><b>{{ tokens(stats.today_cache_read_tokens + stats.today_cache_creation_tokens) }}</b></div>
+      <div><span>{{ t('dashboard.cacheToday') }}</span><b data-test="dashboard-today-cache">{{ tokens(todayCache.tokens) }}</b></div>
+      <div :title="t('usage.cacheHitRateBasis')"><span>{{ t('usage.cacheHitRate') }}</span><b data-test="dashboard-cache-hit-rate">{{ todayCache.hitRate.toFixed(1) }}%</b></div>
+      <div :title="t('usage.unitCostPerMillion')"><span>{{ t('usage.unitCost') }}</span><b data-test="dashboard-unit-cost">${{ todayCache.unitCost.toFixed(2) }}/M</b></div>
       <div><span>{{ t('dashboard.avgResponse') }}</span><b>{{ duration(stats.average_duration_ms) }}</b></div>
       <div><span>RPM</span><b>{{ Number(stats.rpm || 0).toFixed(1) }}</b></div>
       <div><span>TPM</span><b>{{ number(Math.round(stats.tpm || 0)) }}</b></div>
@@ -22,13 +24,24 @@
   </div>
 </template>
 <script setup lang="ts">
+import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import MetricCard from '@/components/workspace/MetricCard.vue'
 import type { UserDashboardStats } from '@/api/usage'
 import type { PlatformQuotaItem } from '@/types'
-import { formatTokenMillions as tokens } from '@/utils/workspace'
-defineProps<{ stats: UserDashboardStats; balance: number; isSimple: boolean; platformQuotas?: PlatformQuotaItem[] | null }>()
+import { cacheHitPercent, costPerMillionTokens, formatTokenMillions as tokens } from '@/utils/workspace'
+const props = defineProps<{ stats: UserDashboardStats; balance: number; isSimple: boolean; platformQuotas?: PlatformQuotaItem[] | null }>()
 const { t } = useI18n()
+const todayCache = computed(() => {
+  const stats = props.stats
+  const reads = Number(stats.today_cache_read_tokens || 0)
+  const cacheTokens = reads + Number(stats.today_cache_creation_tokens || 0)
+  return {
+    tokens: cacheTokens,
+    hitRate: cacheHitPercent(reads, Number(stats.today_input_tokens || 0) + cacheTokens),
+    unitCost: costPerMillionTokens(Number(stats.today_actual_cost || 0), Number(stats.today_tokens || 0)),
+  }
+})
 const number = (value: number) => Number(value || 0).toLocaleString()
 const cost = (value: number) => Number(value || 0).toFixed(2)
 const formatBalance = (value: number) => Number(value || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })

@@ -23,6 +23,24 @@ export function keyGroupRateLabel(option: OrderedGroupOption | undefined, subscr
   return rate == null ? '' : `${rate}x`
 }
 
+export function sortKeyGroupOptions(options: OrderedGroupOption[]): OrderedGroupOption[] {
+  const comparableRate = (option: OrderedGroupOption) => {
+    const rate = option.userRate ?? option.rate
+    return option.subscriptionType !== 'subscription' && rate != null && Number.isFinite(rate)
+      ? rate
+      : Number.POSITIVE_INFINITY
+  }
+
+  return [...options].sort((left, right) => {
+    const imagePriority = Number(Boolean(right.allowImageGeneration)) - Number(Boolean(left.allowImageGeneration))
+    if (imagePriority) return imagePriority
+
+    const leftRate = comparableRate(left)
+    const rightRate = comparableRate(right)
+    return leftRate === rightRate ? 0 : leftRate - rightRate
+  })
+}
+
 export function searchKeyGroupOptions(options: OrderedGroupOption[], searchText: string) {
   const query = searchText.trim().toLocaleLowerCase()
   if (!query) return options

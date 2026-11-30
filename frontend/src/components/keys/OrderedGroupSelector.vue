@@ -121,7 +121,10 @@
                 :peak-end="option.peakEnd"
                 :peak-rate-multiplier="option.peakRateMultiplier"
               />
-              <span v-if="option.description" class="mt-0.5 block truncate pl-1 text-xs text-gray-500 dark:text-gray-400">{{ option.description }}</span>
+              <span v-if="option.allowImageGeneration || option.description" class="mt-0.5 flex min-w-0 items-center gap-1.5 pl-1 text-xs text-gray-500 dark:text-gray-400">
+                <span v-if="option.allowImageGeneration" class="shrink-0 font-medium text-primary-700 dark:text-primary-300">{{ t('keys.routing.imageCapable') }}</span>
+                <span v-if="option.description" class="truncate">{{ option.description }}</span>
+              </span>
             </span>
             <span class="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-gray-200 text-gray-500 transition group-hover:border-primary-300 group-hover:text-primary-700 dark:border-dark-600 dark:text-gray-400 dark:group-hover:text-primary-300">
               <Icon name="plus" size="sm" />

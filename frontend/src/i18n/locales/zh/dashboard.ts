@@ -122,6 +122,7 @@ export default {
       effectiveRate: '你的计费倍率',
       peakRate: '高峰倍率',
       imageGeneration: '图片生成',
+      imageCapable: '支持生图',
       detailsUnavailable: '暂无分组详情。',
       addHint: '新分组加入路由末尾',
       emptySelection: '至少选择一个分组，保存后密钥才能继续使用。',

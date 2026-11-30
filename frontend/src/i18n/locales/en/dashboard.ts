@@ -122,6 +122,7 @@ export default {
       effectiveRate: 'Your rate multiplier',
       peakRate: 'Peak rate',
       imageGeneration: 'Image generation',
+      imageCapable: 'Supports images',
       detailsUnavailable: 'Group details are unavailable.',
       addHint: 'New groups are added last',
       emptySelection: 'Select at least one group so this key can continue to work.',
