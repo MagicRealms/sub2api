@@ -73,6 +73,31 @@ describe('user test center gateway client', () => {
     await expect(runChatTest({ ...opts, fetchImpl: vi.fn().mockResolvedValue(sse(frame({ error: { message: 'rate limited' } })).response) })).rejects.toMatchObject({ message: 'rate limited' })
   })
 
+  it('reports insufficient account balance during model discovery', async () => {
+    const response = new Response(JSON.stringify({ error: {
+      type: 'billing_error', code: 'INSUFFICIENT_BALANCE', message: 'Insufficient account balance',
+    } }), { status: 403, headers: { 'x-request-id': 'balance-403' } })
+    await expect(listTestModels({ ...opts, fetchImpl: vi.fn().mockResolvedValue(response) })).rejects.toMatchObject({
+      code: 'insufficientBalance', message: '', requestId: 'balance-403',
+    })
+  })
+
+  it('reports local billing exhaustion if the stream has already begun', async () => {
+    const { response } = sse(frame({ error: { type: 'billing_error', message: 'insufficient balance' } }))
+    await expect(runChatTest({ ...opts, fetchImpl: vi.fn().mockResolvedValue(response) })).rejects.toMatchObject({
+      code: 'insufficientBalance', message: '', requestId: 'request-42',
+    })
+  })
+
+  it('keeps an upstream balance error distinct from the selected key’s account balance', async () => {
+    const response = new Response(JSON.stringify({ error: {
+      code: 'INSUFFICIENT_BALANCE', message: 'Gateway request could not be completed',
+    } }), { status: 403 })
+    await expect(runImageTest({ ...opts, prompt: 'cat', fetchImpl: vi.fn().mockResolvedValue(response) })).rejects.toMatchObject({
+      code: 'httpError', message: 'HTTP 403 · Gateway request could not be completed',
+    })
+  })
+
   it('does not accept a JSON body with HTTP 200 as a completed stream', async () => {
     await expect(runChatTest({ ...opts, fetchImpl: vi.fn().mockResolvedValue(new Response('{}', { headers: { 'content-type': 'application/json' } })) })).rejects.toMatchObject({ code: 'invalidResponse' })
   })

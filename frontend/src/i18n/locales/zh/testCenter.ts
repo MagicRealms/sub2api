@@ -81,6 +81,7 @@ export default {
       loadKeys: '密钥加载失败，请刷新重试。',
       requestFailed: '请求失败，请稍后重试或检查此 Key 的权限和额度。',
       httpError: '网关请求失败，请检查此 Key 的权限和额度。',
+      insufficientBalance: '余额不足，请充值后重试。',
       invalidResponse: '网关返回了无法识别的响应，请稍后重试。',
       incompleteStream: '回复连接提前中断，结果未完成。请稍后重试。',
       contentFiltered: '本次回复被安全规则拦截，请调整内容后重试。',

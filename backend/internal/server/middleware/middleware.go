@@ -76,11 +76,20 @@ func NewErrorResponse(code, message string) ErrorResponse {
 
 // AbortWithError 中断请求并返回JSON错误
 func AbortWithError(c *gin.Context, statusCode int, code, message string) {
-	if _, protected := c.Request.Context().Value(publicErrorPrivacyKey{}).(*publicErrorPrivacyState); protected && statusCode == http.StatusUnauthorized {
-		c.AbortWithStatusJSON(statusCode, gin.H{"error": gin.H{
-			"type": "authentication_error", "code": code, "message": message,
-		}})
-		return
+	if _, protected := c.Request.Context().Value(publicErrorPrivacyKey{}).(*publicErrorPrivacyState); protected {
+		var errorType string
+		switch {
+		case statusCode == http.StatusUnauthorized:
+			errorType = "authentication_error"
+		case statusCode == http.StatusForbidden && code == "INSUFFICIENT_BALANCE":
+			errorType = "billing_error"
+		}
+		if errorType != "" {
+			c.AbortWithStatusJSON(statusCode, gin.H{"error": gin.H{
+				"type": errorType, "code": code, "message": message,
+			}})
+			return
+		}
 	}
 	c.JSON(statusCode, NewErrorResponse(code, message))
 	c.Abort()

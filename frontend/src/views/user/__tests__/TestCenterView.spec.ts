@@ -4,7 +4,7 @@ import { defineComponent, h } from 'vue'
 import zh from '@/i18n/locales/zh/testCenter'
 import TestCenterView from '../TestCenterView.vue'
 import type { ApiKey } from '@/types'
-import type { ChatTestResult } from '@/api/testCenter'
+import { TestCenterError, type ChatTestResult } from '@/api/testCenter'
 
 const { listKeys, listModels, runChat, runImage, listGroups } = vi.hoisted(() => ({ listKeys: vi.fn(), listModels: vi.fn(), runChat: vi.fn(), runImage: vi.fn(), listGroups: vi.fn() }))
 vi.mock('@/api/groups', () => ({ userGroupsAPI: { getAvailable: listGroups } }))
@@ -35,6 +35,23 @@ beforeEach(() => {
 })
 
 describe('user test center', () => {
+  it('explains a zero-balance key and reloads models after the balance is restored', async () => {
+    listModels.mockRejectedValueOnce(new TestCenterError('insufficientBalance', '', 'balance-403'))
+    const wrapper = render()
+    await flushPromises()
+
+    const notice = wrapper.get('[role="alert"]')
+    expect(notice.text()).toBe('余额不足，请充值后重试。')
+    expect(notice.find('button').exists()).toBe(false)
+    expect(wrapper.get('[data-test="test-chat-send"]').attributes('disabled')).toBeDefined()
+
+    await wrapper.get('button[aria-label="刷新"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+    expect((wrapper.get('[data-test="test-model"]').element as HTMLSelectElement).value).toBe('gpt-6.1-sol')
+    wrapper.unmount()
+  })
+
   it('loads all pages of owned keys, masks no credential into the DOM and selects per-key models', async () => {
     listKeys.mockResolvedValueOnce({ items: [imageKey], total: 2 }).mockResolvedValueOnce({ items: [chatKey], total: 2 })
     const wrapper = render()

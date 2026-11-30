@@ -57,6 +57,13 @@ function requestId(response: Response): string {
 function gatewayError(payload: Record<string, any>, options: RequestOptions, id: string, status?: number): TestCenterError {
   const detail = payload.error ?? payload
   const message = typeof detail === 'string' ? detail : detail?.message
+  // Match the site's admission and billing errors after gateway privacy filtering.
+  if (
+    (detail?.code === 'INSUFFICIENT_BALANCE' && message === 'Insufficient account balance') ||
+    (detail?.type === 'billing_error' && message === 'insufficient balance')
+  ) {
+    return new TestCenterError('insufficientBalance', '', id)
+  }
   // An upstream error must not accidentally echo the selected credential into UI.
   const safeMessage = typeof message === 'string' ? message.split(options.apiKey).join('[redacted]') : ''
   return new TestCenterError(status ? 'httpError' : 'requestFailed', status ? `HTTP ${status}${safeMessage ? ` · ${safeMessage}` : ''}` : safeMessage, id)

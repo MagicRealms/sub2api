@@ -3,7 +3,10 @@
     <div class="studio-shell" data-testid="inspiration-studio">
 
       <div v-if="keysError" role="alert" class="test-error">{{ keysError }}</div>
-      <div v-if="modelsError" role="alert" class="test-error">{{ modelsError }} <button type="button" class="font-semibold underline" :disabled="busy" @click="loadModels">{{ t('testCenter.retry') }}</button></div>
+      <div v-if="modelsError" role="alert" class="test-error">
+        {{ modelsError.message }}
+        <button v-if="modelsError.retryable" type="button" class="font-semibold underline" :disabled="busy" @click="loadModels">{{ t('testCenter.retry') }}</button>
+      </div>
 
       <div class="studio-workspace">
         <div class="studio-modebar">
@@ -144,7 +147,7 @@ const usableKeys = computed(() => keys.value.filter(key => !keyReason(key)))
 const loadingKeys = ref(false)
 const keysError = ref('')
 const loadingModels = ref(false)
-const modelsError = ref('')
+const modelsError = ref<{ message: string; retryable: boolean } | null>(null)
 const models = ref<string[]>([])
 const chatModel = ref('')
 const imageModel = ref('')
@@ -218,7 +221,7 @@ async function loadModels() {
   const sequence = ++modelSequence
   const controller = new AbortController()
   modelsController = controller
-  models.value = []; modelsError.value = ''; chatModel.value = ''; imageModel.value = ''
+  models.value = []; modelsError.value = null; chatModel.value = ''; imageModel.value = ''
   loadingModels.value = false
   const key = selectedKey.value
   if (!key || keyReason(key)) return
@@ -230,7 +233,12 @@ async function loadModels() {
     chatModel.value = result.find(model => model === 'gpt-6.1-sol') ?? chatModels.value[0] ?? ''
     imageModel.value = imageModels.value[0] ?? ''
   } catch (error) {
-    if (sequence === modelSequence && !controller.signal.aborted) modelsError.value = errorMessage(error)
+    if (sequence === modelSequence && !controller.signal.aborted) {
+      modelsError.value = {
+        message: errorMessage(error),
+        retryable: !(error instanceof TestCenterError && error.code === 'insufficientBalance'),
+      }
+    }
   } finally {
     if (sequence === modelSequence) loadingModels.value = false
   }

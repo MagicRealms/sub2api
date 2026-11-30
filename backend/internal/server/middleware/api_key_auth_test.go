@@ -1507,6 +1507,17 @@ func TestAPIKeyAuthRejectsExhaustedBalance(t *testing.T) {
 
 	require.Equal(t, http.StatusForbidden, w.Code)
 	requireAPIKeyAuthError(t, w, "INSUFFICIENT_BALANCE", "Insufficient account balance")
+
+	gateway := gin.New()
+	gateway.GET("/v1/models", PublicErrorPrivacy(), gin.HandlerFunc(NewAPIKeyAuthMiddleware(apiKeyService, nil, cfg)), func(c *gin.Context) {
+		t.Error("exhausted balance reached the models handler")
+	})
+	modelsResponse := httptest.NewRecorder()
+	modelsRequest := httptest.NewRequest(http.MethodGet, "/v1/models", nil)
+	modelsRequest.Header.Set("Authorization", "Bearer "+apiKey.Key)
+	gateway.ServeHTTP(modelsResponse, modelsRequest)
+	require.Equal(t, http.StatusForbidden, modelsResponse.Code)
+	require.JSONEq(t, `{"error":{"type":"billing_error","code":"INSUFFICIENT_BALANCE","message":"Insufficient account balance"}}`, modelsResponse.Body.String())
 }
 
 func TestAPIKeyAuthOpenAIQuotaErrorFormat(t *testing.T) {

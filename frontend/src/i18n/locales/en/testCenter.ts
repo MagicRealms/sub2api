@@ -81,6 +81,7 @@ export default {
       loadKeys: 'Could not load keys. Please refresh and try again.',
       requestFailed: 'Request failed. Try again later or check this key’s permissions and quota.',
       httpError: 'Gateway request failed. Check this key’s permissions and quota.',
+      insufficientBalance: 'Insufficient account balance. Please top up and try again.',
       invalidResponse: 'The gateway returned an unrecognized response. Please try again later.',
       incompleteStream: 'The connection closed before the reply completed. Please try again later.',
       contentFiltered: 'Security rules blocked this reply. Adjust your message and try again.',
