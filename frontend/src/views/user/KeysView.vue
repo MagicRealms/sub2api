@@ -147,32 +147,25 @@
           </template>
 
           <template #cell-group="{ row }">
-            <div class="group/dropdown relative">
-              <button
-                :ref="(el) => setGroupButtonRef(row.id, el)"
-                @click="openGroupSelector(row)"
-                class="sw-route-trigger group/dropdown -mx-2 -my-1"
-                :title="keyRouteTitle(row) || t('keys.clickToChangeGroup')"
-                :aria-label="`${keyRouteTitle(row) || t('keys.noGroup')}. ${t('keys.clickToChangeGroup')}`"
-                :aria-expanded="groupSelectorKeyId === row.id"
-                data-testid="key-route-trigger"
-              >
-                <span v-if="keyRouteIDs(row).length" class="sw-route-chain" data-testid="key-route-summary">
-                  <template v-for="(id, index) in keyRouteIDs(row).slice(0, 2)" :key="id">
-                    <Icon v-if="index > 0" name="chevronRight" size="xs" class="sw-route-arrow" aria-hidden="true" />
-                    <span class="sw-route-step" :class="index === 0 ? 'sw-route-step-primary' : 'sw-route-step-fallback'">
-                      <span class="sw-route-rank" :class="index === 0 ? 'sw-route-rank-primary' : 'sw-route-rank-fallback'">{{ index + 1 }}</span>
-                      <PlatformIcon :platform="keyRoutePlatform(row, id)" size="xs" />
-                      <span class="sw-route-label">{{ keyRouteLabel(row, id) }}</span>
-                      <span v-if="keyRouteRateLabel(row, id)" class="sw-route-rate">{{ keyRouteRateLabel(row, id) }}</span>
-                    </span>
-                  </template>
-                  <span v-if="keyRouteIDs(row).length > 2" class="sw-route-overflow">+{{ keyRouteIDs(row).length - 2 }}</span>
-                </span>
-                <span v-else class="sw-route-empty">{{ t('keys.noGroup') }}</span>
-                <Icon name="edit" size="xs" class="sw-route-edit" aria-hidden="true" />
-              </button>
-            </div>
+            <button
+              :ref="(el) => setGroupButtonRef(row.id, el)"
+              type="button"
+              class="sw-route-trigger"
+              :title="keyRouteSummaries[row.id]?.title || t('keys.routing.editTitle')"
+              :aria-label="`${t('keys.routing.editTitle')} · ${row.name} · ${keyRouteSummaries[row.id]?.title || t('keys.noGroup')}`"
+              aria-haspopup="dialog"
+              :aria-expanded="groupSelectorKeyId === row.id"
+              :aria-controls="groupSelectorKeyId === row.id ? 'key-group-menu' : undefined"
+              :disabled="routeSaving"
+              data-testid="key-route-trigger"
+              @click="openGroupSelector(row)"
+            >
+              <PlatformIcon v-if="keyRouteSummaries[row.id]?.platform" :platform="keyRouteSummaries[row.id]?.platform" size="xs" class="shrink-0" aria-hidden="true" />
+              <span class="sw-route-label">{{ keyRouteSummaries[row.id]?.label ?? t('keys.noGroup') }}</span>
+              <span v-if="keyRouteSummaries[row.id]?.rate" class="sw-route-rate">{{ keyRouteSummaries[row.id]?.rate }}</span>
+              <span v-if="keyRouteSummaries[row.id]?.remaining" class="sw-route-overflow">+{{ keyRouteSummaries[row.id]?.remaining }}</span>
+              <Icon name="chevronDown" size="xs" class="sw-route-chevron" aria-hidden="true" />
+            </button>
           </template>
 
           <template #cell-current_concurrency="{ value }">
@@ -1103,24 +1096,31 @@
       </template>
     </BaseDialog>
 
-    <!-- Group Selector Dropdown (Teleported to body to avoid overflow clipping) -->
-    <FloatingPanel :open="groupSelectorKeyId !== null" :anchor="groupSelectorAnchor" :min-width="380" :max-height="640" class="w-[min(26rem,calc(100vw-1rem))] rounded-xl bg-white shadow-lg ring-1 ring-black/5 dark:bg-dark-800 dark:ring-white/10" @close="groupSelectorKeyId = null">
-      <div class="sticky top-0 z-10 border-b border-gray-100 bg-white/95 px-3 pb-3 pt-3 backdrop-blur dark:border-dark-700 dark:bg-dark-800/95">
-        <div class="mb-3 flex items-center justify-between gap-3">
-          <div class="min-w-0">
-            <h2 class="truncate text-sm font-semibold text-gray-900 dark:text-white">{{ t('keys.routing.editTitle') }}</h2>
-            <p class="mt-0.5 text-xs text-gray-500 dark:text-gray-400">{{ t('keys.routing.selectedCount', { count: routeDraft.length }) }}</p>
-          </div>
-          <button type="button" class="btn btn-primary btn-sm shrink-0" data-test="save-group-routes" :disabled="routeSaving || !routeDraft.length" @click="saveGroupRoutes">
-            <Icon v-if="routeSaving" name="refresh" size="sm" class="mr-1.5 animate-spin" />
-            <Icon v-else name="check" size="sm" class="mr-1.5" />
-            {{ t('keys.routing.save') }}
-          </button>
-        </div>
-      </div>
-      <div class="max-h-[65vh] overflow-y-auto overscroll-contain p-3">
-        <OrderedGroupSelector v-model="routeDraft" :options="groupOptions" :all-options="groupOptions" :disabled="routeSaving" />
-      </div>
+    <FloatingPanel
+      id="key-group-menu"
+      :open="!!selectedKeyForGroup && !!groupSelectorAnchor"
+      :anchor="groupSelectorAnchor"
+      :max-height="540"
+      role="dialog"
+      aria-labelledby="key-group-menu-title"
+      :aria-busy="routeSaving"
+      class="w-[min(28rem,calc(100vw-1rem))] rounded-xl bg-white shadow-xl ring-1 ring-black/10 dark:bg-dark-800 dark:ring-white/15"
+      @close="closeGroupMenu()"
+    >
+      <KeyGroupMenu
+        v-if="selectedKeyForGroup"
+        :key="selectedKeyForGroup.id"
+        v-model="routeDraft"
+        :key-name="selectedKeyForGroup.name"
+        :options="groupOptions"
+        :retained-group="retainedRouteGroup"
+        :server-utc-offset="publicSettings?.server_utc_offset ?? appStore.cachedPublicSettings?.server_utc_offset"
+        :saving="routeSaving"
+        :can-save="canSaveGroupRoutes"
+        :save-failed="routeSaveFailed"
+        @cancel="closeGroupMenu(true)"
+        @save="saveGroupRoutes"
+      />
     </FloatingPanel>
   </AppLayout>
 </template>
@@ -1141,6 +1141,7 @@ import AppLayout from '@/components/layout/AppLayout.vue'
 import EndpointLatencyButton from '@/components/common/EndpointLatencyButton.vue'
 import TablePageLayout from '@/components/layout/TablePageLayout.vue'
 import BulkEditKeysModal from '@/components/keys/BulkEditKeysModal.vue'
+import KeyGroupMenu from '@/components/keys/KeyGroupMenu.vue'
 	import DataTable from '@/components/common/DataTable.vue'
 	import Pagination from '@/components/common/Pagination.vue'
 	import BaseDialog from '@/components/common/BaseDialog.vue'
@@ -1161,6 +1162,7 @@ import { maskApiKey } from '@/utils/maskApiKey'
 import PlatformIcon from '@/components/common/PlatformIcon.vue'
 import { platformBadgeLightClass } from '@/utils/platformColors'
 import { KEY_GROUP_PROVIDERS, KEY_GROUP_PROVIDER_ICONS, getKeyGroupProvider, type KeyGroupProvider } from '@/utils/keyGroupProviders'
+import { MAX_KEY_GROUPS, keyGroupRateLabel, type OrderedGroupOption } from '@/utils/orderedKeyGroups'
 import {
   CC_SWITCH_USAGE_SCRIPT,
   buildCcSwitchImportDeeplink,
@@ -1458,22 +1460,22 @@ const onStatusFilterChange = (value: string | number | boolean | null) => {
   onFilterChange()
 }
 
-// Convert groups to Select options format with rate multiplier and subscription type
-const groupOptions = computed(() =>
-  groups.value.map((group) => ({
-    value: group.id,
-    label: group.name,
-    description: group.description,
-    rate: group.rate_multiplier,
-    userRate: userGroupRates.value[group.id] ?? null,
-    peakRateEnabled: group.peak_rate_enabled,
-    peakStart: group.peak_start,
-    peakEnd: group.peak_end,
-    peakRateMultiplier: group.peak_rate_multiplier,
-    subscriptionType: group.subscription_type,
-    platform: group.platform
-  }))
-)
+const toGroupOption = (group: Group): OrderedGroupOption => ({
+  value: group.id,
+  label: group.name,
+  description: group.description,
+  rate: group.rate_multiplier,
+  userRate: userGroupRates.value[group.id] ?? null,
+  peakRateEnabled: group.peak_rate_enabled,
+  peakStart: group.peak_start,
+  peakEnd: group.peak_end,
+  peakRateMultiplier: group.peak_rate_multiplier,
+  subscriptionType: group.subscription_type,
+  platform: group.platform,
+  allowImageGeneration: group.allow_image_generation,
+})
+const groupOptions = computed(() => groups.value.map(toGroupOption))
+const groupOptionsById = computed(() => new Map(groupOptions.value.map(group => [group.value, group])))
 
 const createProvider = ref<KeyGroupProvider>('anthropic')
 const createProviderOptions = computed(() => KEY_GROUP_PROVIDERS.map((value) => ({
@@ -1688,57 +1690,87 @@ const toggleKeyStatus = async (key: ApiKey) => {
 
 const routeDraft = ref<number[]>([])
 const routeSaving = ref(false)
+const routeSaveFailed = ref(false)
 const keyRouteIDs = (key: ApiKey): number[] => key.group_ids?.length ? [...key.group_ids] : key.group_id ? [key.group_id] : []
 const keyRouteGroup = (key: ApiKey, id: number) =>
   groups.value.find(group => group.id === id) ?? (key.group?.id === id ? key.group : undefined)
-const keyRouteLabel = (key: ApiKey, id: number) =>
-  groupOptions.value.find(group => group.value === id)?.label ?? keyRouteGroup(key, id)?.name ?? `#${id}`
-const keyRoutePlatform = (key: ApiKey, id: number) =>
-  groupOptions.value.find(group => group.value === id)?.platform ?? keyRouteGroup(key, id)?.platform
-const keyRouteRateLabel = (key: ApiKey, id: number) => {
-  const option = groupOptions.value.find(group => group.value === id)
-  const group = keyRouteGroup(key, id)
-  if ((option?.subscriptionType ?? group?.subscription_type) === 'subscription') return t('groups.subscription')
-  const rate = option?.userRate ?? option?.rate ?? group?.rate_multiplier
-  return rate == null ? '' : `${rate}x`
-}
-const keyRouteTitle = (key: ApiKey) => keyRouteIDs(key)
-  .map((id, index) => `${index + 1}. ${keyRouteLabel(key, id)}`)
-  .join(' → ')
+const keyRouteSummaries = computed(() => Object.fromEntries(apiKeys.value.map(key => {
+  const ids = keyRouteIDs(key)
+  const options = ids.map(id => groupOptionsById.value.get(id) ?? (key.group?.id === id ? toGroupOption(key.group) : undefined))
+  const primary = options[0]
+  return [key.id, {
+    title: ids.map((id, index) => `${index + 1}. ${options[index]?.label ?? `#${id}`}`).join(' → '),
+    label: primary?.label ?? (ids.length ? `#${ids[0]}` : undefined),
+    platform: primary?.platform,
+    rate: keyGroupRateLabel(primary, t('groups.subscription')),
+    remaining: Math.max(0, ids.length - 1),
+  }] as const
+})))
+const retainedRouteGroup = computed(() => {
+  const group = selectedKeyForGroup.value?.group
+  return group ? toGroupOption(group) : undefined
+})
+const canSaveGroupRoutes = computed(() => {
+  const key = selectedKeyForGroup.value
+  if (!key || !routeDraft.value.length || routeDraft.value.length > MAX_KEY_GROUPS) return false
+  const original = keyRouteIDs(key)
+  return original.length !== routeDraft.value.length || routeDraft.value.some((id, index) => id !== original[index])
+})
 const selectedKeyRouteGroups = computed(() => {
   if (!selectedKey.value) return []
   const key = selectedKey.value
   return keyRouteIDs(key).flatMap(id => {
-    const group = groups.value.find(group => group.id === id) ?? (key.group?.id === id ? key.group : undefined)
+    const group = keyRouteGroup(key, id)
     return group ? [group] : []
   })
 })
 watch(() => formData.value.group_ids, (ids) => { formData.value.group_id = ids[0] ?? null }, { deep: true, flush: 'sync' })
+watch(routeDraft, () => { routeSaveFailed.value = false })
+watch(groupSelectorAnchor, (anchor) => {
+  if (!anchor) closeGroupMenu()
+}, { flush: 'post' })
 
 const openGroupSelector = (key: ApiKey) => {
-  routeDraft.value = keyRouteIDs(key)
+  if (routeSaving.value) return
   if (groupSelectorKeyId.value === key.id) {
-    groupSelectorKeyId.value = null
-  } else {
-    groupSelectorKeyId.value = key.id
+    closeGroupMenu(true)
+    return
   }
+  routeDraft.value = keyRouteIDs(key)
+  routeSaveFailed.value = false
+  groupSelectorKeyId.value = key.id
+}
+
+function closeGroupMenu(restoreFocus = false) {
+  if (routeSaving.value) return
+  if (restoreFocus) groupSelectorAnchor.value?.focus({ preventScroll: true })
+  groupSelectorKeyId.value = null
 }
 
 const saveGroupRoutes = async () => {
   const key = selectedKeyForGroup.value
-  if (!key || !routeDraft.value.length || routeSaving.value) return
+  if (!key || !canSaveGroupRoutes.value || routeSaving.value) return
+  const groups = [...routeDraft.value]
   routeSaving.value = true
+  routeSaveFailed.value = false
   try {
-    await keysAPI.update(key.id, { group_id: routeDraft.value[0], group_ids: [...routeDraft.value] })
-    groupSelectorKeyId.value = null
-    appStore.showSuccess(t('keys.groupChangedSuccess'))
-    await loadApiKeys()
-  } catch (error) {
-    appStore.showError(t('keys.failedToChangeGroup'))
-  } finally { routeSaving.value = false }
+    await keysAPI.update(key.id, { group_id: groups[0], group_ids: groups })
+  } catch {
+    routeSaveFailed.value = true
+    if (!groupSelectorAnchor.value) groupSelectorKeyId.value = null
+    return
+  } finally {
+    routeSaving.value = false
+  }
+  closeGroupMenu()
+  appStore.showSuccess(t('keys.groupChangedSuccess'))
+  await loadApiKeys()
+  if (document.activeElement === document.body && groupSelectorKeyId.value === null) {
+    groupButtonRefs.value.get(key.id)?.focus({ preventScroll: true })
+  }
 }
 
-const closeGroupSelector = (event: MouseEvent) => {
+const closeColumnDropdown = (event: MouseEvent) => {
   const target = event.target as HTMLElement
   if (columnDropdownRef.value && !columnDropdownRef.value.contains(target)) {
     showColumnDropdown.value = false
@@ -2040,13 +2072,13 @@ onMounted(() => {
   loadGroups()
   loadUserGroupRates()
   loadPublicSettings()
-  document.addEventListener('click', closeGroupSelector)
+  document.addEventListener('click', closeColumnDropdown)
   resetTimer = setInterval(() => { now.value = new Date() }, 60000)
 })
 
 onUnmounted(() => {
   abortController?.abort()
-  document.removeEventListener('click', closeGroupSelector)
+  document.removeEventListener('click', closeColumnDropdown)
   if (resetTimer) clearInterval(resetTimer)
 })
 </script>

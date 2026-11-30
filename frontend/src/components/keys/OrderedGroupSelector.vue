@@ -6,7 +6,7 @@
           {{ t('keys.routing.selectedGroups') }}
         </h3>
         <span class="rounded-md bg-gray-100 px-2 py-1 text-xs font-medium tabular-nums text-gray-600 dark:bg-dark-700 dark:text-gray-300">
-          {{ modelValue.length }}/16
+          {{ modelValue.length }}/{{ MAX_KEY_GROUPS }}
         </span>
       </div>
 
@@ -104,7 +104,7 @@
             data-group-option
             :data-group-id="option.value"
             class="group flex min-h-12 w-full min-w-0 items-center gap-2 rounded-md px-2.5 py-2 text-left transition hover:bg-gray-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary-500 disabled:cursor-not-allowed disabled:opacity-40 dark:hover:bg-dark-700/70"
-            :disabled="disabled || modelValue.length >= 16"
+            :disabled="disabled || modelValue.length >= MAX_KEY_GROUPS"
             :aria-label="`${t('keys.routing.addGroup')}: ${option.label}`"
             @click="toggle(option.value)"
           >
@@ -149,21 +149,7 @@ import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import GroupBadge from '@/components/common/GroupBadge.vue'
 import Icon from '@/components/icons/Icon.vue'
-import type { GroupPlatform, SubscriptionType } from '@/types'
-
-export interface OrderedGroupOption {
-  value: number
-  label: string
-  platform: GroupPlatform
-  description?: string | null
-  rate?: number
-  userRate?: number | null
-  subscriptionType?: SubscriptionType
-  peakRateEnabled?: boolean
-  peakStart?: string
-  peakEnd?: string
-  peakRateMultiplier?: number
-}
+import { MAX_KEY_GROUPS, moveKeyGroup, searchKeyGroupOptions, type OrderedGroupOption } from '@/utils/orderedKeyGroups'
 
 const props = defineProps<{
   modelValue: number[]
@@ -177,25 +163,17 @@ const { t } = useI18n()
 const searchText = ref('')
 const findOption = (id: number) => (props.allOptions ?? props.options).find(option => option.value === id)
 const availableOptions = computed(() => props.options.filter(option => !props.modelValue.includes(option.value)))
-const filteredAvailableOptions = computed(() => {
-  const query = searchText.value.trim().toLocaleLowerCase()
-  if (!query) return availableOptions.value
-  return availableOptions.value.filter(option =>
-    option.label.toLocaleLowerCase().includes(query) ||
-    option.description?.toLocaleLowerCase().includes(query)
-  )
-})
+const filteredAvailableOptions = computed(() => searchKeyGroupOptions(availableOptions.value, searchText.value))
 
 const toggle = (id: number) => {
   if (props.disabled) return
   if (props.modelValue.includes(id)) emit('update:modelValue', props.modelValue.filter(value => value !== id))
-  else if (props.modelValue.length < 16) emit('update:modelValue', [...props.modelValue, id])
+  else if (props.modelValue.length < MAX_KEY_GROUPS) emit('update:modelValue', [...props.modelValue, id])
 }
 
 const move = (index: number, direction: number) => {
-  if (props.disabled || index + direction < 0 || index + direction >= props.modelValue.length) return
-  const next = [...props.modelValue]
-  ;[next[index], next[index + direction]] = [next[index + direction]!, next[index]!]
-  emit('update:modelValue', next)
+  if (props.disabled) return
+  const next = moveKeyGroup(props.modelValue, index, index + direction)
+  if (next) emit('update:modelValue', next)
 }
 </script>

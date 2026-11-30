@@ -1,5 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { DOMWrapper, flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { nextTick } from 'vue'
 
 import type { ApiKey } from '@/types'
@@ -229,10 +229,18 @@ const IconStub = {
   template: '<span data-test="icon">{{ name }}</span>',
 }
 
+const mountedViews: VueWrapper[] = []
+afterEach(() => {
+  for (const view of mountedViews.splice(0)) {
+    if (view.exists()) view.unmount()
+  }
+})
+
 const mountView = async () => {
   const wrapper = mount(KeysView, {
+    attachTo: document.body,
     global: {
-      stubs: { Teleport: true,
+      stubs: {
         AppLayout: AppLayoutStub,
         TablePageLayout: TablePageLayoutStub,
         DataTable: DataTableStub,
@@ -252,10 +260,10 @@ const mountView = async () => {
         EndpointPopover: true,
         GroupBadge: true,
         GroupOptionItem: true,
-        Teleport: true,
       },
     },
   })
+  mountedViews.push(wrapper)
   await flushPromises()
   await nextTick()
   return wrapper
@@ -267,7 +275,9 @@ const visibleColumnKeys = (wrapper: VueWrapper) =>
 const visibleColumnMeta = (wrapper: VueWrapper): Array<{ key: string; sortable: boolean }> =>
   JSON.parse(wrapper.get('[data-test="columns-meta"]').text())
 
-const getButtonByText = (wrapper: VueWrapper, text: string) => {
+const floatingPanel = (selector = '[data-floating-panel]') => new DOMWrapper(document.querySelector<HTMLElement>(selector)!)
+
+const getButtonByText = (wrapper: VueWrapper | DOMWrapper<HTMLElement>, text: string) => {
   const button = wrapper.findAll('button').find((item) => item.text().includes(text))
   if (!button) {
     throw new Error(`Button not found: ${text}`)
@@ -286,29 +296,58 @@ describe('user KeysView column settings', () => {
     wrapper.unmount()
   })
 
-  it('keeps group save in the pinned header and persists the selected route order', async () => {
-    const key = { ...createApiKey(), group_id: 1, group_ids: [1] } as ApiKey
+  it('adds groups through the picker, changes priorities and saves the draft in order', async () => {
+    const key = { ...createApiKey(), group_id: 1, group_ids: [1, 2] } as ApiKey
     listKeys.mockResolvedValueOnce({ items: [key], total: 1, page: 1, page_size: 20, pages: 1 })
-    updateKey.mockResolvedValue({ ...key, group_id: 1, group_ids: [1, 2] })
+    updateKey.mockResolvedValue({ ...key, group_id: 3, group_ids: [3, 1, 2] })
     getAvailableGroups.mockResolvedValue([
       { id: 1, name: 'Primary', platform: 'openai', rate_multiplier: 0.3 },
       { id: 2, name: 'Backup', platform: 'anthropic', rate_multiplier: 0.5 },
+      { id: 3, name: 'Images', description: 'Generation', platform: 'openai', rate_multiplier: 1, subscription_type: 'standard', allow_image_generation: true, peak_rate_enabled: true, peak_start: '12:00', peak_end: '13:00', peak_rate_multiplier: 2 },
+      { id: 4, name: 'Subscription', platform: 'gemini', subscription_type: 'subscription' },
     ])
+    getPublicSettings.mockResolvedValue({ server_utc_offset: '+08:00' })
+    getUserGroupRates.mockResolvedValue({ 3: 0 })
 
     const wrapper = await mountView()
     await wrapper.get('[data-test="key-group"] button').trigger('click')
-    const save = wrapper.get('[data-test="save-group-routes"]')
-    expect(save.exists()).toBe(true)
-    expect(save.element.closest('.sticky')).not.toBeNull()
+    const menu = floatingPanel('#key-group-menu')
+    const save = menu.get('[data-test="save-group-routes"]')
+    expect(save.element.closest('footer.sticky')).not.toBeNull()
+    expect((save.element as HTMLButtonElement).disabled).toBe(true)
+    const routeOrder = () => menu.findAll('[data-route-id]').map(row => row.attributes('data-route-id'))
+    expect(routeOrder()).toEqual(['1', '2'])
+    expect(menu.find('[data-test="key-group-search"]').exists()).toBe(false)
 
-    await wrapper.get('[data-test="ordered-group-selector"] [data-group-id="2"]').trigger('click')
+    await menu.get('[data-test="open-key-group-picker"]').trigger('click')
+    expect(routeOrder()).toEqual([])
+    await menu.get('[data-test="key-group-search"]').setValue('generation')
+    expect(menu.findAll('[data-group-id]').map(row => row.attributes('data-group-id'))).toEqual(['3'])
+    await menu.get('[data-group-id="3"]').trigger('click')
+    await menu.get('[data-test="back-to-key-routes"]').trigger('click')
+    expect(routeOrder()).toEqual(['1', '2', '3'])
+
+    await menu.get('[data-route-id="3"] button').trigger('click')
+    const details = menu.get('[data-test="key-group-details"]')
+    expect(details.text()).toContain('Generation')
+    expect(details.text()).toContain('0x')
+    expect(details.text()).toContain('12:00-13:00 ×2 (UTC+08:00)')
+    expect(details.text()).toContain('common.enabled')
+    await menu.get('[data-test="move-key-group-up"]').trigger('click')
+    await menu.get('[data-test="make-key-group-primary"]').trigger('click')
+    await menu.get('[data-test="move-key-group-down"]').trigger('click')
+    await menu.get('[data-test="make-key-group-primary"]').trigger('click')
+    await menu.get('[data-test="back-to-key-routes"]').trigger('click')
+    expect(routeOrder()).toEqual(['3', '1', '2'])
+    expect(updateKey).not.toHaveBeenCalled()
     await save.trigger('click')
     await flushPromises()
-    expect(updateKey).toHaveBeenCalledWith(1, { group_id: 1, group_ids: [1, 2] })
+    expect(updateKey.mock.calls).toEqual([[1, { group_id: 3, group_ids: [3, 1, 2] }]])
+    expect(document.querySelector('#key-group-menu')).toBeNull()
     wrapper.unmount()
   })
 
-  it('shows the first two key routes in priority order and summarizes the rest', async () => {
+  it('shows the primary group and remaining count in the key table', async () => {
     const key = { ...createApiKey(), group_id: 1, group_ids: [1, 2, 3] } as ApiKey
     listKeys.mockResolvedValueOnce({ items: [key], total: 1, page: 1, page_size: 20, pages: 1 })
     getAvailableGroups.mockResolvedValue([
@@ -321,9 +360,40 @@ describe('user KeysView column settings', () => {
     const route = wrapper.get('[data-testid="key-route-trigger"]')
     expect(route.attributes('title')).toBe('1. Primary → 2. Backup → 3. Overflow')
     expect(route.text()).toContain('Primary')
-    expect(route.text()).toContain('Backup')
-    expect(route.text()).toContain('+1')
+    expect(route.text()).toContain('0.3x')
+    expect(route.text()).toContain('+2')
+    expect(route.text()).not.toContain('Backup')
     expect(route.text()).not.toContain('Overflow')
+    wrapper.unmount()
+  })
+
+  it('keeps the draft on save failure and restores the original groups after cancel', async () => {
+    const key = { ...createApiKey(), group_id: 1, group_ids: [1, 2] } as ApiKey
+    listKeys.mockResolvedValue({ items: [key], total: 1, page: 1, page_size: 20, pages: 1 })
+    updateKey.mockRejectedValueOnce(new Error('Save failed'))
+    getAvailableGroups.mockResolvedValue([
+      { id: 1, name: 'Primary', platform: 'openai', rate_multiplier: 0.3 },
+      { id: 2, name: 'Backup', platform: 'anthropic', rate_multiplier: 0.5 },
+    ])
+
+    const wrapper = await mountView()
+    const trigger = wrapper.get('[data-testid="key-route-trigger"]')
+    await trigger.trigger('click')
+    const menu = floatingPanel('#key-group-menu')
+    await menu.get('[data-route-id="1"] button').trigger('click')
+    await menu.get('[data-test="remove-key-group"]').trigger('click')
+    await menu.get('[data-test="save-group-routes"]').trigger('click')
+    await flushPromises()
+    expect(updateKey.mock.calls).toEqual([[1, { group_id: 2, group_ids: [2] }]])
+    expect(menu.get('[role="alert"]').text()).toBe('keys.failedToChangeGroup')
+    expect(menu.find('[data-route-id="1"]').exists()).toBe(false)
+    expect(menu.find('[data-route-id="2"]').exists()).toBe(true)
+
+    await getButtonByText(menu, 'common.cancel').trigger('click')
+    await trigger.trigger('click')
+    const reopenedMenu = floatingPanel('#key-group-menu')
+    expect(reopenedMenu.find('[role="alert"]').exists()).toBe(false)
+    expect(reopenedMenu.findAll('[data-route-id]').map(row => row.attributes('data-route-id'))).toEqual(['1', '2'])
     wrapper.unmount()
   })
 
@@ -493,7 +563,7 @@ describe('user KeysView column settings', () => {
     const wrapper = await mountView()
 
     await wrapper.get('button[title="Column Settings"]').trigger('click')
-    await getButtonByText(wrapper, 'Rate Limit').trigger('click')
+    await getButtonByText(floatingPanel(), 'Rate Limit').trigger('click')
     await nextTick()
 
     expect(visibleColumnKeys(wrapper)).toContain('rate_limit')
@@ -507,7 +577,7 @@ describe('user KeysView column settings', () => {
     const wrapper = await mountView()
 
     await wrapper.get('button[title="Column Settings"]').trigger('click')
-    await getButtonByText(wrapper, 'ID').trigger('click')
+    await getButtonByText(floatingPanel(), 'ID').trigger('click')
     await nextTick()
 
     expect(visibleColumnKeys(wrapper)).toContain('id')
@@ -526,7 +596,7 @@ describe('user KeysView column settings', () => {
     const wrapper = await mountView()
 
     await wrapper.get('button[title="Column Settings"]').trigger('click')
-    await getButtonByText(wrapper, 'Last Used IP').trigger('click')
+    await getButtonByText(floatingPanel(), 'Last Used IP').trigger('click')
     await nextTick()
 
     expect(visibleColumnKeys(wrapper)).toContain('last_used_ip')
@@ -562,7 +632,7 @@ describe('user KeysView column settings', () => {
     await wrapper.get('button[title="Column Settings"]').trigger('click')
     await nextTick()
 
-    const columnMenuText = wrapper.text()
+    const columnMenuText = floatingPanel().text()
     expect(columnMenuText).toContain('API Key')
     expect(columnMenuText).toContain('ID')
     expect(columnMenuText).toContain('Current Concurrency')
