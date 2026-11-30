@@ -43,13 +43,13 @@ function render(groups: ModelPlazaGroup[], description = '') {
   })
 }
 
-async function openGroupPicker(picker: DOMWrapper<Element>) {
+async function openPicker(picker: DOMWrapper<Element>) {
   await picker.get('button').trigger('click')
   return picker.findAll('[role="option"]')
 }
 
-async function pickGroup(picker: DOMWrapper<Element>, name: string) {
-  const options = await openGroupPicker(picker)
+async function pickOption(picker: DOMWrapper<Element>, name: string) {
+  const options = await openPicker(picker)
   const option = options.find(item => item.text() === name || item.text().startsWith(`${name} ·`))
   expect(option).toBeDefined()
   await option!.trigger('click')
@@ -84,7 +84,7 @@ describe('Model Plaza cards and filters', () => {
       expect(deepseek.get('[data-test="model-input-price"]').text()).toBe('¥0.20')
       expect(deepseek.get('[data-test="model-output-price"]').text()).toBe('¥0.80')
       expect(deepseek.get('[data-test="model-cache-price"]').text()).toBe('¥0.004')
-      await pickGroup(deepseek.get('[data-test="model-group-select"]'), 'Group 2')
+      await pickOption(deepseek.get('[data-test="model-group-select"]'), 'Group 2')
       expect(deepseek.get('[data-test="model-input-price"]').text()).toBe('¥0.30')
       expect(deepseek.text()).not.toContain('$')
       const usd = wrapper.get('[data-model="gpt-6.1-sol"]')
@@ -110,7 +110,7 @@ describe('Model Plaza cards and filters', () => {
     expect(wrapper.find('[data-test="plaza-model-card"]').attributes('data-model')).toBe('claude-opus-5-5')
     expect(wrapper.get('[data-model="claude-opus-5-5"] svg.model-icon path').attributes('d')).toMatch(/^M4\.709 15\.955/)
     expect(wrapper.get('[data-model="claude-opus-5-5"] [data-test="model-group-select"] img').attributes('src')).toContain('composite.png')
-    await pickGroup(wrapper.get('.plaza-group-filter'), 'Group 1')
+    await pickOption(wrapper.get('.plaza-group-filter'), 'Group 1')
     await wrapper.setProps({ response: { groups: [group(2)], description: '' } })
     expect(wrapper.findAll('[data-test="plaza-model-card"]')).toHaveLength(2)
   })
@@ -132,7 +132,7 @@ describe('Model Plaza cards and filters', () => {
     expect(card.find('[data-test="model-input-price"]').text()).toBe('$1.00')
     expect(card.find('[data-test="model-output-price"]').text()).toBe('$2.00')
     expect(card.find('[data-test="model-cache-price"]').text()).toBe('$0.05')
-    const options = await openGroupPicker(picker)
+    const options = await openPicker(picker)
     expect(options.map(option => option.text())).toEqual(['Group 2 · 0.25×', 'Group 1 · 0.3×'])
     await options[1]!.trigger('click')
     expect(card.find('[data-test="model-input-price"]').text()).toBe('$0.60')
@@ -156,7 +156,7 @@ describe('Model Plaza cards and filters', () => {
     expect(wrapper.findAll('[data-test="plaza-model-card"]')).toHaveLength(1)
     expect(wrapper.find('[data-test="plaza-model-card"]').text()).not.toContain('gpt-5.6-sol')
     const picker = wrapper.get('[data-test="model-group-select"]')
-    expect((await openGroupPicker(picker)).map(option => option.text())).toEqual(['Group 1 · 0.3×'])
+    expect((await openPicker(picker)).map(option => option.text())).toEqual(['Group 1 · 0.3×'])
     await picker.get('button').trigger('click')
     await wrapper.find('input').setValue('unknown-model')
     expect(wrapper.text()).toContain('modelPlaza.noSearchResult')
@@ -168,7 +168,7 @@ describe('Model Plaza cards and filters', () => {
       model('gpt-image-2', { billing_mode: 'image', per_request_price: 0.05 }),
     ] })])
 
-    await wrapper.find('select[aria-label="modelPlaza.filters.modeLabel"]').setValue('image')
+    await pickOption(wrapper.get('[data-test="plaza-mode-filter"]'), 'modelPlaza.filters.image')
 
     expect(wrapper.findAll('[data-test="plaza-model-card"]')).toHaveLength(1)
     expect(wrapper.find('[data-test="plaza-model-card"]').attributes('data-model')).toBe('gpt-image-2')
@@ -176,16 +176,18 @@ describe('Model Plaza cards and filters', () => {
 
   it('combines filters, removes unavailable choices and resets rates after refresh', async () => {
     const wrapper = render([group(1), group(2, { rate_multiplier: 0.25 })])
-    const rateFilter = wrapper.get<HTMLSelectElement>('select[aria-label="modelPlaza.filters.rateLabel"]')
-    await rateFilter.setValue('0.25')
+    const rateFilter = wrapper.get('[data-test="plaza-rate-filter"]')
+    await pickOption(rateFilter, '0.25×')
     expect(wrapper.findAll('[data-test="plaza-model-card"]')).toHaveLength(2)
     const picker = wrapper.get('[data-test="model-group-select"]')
-    expect((await openGroupPicker(picker)).map(option => option.text())).toEqual(['Group 2 · 0.25×'])
+    expect((await openPicker(picker)).map(option => option.text())).toEqual(['Group 2 · 0.25×'])
     await picker.get('button').trigger('click')
-    await pickGroup(wrapper.get('.plaza-group-filter'), 'Group 2')
+    await pickOption(wrapper.get('.plaza-group-filter'), 'Group 2')
     await wrapper.setProps({ response: { groups: [group(2)], description: '' } })
     expect(wrapper.findAll('[data-test="plaza-model-card"]')).toHaveLength(2)
-    expect(rateFilter.element.value).toBe('all')
+    expect(rateFilter.get('button').text()).toBe('modelPlaza.cards.allRates')
+    const options = await openPicker(rateFilter)
+    expect(options[0]?.attributes('aria-selected')).toBe('true')
   })
 
   it('honors zero personal rates and falls back safely when a selected group disappears', async () => {

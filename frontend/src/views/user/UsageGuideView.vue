@@ -83,7 +83,7 @@
 
         <article :id="`guide-${activeClient}`" :key="activeClient" class="guide-card mt-4 overflow-hidden" :aria-label="activeClientName">
           <div class="flex flex-wrap items-center justify-between gap-4 border-b border-gray-100 px-5 py-4 dark:border-dark-800 sm:px-6">
-            <div><h3 class="font-semibold text-gray-900 dark:text-white">{{ activeClientName }}</h3><p class="mt-1 text-xs text-gray-500 dark:text-dark-400">OpenAI Responses API</p></div>
+            <div><h3 class="font-semibold text-gray-900 dark:text-white">{{ activeClientName }}</h3><p class="mt-1 text-xs text-gray-500 dark:text-dark-400">{{ activeClient === 'claude' ? 'Anthropic Messages API' : 'OpenAI Responses API' }}</p></div>
             <div v-if="activeClient !== 'harness'" class="flex rounded-lg bg-gray-100 p-1 dark:bg-dark-800" :aria-label="t('usageGuide.os')">
               <button v-for="os in operatingSystems" :key="os" type="button" :aria-pressed="activeOs === os" class="rounded-md px-3 py-1.5 text-xs font-medium" :class="activeOs === os ? 'bg-white text-gray-900 shadow-sm dark:bg-dark-600 dark:text-white' : 'text-gray-500 dark:text-dark-300'" :data-test="`os-${os}`" @click="activeOs = os">{{ os === 'windows' ? 'Windows · PowerShell' : 'macOS / Linux' }}</button>
             </div>
@@ -115,19 +115,36 @@
               <div><h4 class="guide-step-title"><span>2</span>{{ t('usageGuide.codex.startTitle') }}</h4><p class="guide-step-text">{{ t('usageGuide.codex.startText') }}</p></div>
             </template>
 
-            <template v-else-if="activeClient === 'opencode'">
+            <template v-else-if="activeClient === 'claude'">
+              <div>
+                <h4 class="guide-step-title"><span>1</span>{{ t('usageGuide.claude.installTitle') }}</h4>
+                <p class="guide-step-text">{{ t('usageGuide.claude.installText') }}</p>
+                <GuideCodeBlock class="mt-3" :label="shellLabel" :code="claudeInstall" />
+                <a href="https://code.claude.com/docs/en/quickstart#step-1-install-claude-code" target="_blank" rel="noopener noreferrer" class="guide-text-link mt-3">{{ t('usageGuide.claude.installDocs') }}<Icon name="externalLink" size="sm" /></a>
+              </div>
+              <div>
+                <h4 class="guide-step-title"><span>2</span>{{ t('usageGuide.claude.configTitle') }}</h4>
+                <p class="guide-step-text">{{ t('usageGuide.claude.configText') }}</p>
+                <RouterLink to="/keys" class="guide-text-link mt-3">{{ t('usageGuide.preparation.config.action') }}<Icon name="arrowRight" size="sm" /></RouterLink>
+                <GuideCodeBlock class="mt-3" :label="shellLabel" :code="claudeEnvironment" />
+              </div>
+              <div>
+                <h4 class="guide-step-title"><span>3</span>{{ t('usageGuide.claude.startTitle') }}</h4>
+                <p class="guide-step-text">{{ t('usageGuide.claude.startText') }}</p>
+                <RouterLink v-if="appStore.cachedPublicSettings?.model_plaza_enabled !== false" to="/model-plaza?embedded=1" class="guide-text-link mt-3">{{ t('modelPlaza.title') }}<Icon name="arrowRight" size="sm" /></RouterLink>
+                <GuideCodeBlock class="mt-3" :label="shellLabel" code="claude --model 'YOUR_CLAUDE_MODEL_ID'" />
+                <p class="guide-step-text">{{ t('usageGuide.claude.verifyText') }}</p>
+                <p class="mt-3 text-xs leading-6 text-gray-500 dark:text-dark-400">{{ t('usageGuide.envNote') }}</p>
+              </div>
+            </template>
+
+            <template v-else>
               <div><h4 class="guide-step-title"><span>1</span>{{ t('usageGuide.opencode.installTitle') }}</h4><p class="guide-step-text">{{ t('usageGuide.opencode.installText') }}</p><GuideCodeBlock class="mt-3" label="Terminal" code="npm install -g opencode-ai" /></div>
               <div><h4 class="guide-step-title"><span>2</span>{{ t('usageGuide.opencode.configTitle') }}</h4><p class="guide-step-text">{{ t('usageGuide.opencode.configText') }}</p><GuideCodeBlock class="mt-3" label="opencode.json" :code="openCodeConfig" /></div>
               <div><h4 class="guide-step-title"><span>3</span>{{ t('usageGuide.opencode.startTitle') }}</h4><p class="guide-step-text">{{ t('usageGuide.opencode.startText') }}</p><GuideCodeBlock class="mt-3" :label="shellLabel" :code="`${keyEnvironment}\nopencode`" /><p class="mt-3 text-xs leading-6 text-gray-500 dark:text-dark-400">{{ t('usageGuide.envNote') }}</p></div>
             </template>
 
-            <template v-else>
-              <div><h4 class="guide-step-title"><span>1</span>{{ t('usageGuide.api.modelsTitle') }}</h4><p class="guide-step-text">{{ t('usageGuide.api.modelsText') }}</p><GuideCodeBlock class="mt-3" :label="shellLabel" :code="modelsCommand" /></div>
-              <div><h4 class="guide-step-title"><span>2</span>{{ t('usageGuide.api.requestTitle') }}</h4><p class="guide-step-text">{{ t('usageGuide.api.requestText') }}</p><GuideCodeBlock class="mt-3" :label="shellLabel" :code="responseCommand" /></div>
-              <p class="text-xs leading-6 text-gray-500 dark:text-dark-400">{{ t('usageGuide.api.billingNote') }}</p>
-            </template>
-
-            <div class="flex gap-2 border-t border-gray-100 pt-4 text-xs leading-6 text-gray-500 dark:border-dark-700 dark:text-dark-400"><Icon name="lightbulb" size="sm" class="mt-1 shrink-0" /><p>{{ t('usageGuide.modelNote') }}</p></div>
+            <div v-if="activeClient !== 'claude'" class="flex gap-2 border-t border-gray-100 pt-4 text-xs leading-6 text-gray-500 dark:border-dark-700 dark:text-dark-400"><Icon name="lightbulb" size="sm" class="mt-1 shrink-0" /><p>{{ t('usageGuide.modelNote') }}</p></div>
           </div>
         </article>
       </section>
@@ -173,8 +190,8 @@ const questions = ['key', 'model', 'auth', 'notFound', 'rate', 'balance', 'conte
 const clients = [
   { id: 'harness', name: 'DeepSeek Harness', icon: 'chat' },
   { id: 'codex', name: 'Codex', icon: 'cube' },
-  { id: 'opencode', name: 'OpenCode', icon: 'terminal' },
-  { id: 'api', name: 'API / cURL', icon: 'link' }
+  { id: 'claude', name: 'Claude Code', icon: 'sparkles' },
+  { id: 'opencode', name: 'OpenCode', icon: 'terminal' }
 ] as const
 const activeClient = ref<(typeof clients)[number]['id']>('harness')
 const activeClientName = computed(() => clients.find(client => client.id === activeClient.value)?.name)
@@ -212,6 +229,16 @@ requires_openai_auth = false`)
 const keyEnvironment = computed(() => activeOs.value === 'windows'
   ? `$env:SUB2API_API_KEY="${keyPlaceholder}"`
   : `export SUB2API_API_KEY="${keyPlaceholder}"`)
+const claudeInstall = computed(() => activeOs.value === 'windows'
+  ? 'irm https://claude.ai/install.ps1 | iex'
+  : 'curl -fsSL https://claude.ai/install.sh | bash')
+const claudeEnvironment = computed(() => {
+  const windows = activeOs.value === 'windows'
+  const prefix = windows ? '$env:' : 'export '
+  const url = baseRoot.value.replace(/'/g, windows ? "''" : "'\\''")
+  return `${prefix}ANTHROPIC_BASE_URL='${url}'
+${prefix}ANTHROPIC_AUTH_TOKEN='${keyPlaceholder}'`
+})
 const openCodeConfig = computed(() => JSON.stringify({
   $schema: 'https://opencode.ai/config.json',
   model: `sub2api/${exampleModel}`,
@@ -221,15 +248,10 @@ const openCodeConfig = computed(() => JSON.stringify({
     models: { [exampleModel]: { name: exampleModel } }
   } }
 }, null, 2))
-const modelsCommand = computed(() => activeOs.value === 'windows'
-  ? `${keyEnvironment.value}\nInvoke-RestMethod -Uri "${apiBase.value}/models" -Headers @{ Authorization = "Bearer $env:SUB2API_API_KEY" }`
-  : `${keyEnvironment.value}\ncurl '${apiBase.value}/models' \\\n+  -H "Authorization: Bearer $SUB2API_API_KEY"`)
-const responseCommand = computed(() => activeOs.value === 'windows'
-  ? `$body = @{ model = "${exampleModel}"; input = "Say hello in one sentence."; stream = $true } | ConvertTo-Json -Compress\n$body | curl.exe -N "${apiBase.value}/responses" -H "Authorization: Bearer $env:SUB2API_API_KEY" -H "Content-Type: application/json" --data-binary '@-'`
-  : `curl -N '${apiBase.value}/responses' \\\n+  -H "Authorization: Bearer $SUB2API_API_KEY" \\\n+  -H 'Content-Type: application/json' \\\n+  -d '{"model":"${exampleModel}","input":"Say hello in one sentence.","stream":true}'`)
 const sources = [
   { name: 'OpenAI Docs', url: 'https://developers.openai.com/codex/config-advanced/' },
   { name: 'DeepSeek Harness', url: 'https://github.com/deepseek-ai/deepseek-harness#run' },
+  { name: 'Claude Code', url: 'https://code.claude.com/docs/en/llm-gateway-connect' },
   { name: 'OpenCode', url: 'https://opencode.ai/docs/providers/' }
 ]
 </script>

@@ -33,7 +33,7 @@ export default {
     },
     clientsTitle: '你想用它做什么？',
     clientsHint: '选择你使用的客户端，按下方步骤接入本站 API。',
-    clientSummaries: { harness: '在浏览器中使用 DeepSeek 的智能体客户端', codex: '让 AI 帮你阅读和编写代码', opencode: '在终端里使用 AI 编程助手', api: '接入应用或检查 API 连通性' },
+    clientSummaries: { harness: '在浏览器中使用 DeepSeek 的智能体客户端', codex: '让 AI 帮你阅读和编写代码', claude: '在终端中用 Claude 模型辅助编程', opencode: '在终端里使用 AI 编程助手' },
     os: '选择操作系统',
     fields: { name: '显示名称', keyValue: '粘贴你在本站创建的完整密钥' },
     harness: {
@@ -60,6 +60,16 @@ export default {
       startText: '导入或修改配置后，完全退出再打开 Codex。CLI 用户在项目文件夹打开终端并运行 codex；先发送一个简单问题确认能收到回答，再开始编程。已有桌面版或编辑器扩展的用户同样需要重启客户端。'
     },
     envNote: '上面的环境变量只对当前终端及其启动的程序生效。关闭终端后需重新设置。需要长期使用时，可将变量保存到系统用户环境变量或自己的 shell 配置，再重新打开客户端；不要把密钥提交到项目仓库。',
+    claude: {
+      installTitle: '安装 Claude Code',
+      installText: '按所选系统在终端执行安装命令。安装后打开新终端，运行 claude --version 检查版本。已安装的用户可以直接配置。',
+      installDocs: 'Claude Code 官方安装文档',
+      configTitle: '配置本站 API 地址和密钥',
+      configText: '创建或选择一把绑定了支持 Anthropic Messages 的 Claude 分组的密钥。将 YOUR_API_KEY 替换为这把密钥，再执行下面的命令。直接使用示例中的地址，Claude Code 会自动添加 /v1/messages。',
+      startTitle: '选择 Claude 模型并验证接入',
+      startText: '从模型广场选择密钥绑定的分组并复制 Claude 模型 ID，也可以使用分组说明提供的模型 ID。用完整的 ID 替换 YOUR_CLAUDE_MODEL_ID，在刚才配置的同一个终端运行。',
+      verifyText: '启动后输入 /status，确认 API 地址指向本站。然后发一句“你好”，收到回复后回本站查看使用记录。'
+    },
     opencode: {
       installTitle: '安装 OpenCode',
       installText: '先安装 Node.js LTS，再在终端执行以下命令。已安装则跳过。',
@@ -67,13 +77,6 @@ export default {
       configText: '在项目根目录新建 opencode.json，复制以下配置。已有文件请合并 provider 和 model 配置。本例使用 Responses 协议，密钥通过环境变量读取。',
       startTitle: '设置密钥并启动',
       startText: '把 YOUR_API_KEY 换成你的密钥，在项目目录的同一个终端执行。进入 OpenCode 后用 /models 检查并选择 Sub2API 下的模型，然后发送一个简单问题。'
-    },
-    api: {
-      modelsTitle: '先检查密钥和模型列表',
-      modelsText: '把 YOUR_API_KEY 换成你的完整密钥，复制命令到终端执行。能收到模型列表表示地址和鉴权通过；具体模型能否使用，还需要实际请求验证。',
-      requestTitle: '发起一次最小对话',
-      requestText: '在刚才的同一个终端执行。示例使用 /v1/responses 流式接口；看到文本增量和 response.completed 事件表示本次响应已完成。若模型不在你的分组中，请替换 model 字段。',
-      billingNote: '模型列表查询不会生成回答；对话测试会产生正常用量和费用。Windows 示例使用 PowerShell 和系统自带的 curl.exe。'
     },
     modelNote: '本页用 gpt-6.1-sol 演示配置，不代表所有分组都开放此模型。以密钥“使用密钥”中的模型目录、客户端同步结果和本站分组说明为准；模型名称需要完整匹配。所有 YOUR_API_KEY 都要替换为你自己的密钥。',
     verifyTitle: '有回复，再回本站看一眼',
@@ -86,11 +89,11 @@ export default {
       key: { q: 'API Key 是什么？填登录密码可以吗？', a: 'API Key 是在本站“API 密钥”页面创建的调用凭证。请粘贴完整密钥，前后不要带空格。登录密码、其他平台的密钥都不能代替它。不要把完整密钥发给他人或放进公开截图。' },
       model: { q: '提示 model_not_allowed / model not found？', a: '先核对模型 ID 是否拼写正确，再检查这把密钥绑定的分组和模型限制。客户端展示某个模型不代表你的分组一定有权限；换成已开放的模型，或创建绑定合适分组的新密钥。' },
       auth: { q: '401 / 403，提示密钥或权限有问题？', a: '确认 API 地址指向本站，密钥来自本站且没有多余空格。再查看密钥是否停用、过期、额度用尽或被 IP 白名单限制。403 也可能来自分组或模型权限，请按完整报错排查。' },
-      notFound: { q: '404 / 路径不存在，地址到底怎么填？', a: 'DeepSeek Harness、Codex 和 OpenCode 示例的 Base URL 都以 /v1 结尾。请复制对应教程中的地址，避免重复添加 /v1 或填写完整的接口路径。' },
+      notFound: { q: '404 / 路径不存在，地址到底怎么填？', a: 'Claude Code 使用本站的 API 根地址，客户端会自动添加接口路径。DeepSeek Harness、Codex 和 OpenCode 使用以 /v1 结尾的地址。请直接复制对应教程中的地址。' },
       rate: { q: '429、繁忙或没有可用账号，怎么办？', a: '先降低同时进行的对话或任务数量，稍后重试。检查自己的并发、速率和套餐额度。若仍持续报错，请把时间、客户端、模型和已隐藏密钥的报错信息发给管理员，以便检查渠道状态。' },
       balance: { q: '还有余额，为什么仍提示额度不足？', a: '除了账户余额，还要检查密钥自身的额度、过期时间，以及所选分组对应的订阅是否有效或达到周期上限。额度以账户、密钥和分组的实际限制共同决定。' },
       context: { q: '对话太长，提示 context_length_exceeded？', a: '新建对话，减少附带的历史内容或文件；编程客户端可先压缩上下文。调整客户端的上下文设置不会增加模型实际支持的窗口，超长对话也会增加费用。' },
-      website: { q: '能直接在 ChatGPT 官网里填这个密钥吗？', a: '请使用支持自定义 API 地址的客户端，例如本页的 DeepSeek Harness、Codex 或 OpenCode。本站账户余额用于本站 API 调用。' }
+      website: { q: '能直接在 ChatGPT 官网里填这个密钥吗？', a: '请使用支持自定义 API 地址的客户端，例如本页的 DeepSeek Harness、Codex、Claude Code 或 OpenCode。本站账户余额用于本站 API 调用。' }
     },
     supportNote: '需要帮助时，请提供：发生时间、客户端名称、模型 ID、报错截图或文字。请隐藏完整 API 密钥；保留 request_id 有助于管理员定位问题。',
     sourcesNote: '按本站接入方式整理 · 客户端细节可查阅官方文档'

@@ -52,7 +52,7 @@
           v-if="isOpen"
           ref="dropdownRef"
           class="select-dropdown-portal flex flex-col"
-          :class="[instanceId]"
+          :class="[instanceId, matchTriggerWidth && 'select-dropdown-matched']"
           :style="dropdownStyle"
           role="listbox"
           tabindex="-1"
@@ -156,6 +156,7 @@ interface Props {
   id?: string
   ariaLabel?: string
   ariaDescribedby?: string
+  matchTriggerWidth?: boolean
   /** 远程搜索模式：输入不在本地过滤 options，而是防抖后 emit('search', query)，由父组件请求数据更新 options */
   remote?: boolean
   /** 远程搜索模式下的加载态：options 为空时下拉显示 loading 文案 */
@@ -219,7 +220,8 @@ const dropdownStyle = computed(() => {
   const rect = triggerRect.value
   const viewport = floatingViewport(containerRef.value!)
   const viewportRight = viewport.right
-  const preferredMinWidth = Math.min(Math.max(dropdownMinimumWidth, rect.width), viewport.width)
+  const preferredWidth = props.matchTriggerWidth ? rect.width : Math.max(dropdownMinimumWidth, rect.width)
+  const preferredMinWidth = Math.min(preferredWidth, viewport.width)
   const left = Math.min(
     Math.max(viewport.left, rect.left),
     viewportRight - preferredMinWidth
@@ -234,6 +236,8 @@ const dropdownStyle = computed(() => {
     zIndex: String(floatingLayer(containerRef.value!)),
     maxHeight: `${Math.max(0, dropdownPosition.value === 'top' ? rect.top - viewport.top - 4 : viewport.bottom - rect.bottom - 4)}px`
   }
+
+  if (props.matchTriggerWidth) style.width = `${minWidth}px`
 
   if (dropdownPosition.value === 'top') {
     style.bottom = `${window.innerHeight - rect.top + 4}px`
@@ -613,6 +617,10 @@ onUnmounted(() => {
   @apply cursor-pointer transition-colors duration-150;
   @apply hover:bg-gray-50 dark:hover:bg-dark-700;
   pointer-events: auto !important;
+}
+
+.select-dropdown-matched .select-option {
+  @apply px-3;
 }
 
 .select-dropdown-portal .select-option-selected {

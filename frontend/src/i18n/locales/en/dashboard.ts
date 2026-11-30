@@ -776,7 +776,7 @@ export default {
       searchPlaceholder: 'Search models',
       modeLabel: 'Billing type',
       capability: 'Model capability',
-      allTypes: 'All billing types',
+      allTypes: 'All types',
       token: 'Token',
       image: 'Image',
       video: 'Video',

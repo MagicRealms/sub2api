@@ -1,7 +1,7 @@
 <template>
-  <div class="sunworld-catalog-filter space-y-3 p-3.5 sm:p-4">
-    <div class="flex flex-col gap-3 sm:flex-row sm:flex-wrap">
-      <div class="relative min-w-0 flex-1 sm:min-w-[200px]">
+  <div class="plaza-filter-bar sunworld-catalog-filter space-y-3 p-3.5 sm:p-4">
+    <div class="plaza-filter-grid">
+      <div class="plaza-search relative min-w-0">
         <Icon name="search" size="sm" class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 dark:text-dark-500" />
         <input
           :value="search"
@@ -13,38 +13,43 @@
         />
         <button v-if="search" type="button" :aria-label="t('modelPlaza.cards.clearSearch')" class="absolute right-2.5 top-1/2 -translate-y-1/2 rounded text-gray-400 hover:text-gray-600 dark:hover:text-gray-300" @click="$emit('update:search', '')"><Icon name="x" size="sm" /></button>
       </div>
-      <div class="grid min-w-0 grid-cols-2 gap-3 sm:flex">
-        <Select
-          class="plaza-group-filter min-w-0 sm:w-52"
-          :model-value="groupId"
-          :options="groupOptions"
-          :aria-label="t('modelPlaza.filters.groupLabel')"
-          @update:model-value="selectGroup"
-        >
-          <template #selected="{ option }">
-            <span v-if="option" class="flex min-w-0 items-center gap-2">
-              <PlatformIcon v-if="option.platform" :platform="option.platform as GroupPlatform" size="sm" aria-hidden="true" />
-              <span class="truncate">{{ option.label }}</span>
-            </span>
-          </template>
-          <template #option="{ option, selected }">
+      <Select
+        class="plaza-filter-select plaza-group-filter"
+        :model-value="groupId"
+        :options="groupOptions"
+        :aria-label="t('modelPlaza.filters.groupLabel')"
+        @update:model-value="selectGroup"
+      >
+        <template #selected="{ option }">
+          <span v-if="option" class="flex min-w-0 items-center gap-2">
             <PlatformIcon v-if="option.platform" :platform="option.platform as GroupPlatform" size="sm" aria-hidden="true" />
-            <span class="min-w-0 flex-1 truncate" :title="option.label">{{ option.label }}</span>
-            <Icon v-if="selected" name="check" size="sm" class="shrink-0 text-primary-500" aria-hidden="true" />
-          </template>
-        </Select>
-        <select :value="rate" :aria-label="t('modelPlaza.filters.rateLabel')" class="input min-w-0 rounded-xl py-2 text-sm dark:bg-dark-900 dark:text-gray-100 sm:w-32" @change="$emit('update:rate', ($event.target as HTMLSelectElement).value === 'all' ? 'all' : Number(($event.target as HTMLSelectElement).value))">
-          <option value="all">{{ t('modelPlaza.cards.allRates') }}</option>
-          <option v-for="r in rates" :key="r" :value="r" :disabled="!rateEnabled(r)">{{ r }}×</option>
-        </select>
-        <select :value="mode" :aria-label="t('modelPlaza.filters.modeLabel')" class="input min-w-0 rounded-xl py-2 text-sm dark:bg-dark-900 dark:text-gray-100" @change="$emit('update:mode', ($event.target as HTMLSelectElement).value as 'all' | 'token' | 'image' | 'video' | 'per_request')">
-          <option value="all">{{ t('modelPlaza.filters.allTypes') }}</option>
-          <option value="token">{{ t('modelPlaza.filters.token') }}</option>
-          <option value="image">{{ t('modelPlaza.filters.image') }}</option>
-          <option value="video">{{ t('modelPlaza.filters.video') }}</option>
-          <option value="per_request">{{ t('modelPlaza.filters.perRequest') }}</option>
-        </select>
-      </div>
+            <span class="truncate">{{ option.label }}</span>
+          </span>
+        </template>
+        <template #option="{ option, selected }">
+          <PlatformIcon v-if="option.platform" :platform="option.platform as GroupPlatform" size="sm" aria-hidden="true" />
+          <span class="min-w-0 flex-1 truncate" :title="option.label">{{ option.label }}</span>
+          <Icon v-if="selected" name="check" size="sm" class="shrink-0 text-primary-500" aria-hidden="true" />
+        </template>
+      </Select>
+      <Select
+        class="plaza-filter-select"
+        data-test="plaza-rate-filter"
+        :model-value="rate"
+        :options="rateOptions"
+        :aria-label="t('modelPlaza.filters.rateLabel')"
+        match-trigger-width
+        @update:model-value="selectRate"
+      />
+      <Select
+        class="plaza-filter-select"
+        data-test="plaza-mode-filter"
+        :model-value="mode"
+        :options="modeOptions"
+        :aria-label="t('modelPlaza.filters.modeLabel')"
+        match-trigger-width
+        @update:model-value="selectMode"
+      />
     </div>
     <div v-if="platforms.length" class="flex flex-wrap gap-2">
       <button
@@ -75,6 +80,8 @@ import { platformAccentColor } from '@/utils/platformColors'
 import type { GroupPlatform } from '@/types'
 import { modelPlazaPlatformLabel } from './modelCards'
 
+type BillingFilter = 'all' | 'token' | 'image' | 'video' | 'per_request'
+
 const props = defineProps<{
   /** 数据中出现的平台(去重排序后)。 */
   platforms: string[]
@@ -85,7 +92,7 @@ const props = defineProps<{
   platform: string
   groupId: number | 'all'
   rate: number | 'all'
-  mode: 'all' | 'token' | 'image' | 'video' | 'per_request'
+  mode: BillingFilter
   /** 模型名搜索词(纯前端过滤)。 */
   search: string
 }>()
@@ -94,7 +101,7 @@ const emit = defineEmits<{
   'update:platform': [value: string]
   'update:groupId': [value: number | 'all']
   'update:rate': [value: number | 'all']
-  'update:mode': [value: 'all' | 'token' | 'image' | 'video' | 'per_request']
+  'update:mode': [value: BillingFilter]
   'update:search': [value: string]
 }>()
 
@@ -108,9 +115,29 @@ const groupOptions = computed(() => [
     disabled: !groupEnabled(group)
   }))
 ])
+const rateOptions = computed(() => [
+  { value: 'all', label: t('modelPlaza.cards.allRates') },
+  ...props.rates.map(rate => ({ value: rate, label: `${rate}×`, disabled: !rateEnabled(rate) }))
+])
+const modeOptions = computed<{ value: BillingFilter; label: string }[]>(() => [
+  { value: 'all', label: t('modelPlaza.filters.allTypes') },
+  { value: 'token', label: t('modelPlaza.filters.token') },
+  { value: 'image', label: t('modelPlaza.filters.image') },
+  { value: 'video', label: t('modelPlaza.filters.video') },
+  { value: 'per_request', label: t('modelPlaza.filters.perRequest') }
+])
 
 function selectGroup(value: unknown) {
   if (value === 'all' || typeof value === 'number') emit('update:groupId', value)
+}
+
+function selectRate(value: unknown) {
+  if (value === 'all' || typeof value === 'number') emit('update:rate', value)
+}
+
+function selectMode(value: unknown) {
+  const option = modeOptions.value.find(option => option.value === value)
+  if (option) emit('update:mode', option.value)
 }
 
 /**
@@ -150,8 +177,43 @@ function chipClass(active: boolean): string {
 </script>
 
 <style scoped>
-.plaza-group-filter :deep(.select-trigger) {
+.plaza-filter-bar {
+  container-type: inline-size;
+}
+
+.plaza-filter-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+
+.plaza-search,
+.plaza-group-filter {
+  grid-column: 1 / -1;
+}
+
+.plaza-filter-select :deep(.select-trigger) {
   @apply px-3 py-2 dark:bg-dark-900;
+}
+
+@container (min-width: 32rem) {
+  .plaza-filter-grid {
+    grid-template-columns: minmax(0, 1fr) 10rem 9rem;
+  }
+
+  .plaza-group-filter {
+    grid-column: auto;
+  }
+}
+
+@container (min-width: 44rem) {
+  .plaza-filter-grid {
+    grid-template-columns: minmax(0, 1fr) 13rem 10rem 9rem;
+  }
+
+  .plaza-search {
+    grid-column: auto;
+  }
 }
 
 /* 平台/分组 chip 的配色统一从 --chip-accent(平台主色)派生,新增平台无需扩展样式。

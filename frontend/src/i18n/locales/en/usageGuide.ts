@@ -33,7 +33,7 @@ export default {
     },
     clientsTitle: 'What would you like to do?',
     clientsHint: 'Select your client and follow the steps below to connect it to this gateway.',
-    clientSummaries: { harness: 'Use DeepSeek’s agent client in your browser', codex: 'Get help reading and writing code', opencode: 'An AI coding assistant in your terminal', api: 'Connect an app or check the API' },
+    clientSummaries: { harness: 'Use DeepSeek’s agent client in your browser', codex: 'Get help reading and writing code', claude: 'Code with Claude models in your terminal', opencode: 'An AI coding assistant in your terminal' },
     os: 'Choose your operating system',
     fields: { name: 'Display name', keyValue: 'Paste your complete key from this site' },
     harness: {
@@ -60,6 +60,16 @@ export default {
       startText: 'Fully quit and reopen Codex after importing or editing settings. For the CLI, open a terminal in your project folder and run codex. Ask a simple question before starting a coding task. Existing desktop and editor extension users should also restart their client.'
     },
     envNote: 'These environment variables apply only to the current terminal and programs launched from it. Set them again after closing the terminal. For persistent use, save them in your user environment variables or shell configuration, then restart the client. Keep keys out of project repositories.',
+    claude: {
+      installTitle: 'Install Claude Code',
+      installText: 'Run the command for your operating system. After installation, open a new terminal and run claude --version. If Claude Code is already installed, continue to configuration.',
+      installDocs: 'Official Claude Code installation guide',
+      configTitle: 'Set the gateway address and key',
+      configText: 'Use a key in a group that serves Claude models over Anthropic Messages. Replace YOUR_API_KEY with that key and run these commands. Use the address as shown. Claude Code adds /v1/messages automatically.',
+      startTitle: 'Choose a Claude model and verify the connection',
+      startText: 'Select your key’s group in the Model Plaza and copy a Claude model ID. You can also use a model ID listed in the group’s description. Replace YOUR_CLAUDE_MODEL_ID with the exact ID and run this command in the terminal you just configured.',
+      verifyText: 'Run /status in Claude Code to check that the API address points to this gateway. Say hello, then check Usage on this site after Claude responds.'
+    },
     opencode: {
       installTitle: 'Install OpenCode',
       installText: 'Install Node.js LTS, then run this command. Skip it if OpenCode is already installed.',
@@ -67,13 +77,6 @@ export default {
       configText: 'Create opencode.json in your project root and paste this configuration. Merge the provider and model settings if a file already exists. This example uses Responses and reads the key from an environment variable.',
       startTitle: 'Set your key and launch',
       startText: 'Replace YOUR_API_KEY with your key and run these commands in the same terminal in your project folder. In OpenCode, use /models to check and select the model under Sub2API, then ask a simple question.'
-    },
-    api: {
-      modelsTitle: 'Check your key and model list',
-      modelsText: 'Replace YOUR_API_KEY with your complete key and run this command. A model list confirms that the address and authentication work. An actual request is still needed to verify model access.',
-      requestTitle: 'Make a small test request',
-      requestText: 'Run this in the same terminal. It uses streaming /v1/responses. Text deltas followed by response.completed indicate completion. Replace model if the example is not available in your group.',
-      billingNote: 'Listing models does not generate an answer; the conversation test incurs normal usage and charges. The Windows example uses PowerShell and the built-in curl.exe.'
     },
     modelNote: 'gpt-6.1-sol is an example, and may not be available in every group. Check the model catalog in Use Key, the synced client list and your group’s description. Model IDs must match exactly. Replace every YOUR_API_KEY with your own key.',
     verifyTitle: 'Got a reply? Check your usage too.',
@@ -86,11 +89,11 @@ export default {
       key: { q: 'What is an API key? Can I use my password?', a: 'An API key is a credential created on this site’s API Keys page. Paste the entire key without extra spaces. Your login password and keys from other platforms cannot replace it. Keep complete keys private and hide them in public screenshots.' },
       model: { q: 'model_not_allowed or model not found?', a: 'Check the exact Model ID, then your key’s group and model restrictions. A model shown in your client does not guarantee your group has access. Select an available model or create a key for an appropriate group.' },
       auth: { q: '401 / 403: authentication or permission problems?', a: 'Check that the API address points to this site and the key is from this site, with no extra spaces. Check whether the key is disabled, expired, out of quota or restricted by an IP allowlist. A 403 can also indicate group or model restrictions; read the full error.' },
-      notFound: { q: '404 / missing endpoint: which address do I use?', a: 'The DeepSeek Harness, Codex and OpenCode examples use a Base URL ending in /v1. Copy the address shown in your client’s guide to avoid duplicating /v1 or using a full endpoint path.' },
+      notFound: { q: '404 / missing endpoint: which address do I use?', a: 'Claude Code uses the gateway’s base address and adds the endpoint path automatically. DeepSeek Harness, Codex and OpenCode use an address ending in /v1. Copy the address shown in your client’s guide.' },
       rate: { q: '429, busy, or no available accounts?', a: 'Reduce concurrent chats or tasks and try again later. Check your concurrency, rate and subscription limits. If the issue continues, send the administrator the time, client, model and error with keys hidden so they can check the channel.' },
       balance: { q: 'Why am I out of quota with credit remaining?', a: 'Check your key’s own quota and expiry as well as the subscription associated with its group and any period limits. Your account, key and group limits all apply.' },
       context: { q: 'context_length_exceeded or the conversation is too long?', a: 'Start a new conversation or reduce the included history and files. Coding clients may offer context compaction. Client settings do not increase the model’s actual context window, and longer conversations also cost more.' },
-      website: { q: 'Can I enter this key on the ChatGPT website?', a: 'Use a client that supports a custom API address, such as DeepSeek Harness, Codex or OpenCode. Your gateway credit pays for API calls here.' }
+      website: { q: 'Can I enter this key on the ChatGPT website?', a: 'Use a client that supports a custom API address, such as DeepSeek Harness, Codex, Claude Code or OpenCode. Your gateway credit pays for API calls here.' }
     },
     supportNote: 'For support, include the time, client name, Model ID and error text or screenshot. Hide complete API keys; a request_id helps the administrator find the issue.',
     sourcesNote: 'Adapted for this gateway · See official client documentation for details'

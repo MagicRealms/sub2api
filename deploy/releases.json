@@ -159,5 +159,12 @@
     "sequence": 10,
     "date": "2026-11-30",
     "description": "适配 DeepSeek Harness 的 Responses 工具调用，修复并行指令的标识和参数收尾，兼容 DeepSeek Chat 输出限额，并明确返回截断或失败终止事件。"
+  },
+  {
+    "version": "v0.2.26-mr-261130w11",
+    "upstream": "0.2.26",
+    "sequence": 11,
+    "date": "2026-11-30",
+    "description": "模型广场统一倍率和计费类型的圆角下拉，按可用宽度调整排布；新增 Claude Code 接入教程并移至 OpenCode 前。"
   }
 ]
