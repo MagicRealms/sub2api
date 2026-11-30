@@ -109,10 +109,18 @@
 
           <template #cell-key="{ value, row }">
             <div class="flex items-center gap-2">
-              <code class="code text-xs">
-                {{ maskApiKey(value) }}
-              </code>
               <button
+                type="button"
+                class="sw-key-dialog-trigger"
+                :aria-label="`${t('keys.routing.editTitle')} · ${row.name}`"
+                :title="t('keys.routing.editTitle')"
+                aria-haspopup="dialog"
+                :disabled="routeSaving"
+                data-testid="key-value-group-trigger"
+                @click="openGroupDialog(row, $event)"
+              ><code class="code text-xs">{{ maskApiKey(value) }}</code></button>
+              <button
+                type="button"
                 @click="copyToClipboard(value, row.id)"
                 class="rounded-lg p-1 transition-colors hover:bg-gray-100 dark:hover:bg-dark-700"
                 :class="
@@ -135,7 +143,17 @@
 
           <template #cell-name="{ value, row }">
             <div class="flex items-center gap-1.5">
-              <span class="font-medium text-gray-900 dark:text-white">{{ value }}</span>
+              <button
+                type="button"
+                class="sw-key-dialog-trigger text-left font-semibold text-primary-700 dark:text-primary-300"
+                :aria-label="`${t('keys.routing.editTitle')} · ${row.name}`"
+                :title="t('keys.routing.editTitle')"
+                aria-haspopup="dialog"
+                :disabled="routeSaving"
+                :data-key-name-trigger="row.id"
+                data-testid="key-name-group-trigger"
+                @click="openGroupDialog(row, $event)"
+              >{{ value }}</button>
               <Icon
                 v-if="row.ip_whitelist?.length > 0 || row.ip_blacklist?.length > 0"
                 name="shield"
@@ -148,23 +166,20 @@
 
           <template #cell-group="{ row }">
             <button
-              :ref="(el) => setGroupButtonRef(row.id, el)"
               type="button"
               class="sw-route-trigger"
               :title="keyRouteSummaries[row.id]?.title || t('keys.routing.editTitle')"
               :aria-label="`${t('keys.routing.editTitle')} · ${row.name} · ${keyRouteSummaries[row.id]?.title || t('keys.noGroup')}`"
               aria-haspopup="dialog"
-              :aria-expanded="groupSelectorKeyId === row.id"
-              :aria-controls="groupSelectorKeyId === row.id ? 'key-group-menu' : undefined"
               :disabled="routeSaving"
               data-testid="key-route-trigger"
-              @click="openGroupSelector(row)"
+              @click="openGroupDialog(row, $event)"
             >
               <PlatformIcon v-if="keyRouteSummaries[row.id]?.platform" :platform="keyRouteSummaries[row.id]?.platform" size="xs" class="shrink-0" aria-hidden="true" />
               <span class="sw-route-label">{{ keyRouteSummaries[row.id]?.label ?? t('keys.noGroup') }}</span>
               <span v-if="keyRouteSummaries[row.id]?.rate" class="sw-route-rate">{{ keyRouteSummaries[row.id]?.rate }}</span>
               <span v-if="keyRouteSummaries[row.id]?.remaining" class="sw-route-overflow">+{{ keyRouteSummaries[row.id]?.remaining }}</span>
-              <Icon name="chevronDown" size="xs" class="sw-route-chevron" aria-hidden="true" />
+              <Icon name="cog" size="xs" class="sw-route-settings" aria-hidden="true" />
             </button>
           </template>
 
@@ -1096,39 +1111,26 @@
       </template>
     </BaseDialog>
 
-    <FloatingPanel
-      id="key-group-menu"
-      :open="!!selectedKeyForGroup && !!groupSelectorAnchor"
-      :anchor="groupSelectorAnchor"
-      :max-height="540"
-      role="dialog"
-      aria-labelledby="key-group-menu-title"
-      :aria-busy="routeSaving"
-      class="w-[min(28rem,calc(100vw-1rem))] rounded-xl bg-white shadow-xl ring-1 ring-black/10 dark:bg-dark-800 dark:ring-white/15"
-      @close="closeGroupMenu()"
-    >
-      <KeyGroupMenu
-        v-if="selectedKeyForGroup"
-        :key="selectedKeyForGroup.id"
-        v-model="routeDraft"
-        :key-name="selectedKeyForGroup.name"
-        :options="groupOptions"
-        :retained-group="retainedRouteGroup"
-        :server-utc-offset="publicSettings?.server_utc_offset ?? appStore.cachedPublicSettings?.server_utc_offset"
-        :saving="routeSaving"
-        :can-save="canSaveGroupRoutes"
-        :save-failed="routeSaveFailed"
-        @cancel="closeGroupMenu(true)"
-        @save="saveGroupRoutes"
-      />
-    </FloatingPanel>
+    <KeyGroupDialog
+      v-model="routeDraft"
+      :show="!!selectedKeyForGroup"
+      :key-name="selectedKeyForGroup?.name ?? ''"
+      :options="groupOptions"
+      :retained-group="retainedRouteGroup"
+      :server-utc-offset="publicSettings?.server_utc_offset ?? appStore.cachedPublicSettings?.server_utc_offset"
+      :saving="routeSaving"
+      :can-save="canSaveGroupRoutes"
+      :save-failed="routeSaveFailed"
+      @close="closeGroupDialog"
+      @save="saveGroupRoutes"
+    />
   </AppLayout>
 </template>
 
 <script setup lang="ts">
 import FloatingPanel from '@/components/common/FloatingPanel.vue'
 import { useAuthStore } from '@/stores/auth'
-	import { ref, reactive, computed, watch, onMounted, onUnmounted, type ComponentPublicInstance } from 'vue'
+	import { ref, reactive, computed, watch, onMounted, onUnmounted } from 'vue'
 	import { useI18n } from 'vue-i18n'
 	import { useAppStore } from '@/stores/app'
 	import { useOnboardingStore } from '@/stores/onboarding'
@@ -1141,7 +1143,7 @@ import AppLayout from '@/components/layout/AppLayout.vue'
 import EndpointLatencyButton from '@/components/common/EndpointLatencyButton.vue'
 import TablePageLayout from '@/components/layout/TablePageLayout.vue'
 import BulkEditKeysModal from '@/components/keys/BulkEditKeysModal.vue'
-import KeyGroupMenu from '@/components/keys/KeyGroupMenu.vue'
+import KeyGroupDialog from '@/components/keys/KeyGroupDialog.vue'
 	import DataTable from '@/components/common/DataTable.vue'
 	import Pagination from '@/components/common/Pagination.vue'
 	import BaseDialog from '@/components/common/BaseDialog.vue'
@@ -1344,11 +1346,9 @@ const pendingCcsRow = ref<ApiKey | null>(null)
 const selectedKey = ref<ApiKey | null>(null)
 const copiedKeyId = ref<number | null>(null)
 const recommendedEndpointCopied = ref(false)
-const groupSelectorKeyId = ref<number | null>(null)
+const groupDialogKeyId = ref<number | null>(null)
 const publicSettings = ref<PublicSettings | null>(null)
 const columnDropdownRef = ref<HTMLElement | null>(null)
-const groupSelectorAnchor = computed(() => groupButtonRefs.value.get(groupSelectorKeyId.value ?? -1) ?? null)
-const groupButtonRefs = ref<Map<number, HTMLElement>>(new Map())
 let abortController: AbortController | null = null
 
 const recommendedRootEndpoint = computed(() => {
@@ -1366,17 +1366,9 @@ const copyRootEndpoint = async () => {
 
 // Get the currently selected key for group change
 const selectedKeyForGroup = computed(() => {
-  if (groupSelectorKeyId.value === null) return null
-  return apiKeys.value.find((k) => k.id === groupSelectorKeyId.value) || null
+  if (groupDialogKeyId.value === null) return null
+  return apiKeys.value.find(key => key.id === groupDialogKeyId.value) ?? null
 })
-
-const setGroupButtonRef = (keyId: number, el: Element | ComponentPublicInstance | null) => {
-  if (el instanceof HTMLElement) {
-    groupButtonRefs.value.set(keyId, el)
-  } else {
-    groupButtonRefs.value.delete(keyId)
-  }
-}
 
 const formData = ref({
   name: '',
@@ -1726,25 +1718,21 @@ const selectedKeyRouteGroups = computed(() => {
 })
 watch(() => formData.value.group_ids, (ids) => { formData.value.group_id = ids[0] ?? null }, { deep: true, flush: 'sync' })
 watch(routeDraft, () => { routeSaveFailed.value = false })
-watch(groupSelectorAnchor, (anchor) => {
-  if (!anchor) closeGroupMenu()
-}, { flush: 'post' })
+watch(selectedKeyForGroup, (key) => {
+  if (!key) groupDialogKeyId.value = null
+})
 
-const openGroupSelector = (key: ApiKey) => {
+const openGroupDialog = (key: ApiKey, event: MouseEvent) => {
   if (routeSaving.value) return
-  if (groupSelectorKeyId.value === key.id) {
-    closeGroupMenu(true)
-    return
-  }
+  const trigger = event.currentTarget as HTMLButtonElement
+  trigger.focus({ preventScroll: true })
   routeDraft.value = keyRouteIDs(key)
   routeSaveFailed.value = false
-  groupSelectorKeyId.value = key.id
+  groupDialogKeyId.value = key.id
 }
 
-function closeGroupMenu(restoreFocus = false) {
-  if (routeSaving.value) return
-  if (restoreFocus) groupSelectorAnchor.value?.focus({ preventScroll: true })
-  groupSelectorKeyId.value = null
+function closeGroupDialog() {
+  if (!routeSaving.value) groupDialogKeyId.value = null
 }
 
 const saveGroupRoutes = async () => {
@@ -1757,16 +1745,15 @@ const saveGroupRoutes = async () => {
     await keysAPI.update(key.id, { group_id: groups[0], group_ids: groups })
   } catch {
     routeSaveFailed.value = true
-    if (!groupSelectorAnchor.value) groupSelectorKeyId.value = null
     return
   } finally {
     routeSaving.value = false
   }
-  closeGroupMenu()
+  closeGroupDialog()
   appStore.showSuccess(t('keys.groupChangedSuccess'))
   await loadApiKeys()
-  if (document.activeElement === document.body && groupSelectorKeyId.value === null) {
-    groupButtonRefs.value.get(key.id)?.focus({ preventScroll: true })
+  if (document.activeElement === document.body && groupDialogKeyId.value === null) {
+    document.querySelector<HTMLButtonElement>(`[data-key-name-trigger="${key.id}"]`)?.focus({ preventScroll: true })
   }
 }
 

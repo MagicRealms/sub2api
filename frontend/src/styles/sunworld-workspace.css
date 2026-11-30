@@ -151,13 +151,14 @@ body:has([data-overlay-dialog]){overflow:hidden}
 .console-usage-table .table td .text-sm{font-size:11px!important}.console-usage-table .table td .text-xs{font-size:10px!important}
 .console-usage-table .table td .max-w-\[160px\]{max-width:125px}.console-usage-table .table td .max-w-\[320px\]{max-width:180px}
 .sw-route-trigger{display:inline-flex;max-width:min(100%,15rem);min-width:0;min-height:32px;align-items:center;gap:6px;border:1px solid var(--sw-line);border-radius:8px;background:var(--sw-surface);padding:4px 7px;color:var(--sw-ink);text-align:left;transition:background .16s,border-color .16s}
-.sw-route-trigger:hover,.sw-route-trigger[aria-expanded=true]{border-color:#649cf066;background:#649cf011}
-.sw-route-trigger:focus-visible{outline:2px solid var(--sw-sky);outline-offset:2px}
+.sw-route-trigger:hover{border-color:#649cf066;background:#649cf011}
+.sw-route-trigger:focus-visible,.sw-key-dialog-trigger:focus-visible{outline:2px solid var(--sw-sky);outline-offset:2px}
+.sw-key-dialog-trigger{min-width:0;border-radius:4px;text-underline-offset:3px}
+.sw-key-dialog-trigger:hover{text-decoration:underline}
 .sw-route-trigger:disabled{cursor:wait}
 .sw-route-label{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;font-weight:550}
-.sw-route-rate,.sw-route-overflow,.sw-route-chevron{flex-shrink:0;color:var(--sw-muted);font-size:10px;font-variant-numeric:tabular-nums}
+.sw-route-rate,.sw-route-overflow,.sw-route-settings{flex-shrink:0;color:var(--sw-muted);font-size:10px;font-variant-numeric:tabular-nums}
 .sw-route-overflow{border-radius:4px;background:#649cf016;padding:1px 4px;font-weight:600}
-.sw-route-trigger[aria-expanded=true] .sw-route-chevron{transform:rotate(180deg)}
 .sw-api-connect{position:relative;display:grid;grid-template-columns:minmax(0,.85fr) minmax(0,1.15fr);gap:26px;padding:25px 28px;border:1px solid var(--sw-line);border-radius:22px;background:linear-gradient(110deg,var(--sw-surface),#eaf3fcbb);box-shadow:var(--sw-shadow)}
 .dark .sw-api-connect{background:linear-gradient(110deg,var(--sw-surface),#23344dbb)}
 .sw-api-connect h2{font-size:17px;font-weight:600;letter-spacing:-.025em;color:var(--sw-ink)}.sw-api-connect p{font-size:11px;line-height:1.8;color:var(--sw-muted);margin-top:8px;max-width:360px}

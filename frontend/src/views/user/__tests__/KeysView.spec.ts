@@ -177,6 +177,7 @@ const DataTableStub = {
           <slot name="cell-id" :value="row.id" :row="row" />
         </div>
         <slot name="cell-name" :value="row.name" :row="row" />
+        <slot name="cell-key" :value="row.key" :row="row" />
         <div data-test="key-group"><slot name="cell-group" :row="row" /></div>
         <slot name="cell-actions" :row="row" />
         <div data-test="usage"><slot name="cell-usage" :row="row" /></div>
@@ -296,7 +297,7 @@ describe('user KeysView column settings', () => {
     wrapper.unmount()
   })
 
-  it('adds groups through the picker, changes priorities and saves the draft in order', async () => {
+  it('opens the group dialog from the key name, filters by provider and saves the route order', async () => {
     const key = { ...createApiKey(), group_id: 1, group_ids: [1, 2] } as ApiKey
     listKeys.mockResolvedValueOnce({ items: [key], total: 1, page: 1, page_size: 20, pages: 1 })
     updateKey.mockResolvedValue({ ...key, group_id: 3, group_ids: [3, 1, 2] })
@@ -305,49 +306,59 @@ describe('user KeysView column settings', () => {
       { id: 2, name: 'Backup', platform: 'anthropic', rate_multiplier: 0.5 },
       { id: 3, name: 'Images', description: 'Generation', platform: 'openai', rate_multiplier: 1, subscription_type: 'standard', allow_image_generation: true, peak_rate_enabled: true, peak_start: '12:00', peak_end: '13:00', peak_rate_multiplier: 2 },
       { id: 4, name: 'Subscription', platform: 'gemini', subscription_type: 'subscription' },
+      { id: 5, name: 'Domestic', platform: 'deepseek', rate_multiplier: 0.4 },
     ])
     getPublicSettings.mockResolvedValue({ server_utc_offset: '+08:00' })
     getUserGroupRates.mockResolvedValue({ 3: 0 })
 
     const wrapper = await mountView()
-    await wrapper.get('[data-test="key-group"] button').trigger('click')
-    const menu = floatingPanel('#key-group-menu')
-    const save = menu.get('[data-test="save-group-routes"]')
-    expect(save.element.closest('footer.sticky')).not.toBeNull()
+    await wrapper.get('[data-testid="key-name-group-trigger"]').trigger('click')
+    const dialog = wrapper.get('[role="dialog"]')
+    expect(dialog.get('[data-test="key-group-dialog"]').text()).toContain(key.name)
+    expect(dialog.attributes('width')).toBe('wide')
+    expect(document.querySelector('[data-floating-panel]')).toBeNull()
+    const save = dialog.get('[data-test="save-group-routes"]')
     expect((save.element as HTMLButtonElement).disabled).toBe(true)
-    const routeOrder = () => menu.findAll('[data-route-id]').map(row => row.attributes('data-route-id'))
+    const routeOrder = () => dialog.findAll('[data-route-id]').map(row => row.attributes('data-route-id'))
+    const optionIds = () => dialog.findAll('[data-group-id]').map(row => row.attributes('data-group-id'))
+    const pickCategory = (provider: string) => dialog.get(`input[name="key-group-provider"][value="${provider}"]`).setValue(true)
     expect(routeOrder()).toEqual(['1', '2'])
-    expect(menu.find('[data-test="key-group-search"]').exists()).toBe(false)
-
-    await menu.get('[data-test="open-key-group-picker"]').trigger('click')
-    expect(routeOrder()).toEqual([])
-    await menu.get('[data-test="key-group-search"]').setValue('generation')
-    expect(menu.findAll('[data-group-id]').map(row => row.attributes('data-group-id'))).toEqual(['3'])
-    await menu.get('[data-group-id="3"]').trigger('click')
-    await menu.get('[data-test="back-to-key-routes"]').trigger('click')
+    expect(optionIds()).toEqual(['1', '3'])
+    await pickCategory('anthropic')
+    expect(optionIds()).toEqual(['2'])
+    await pickCategory('domestic')
+    expect(optionIds()).toEqual(['5'])
+    await pickCategory('other')
+    expect(optionIds()).toEqual(['4'])
+    await pickCategory('openai')
+    await dialog.get('[data-test="key-group-search"]').setValue('generation')
+    expect(optionIds()).toEqual(['3'])
+    await dialog.get('[data-group-id="3"] [data-test="add-key-group"]').trigger('click')
     expect(routeOrder()).toEqual(['1', '2', '3'])
+    expect(dialog.get('[data-group-id="3"] [data-test="key-group-added"]').exists()).toBe(true)
 
-    await menu.get('[data-route-id="3"] button').trigger('click')
-    const details = menu.get('[data-test="key-group-details"]')
+    await dialog.get('[data-route-id="3"] [data-test="move-key-group-up"]').trigger('click')
+    expect(routeOrder()).toEqual(['1', '3', '2'])
+    await dialog.get('[data-route-id="3"] [data-test="move-key-group-down"]').trigger('click')
+    expect(routeOrder()).toEqual(['1', '2', '3'])
+    await dialog.get('[data-route-id="3"] [data-test="show-key-group-details"]').trigger('click')
+    const details = dialog.get('[data-test="key-group-details"]')
     expect(details.text()).toContain('Generation')
     expect(details.text()).toContain('0x')
     expect(details.text()).toContain('12:00-13:00 ×2 (UTC+08:00)')
     expect(details.text()).toContain('common.enabled')
-    await menu.get('[data-test="move-key-group-up"]').trigger('click')
-    await menu.get('[data-test="make-key-group-primary"]').trigger('click')
-    await menu.get('[data-test="move-key-group-down"]').trigger('click')
-    await menu.get('[data-test="make-key-group-primary"]').trigger('click')
-    await menu.get('[data-test="back-to-key-routes"]').trigger('click')
+    await details.get('[data-test="make-key-group-primary"]').trigger('click')
+    await details.get('[data-test="back-to-key-groups"]').trigger('click')
     expect(routeOrder()).toEqual(['3', '1', '2'])
     expect(updateKey).not.toHaveBeenCalled()
     await save.trigger('click')
     await flushPromises()
     expect(updateKey.mock.calls).toEqual([[1, { group_id: 3, group_ids: [3, 1, 2] }]])
-    expect(document.querySelector('#key-group-menu')).toBeNull()
+    expect(wrapper.find('[data-test="key-group-dialog"]').exists()).toBe(false)
     wrapper.unmount()
   })
 
-  it('shows the primary group and remaining count in the key table', async () => {
+  it('summarizes the primary group and opens group management from the masked key', async () => {
     const key = { ...createApiKey(), group_id: 1, group_ids: [1, 2, 3] } as ApiKey
     listKeys.mockResolvedValueOnce({ items: [key], total: 1, page: 1, page_size: 20, pages: 1 })
     getAvailableGroups.mockResolvedValue([
@@ -364,6 +375,8 @@ describe('user KeysView column settings', () => {
     expect(route.text()).toContain('+2')
     expect(route.text()).not.toContain('Backup')
     expect(route.text()).not.toContain('Overflow')
+    await wrapper.get('[data-testid="key-value-group-trigger"]').trigger('click')
+    expect(wrapper.get('[data-test="key-group-dialog"]').findAll('[data-route-id]')).toHaveLength(3)
     wrapper.unmount()
   })
 
@@ -379,21 +392,20 @@ describe('user KeysView column settings', () => {
     const wrapper = await mountView()
     const trigger = wrapper.get('[data-testid="key-route-trigger"]')
     await trigger.trigger('click')
-    const menu = floatingPanel('#key-group-menu')
-    await menu.get('[data-route-id="1"] button').trigger('click')
-    await menu.get('[data-test="remove-key-group"]').trigger('click')
-    await menu.get('[data-test="save-group-routes"]').trigger('click')
+    const dialog = wrapper.get('[role="dialog"]')
+    await dialog.get('[data-route-id="1"] [data-test="remove-key-group"]').trigger('click')
+    await dialog.get('[data-test="save-group-routes"]').trigger('click')
     await flushPromises()
     expect(updateKey.mock.calls).toEqual([[1, { group_id: 2, group_ids: [2] }]])
-    expect(menu.get('[role="alert"]').text()).toBe('keys.failedToChangeGroup')
-    expect(menu.find('[data-route-id="1"]').exists()).toBe(false)
-    expect(menu.find('[data-route-id="2"]').exists()).toBe(true)
+    expect(dialog.get('[role="alert"]').text()).toBe('keys.failedToChangeGroup')
+    expect(dialog.find('[data-route-id="1"]').exists()).toBe(false)
+    expect(dialog.find('[data-route-id="2"]').exists()).toBe(true)
 
-    await getButtonByText(menu, 'common.cancel').trigger('click')
+    await getButtonByText(dialog, 'common.cancel').trigger('click')
     await trigger.trigger('click')
-    const reopenedMenu = floatingPanel('#key-group-menu')
-    expect(reopenedMenu.find('[role="alert"]').exists()).toBe(false)
-    expect(reopenedMenu.findAll('[data-route-id]').map(row => row.attributes('data-route-id'))).toEqual(['1', '2'])
+    const reopenedDialog = wrapper.get('[role="dialog"]')
+    expect(reopenedDialog.find('[role="alert"]').exists()).toBe(false)
+    expect(reopenedDialog.findAll('[data-route-id]').map(row => row.attributes('data-route-id'))).toEqual(['1', '2'])
     wrapper.unmount()
   })
 
