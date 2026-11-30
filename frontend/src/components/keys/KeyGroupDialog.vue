@@ -2,26 +2,27 @@
   <BaseDialog
     :show="show"
     :title="t('keys.routing.editTitle')"
-    width="wide"
+    width="full"
+    fill-height
     :close-on-escape="!saving"
     :show-close-button="!saving"
     @close="emit('close')"
   >
-    <div ref="content" data-test="key-group-dialog" :aria-busy="saving">
-      <p class="mb-4 text-sm font-medium text-gray-600 [overflow-wrap:anywhere] dark:text-gray-300">{{ keyName }}</p>
+    <div data-test="key-group-dialog" class="flex min-h-0 flex-1 flex-col" :aria-busy="saving">
+      <p class="mb-3 shrink-0 truncate text-sm font-medium text-gray-600 dark:text-gray-300" :title="keyName">{{ keyName }}</p>
 
-      <div v-show="detailId === null">
-        <div class="sticky top-0 z-10 mb-4 grid grid-cols-2 gap-1 rounded-xl bg-gray-100 p-1 dark:bg-dark-900 md:hidden">
-          <button type="button" class="key-group-section" :aria-pressed="section === 'routes'" aria-controls="key-group-routes" data-test="view-key-group-routes" @click="selectSection('routes')">
+      <div v-show="detailId === null" class="flex min-h-0 flex-1 flex-col">
+        <div class="mb-3 grid shrink-0 grid-cols-2 gap-1 rounded-xl bg-gray-100 p-1 dark:bg-dark-900 md:hidden">
+          <button type="button" class="key-group-section" :aria-pressed="section === 'routes'" aria-controls="key-group-routes" data-test="view-key-group-routes" @click="section = 'routes'">
             {{ t('keys.routing.selectedGroups') }} <span class="ml-1 tabular-nums">{{ modelValue.length }}</span>
           </button>
-          <button type="button" class="key-group-section" :aria-pressed="section === 'add'" aria-controls="key-group-options" data-test="view-key-group-options" @click="selectSection('add')">
+          <button type="button" class="key-group-section" :aria-pressed="section === 'add'" aria-controls="key-group-options" data-test="view-key-group-options" @click="section = 'add'">
             {{ t('keys.routing.addGroup') }}
           </button>
         </div>
 
-        <div class="grid grid-cols-1 gap-6 md:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
-          <section id="key-group-routes" class="min-w-0" :class="section !== 'routes' && 'hidden md:block'" aria-labelledby="key-group-routes-title">
+        <div class="key-group-columns grid min-h-0 flex-1 grid-cols-1 grid-rows-[minmax(0,1fr)] gap-6 md:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
+          <section id="key-group-routes" class="key-group-routes min-w-0 overflow-y-auto overscroll-contain" :class="section !== 'routes' && 'hidden md:block'" aria-labelledby="key-group-routes-title">
             <div class="mb-3 flex items-center justify-between gap-2">
               <h4 id="key-group-routes-title" class="text-sm font-semibold text-gray-900 dark:text-white">{{ t('keys.routing.selectedGroups') }}</h4>
               <span class="text-xs tabular-nums text-gray-500 dark:text-gray-400" :aria-label="t('keys.routing.selectedCount', { count: modelValue.length })">{{ modelValue.length }}/{{ MAX_KEY_GROUPS }}</span>
@@ -56,56 +57,60 @@
             <p v-if="routes.length" class="mt-3 text-xs leading-5 text-gray-500 dark:text-gray-400">{{ t('keys.routing.billingHint') }}</p>
           </section>
 
-          <section id="key-group-options" class="min-w-0" :class="section !== 'add' && 'hidden md:block'" aria-labelledby="key-group-options-title">
-            <div class="mb-3 flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
-              <h4 id="key-group-options-title" class="text-sm font-semibold text-gray-900 dark:text-white">{{ t('keys.routing.addGroup') }}</h4>
-              <span class="text-xs text-gray-500 dark:text-gray-400">{{ t('keys.routing.addHint') }}</span>
-            </div>
-            <fieldset class="mb-3 grid min-w-0 grid-cols-2 gap-2">
-              <legend class="sr-only">{{ t('keys.providerLabel') }}</legend>
-              <label v-for="category in categories" :key="category.provider" class="min-w-0">
-                <input type="radio" class="peer sr-only" name="key-group-provider" :value="category.provider" :checked="activeProvider === category.provider" :disabled="saving" @change="chooseProvider(category.provider)" />
-                <span class="key-group-category">
-                  <span class="flex h-7 w-7 shrink-0 items-center justify-center rounded-md" :class="platformBadgeLightClass(KEY_GROUP_PROVIDER_ICONS[category.provider][0])" aria-hidden="true">
-                    <PlatformIcon :platform="KEY_GROUP_PROVIDER_ICONS[category.provider][0]" size="sm" />
+          <section id="key-group-options" class="key-group-options min-w-0 flex-col" :class="section === 'add' ? 'flex' : 'hidden md:flex'" aria-labelledby="key-group-options-title">
+            <div class="shrink-0">
+              <div class="mb-3 flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+                <h4 id="key-group-options-title" class="text-sm font-semibold text-gray-900 dark:text-white">{{ t('keys.routing.addGroup') }}</h4>
+                <span class="text-xs text-gray-500 dark:text-gray-400">{{ t('keys.routing.addHint') }}</span>
+              </div>
+              <fieldset class="mb-3 grid min-w-0 grid-cols-2 gap-2">
+                <legend class="sr-only">{{ t('keys.providerLabel') }}</legend>
+                <label v-for="category in categories" :key="category.provider" class="min-w-0">
+                  <input type="radio" class="peer sr-only" name="key-group-provider" :value="category.provider" :checked="activeProvider === category.provider" :disabled="saving" @change="chooseProvider(category.provider)" />
+                  <span class="key-group-category">
+                    <span class="flex h-7 w-7 shrink-0 items-center justify-center rounded-md" :class="platformBadgeLightClass(KEY_GROUP_PROVIDER_ICONS[category.provider][0])" aria-hidden="true">
+                      <PlatformIcon :platform="KEY_GROUP_PROVIDER_ICONS[category.provider][0]" size="sm" />
+                    </span>
+                    <span class="min-w-0 flex-1 break-words">{{ t(`keys.providers.${category.provider}`) }}</span>
+                    <span class="shrink-0 text-xs font-normal tabular-nums text-gray-500 dark:text-gray-400" aria-hidden="true">{{ category.options.length }}</span>
                   </span>
-                  <span class="min-w-0 flex-1 break-words">{{ t(`keys.providers.${category.provider}`) }}</span>
-                  <span class="shrink-0 text-xs font-normal tabular-nums text-gray-500 dark:text-gray-400" aria-hidden="true">{{ category.options.length }}</span>
-                </span>
+                </label>
+              </fieldset>
+              <label class="key-group-search">
+                <Icon name="search" size="sm" class="shrink-0 text-gray-500 dark:text-gray-400" aria-hidden="true" />
+                <input v-model="searchText" type="search" autocomplete="off" data-test="key-group-search" class="min-w-0 flex-1 bg-transparent text-sm text-gray-900 outline-none placeholder:text-gray-500 dark:text-gray-100 dark:placeholder:text-dark-400" :aria-label="t('keys.searchGroup')" :placeholder="t('keys.searchGroup')" :disabled="saving" />
               </label>
-            </fieldset>
-            <label class="key-group-search">
-              <Icon name="search" size="sm" class="shrink-0 text-gray-500 dark:text-gray-400" aria-hidden="true" />
-              <input v-model="searchText" type="search" autocomplete="off" data-test="key-group-search" class="min-w-0 flex-1 bg-transparent text-sm text-gray-900 outline-none placeholder:text-gray-500 dark:text-gray-100 dark:placeholder:text-dark-400" :aria-label="t('keys.searchGroup')" :placeholder="t('keys.searchGroup')" :disabled="saving" />
-            </label>
-            <p v-if="atLimit" role="status" class="mb-2 text-xs text-gray-500 dark:text-gray-400">{{ t('keys.routing.limitReached', { count: MAX_KEY_GROUPS }) }}</p>
-            <ul v-if="filteredOptions.length" role="list" class="divide-y divide-gray-100 overflow-clip rounded-xl border border-gray-200 dark:divide-dark-700 dark:border-dark-700">
-              <li v-for="option in filteredOptions" :key="option.value" :data-group-id="option.value" class="flex min-w-0 items-center gap-2 px-2 py-1.5">
-                <PlatformIcon :platform="option.platform" class="shrink-0 text-gray-500 dark:text-gray-400" aria-hidden="true" />
-                <button type="button" class="key-group-description" data-test="show-key-group-details" :title="option.label" :disabled="saving" @click="showDetails(option.value, $event)">
-                  <span class="block truncate">{{ option.label }}</span>
-                  <span v-if="option.allowImageGeneration || option.description" class="mt-0.5 flex min-w-0 items-center gap-1.5 text-xs font-normal text-gray-500 dark:text-gray-400">
-                    <span v-if="option.allowImageGeneration" class="shrink-0 font-medium text-primary-700 dark:text-primary-300">{{ t('keys.routing.imageCapable') }}</span>
-                    <span v-if="option.description" class="truncate">{{ option.description }}</span>
+              <p v-if="atLimit" role="status" class="mb-2 text-xs text-gray-500 dark:text-gray-400">{{ t('keys.routing.limitReached', { count: MAX_KEY_GROUPS }) }}</p>
+            </div>
+            <div ref="optionResults" class="key-group-results min-h-0 shrink-0 rounded-xl">
+              <ul v-if="filteredOptions.length" role="list" class="divide-y divide-gray-100 overflow-clip rounded-xl border border-gray-200 dark:divide-dark-700 dark:border-dark-700">
+                <li v-for="option in filteredOptions" :key="option.value" :data-group-id="option.value" class="flex min-w-0 items-center gap-2 px-2 py-1.5">
+                  <PlatformIcon :platform="option.platform" class="shrink-0 text-gray-500 dark:text-gray-400" aria-hidden="true" />
+                  <button type="button" class="key-group-description" data-test="show-key-group-details" :title="option.label" :disabled="saving" @click="showDetails(option.value, $event)">
+                    <span class="block truncate">{{ option.label }}</span>
+                    <span v-if="option.allowImageGeneration || option.description" class="mt-0.5 flex min-w-0 items-center gap-1.5 text-xs font-normal text-gray-500 dark:text-gray-400">
+                      <span v-if="option.allowImageGeneration" class="shrink-0 font-medium text-primary-700 dark:text-primary-300">{{ t('keys.routing.imageCapable') }}</span>
+                      <span v-if="option.description" class="truncate">{{ option.description }}</span>
+                    </span>
+                  </button>
+                  <span v-if="rateLabel(option)" class="shrink-0 text-xs tabular-nums text-gray-600 dark:text-gray-300">{{ rateLabel(option) }}</span>
+                  <span v-if="selectedIds.has(option.value)" class="key-group-added" data-test="key-group-added">
+                    <Icon name="check" size="xs" aria-hidden="true" /> {{ t('keys.routing.added') }}
                   </span>
-                </button>
-                <span v-if="rateLabel(option)" class="shrink-0 text-xs tabular-nums text-gray-600 dark:text-gray-300">{{ rateLabel(option) }}</span>
-                <span v-if="selectedIds.has(option.value)" class="key-group-added" data-test="key-group-added">
-                  <Icon name="check" size="xs" aria-hidden="true" /> {{ t('keys.routing.added') }}
-                </span>
-                <button v-else type="button" class="btn btn-secondary btn-sm shrink-0 gap-1" data-test="add-key-group" :aria-label="`${t('common.add')} · ${option.label}`" :disabled="saving || atLimit" @click="addOption(option.value)">
-                  <Icon name="plus" size="xs" aria-hidden="true" /> {{ t('common.add') }}
-                </button>
-              </li>
-            </ul>
-            <p v-else class="rounded-xl border border-dashed border-gray-200 px-3 py-4 text-center text-sm text-gray-500 dark:border-dark-600 dark:text-gray-400">
-              {{ t(categoryOptions.length ? 'keys.noGroupFound' : 'keys.routing.emptyCategory') }}
-            </p>
+                  <button v-else type="button" class="btn btn-secondary btn-sm shrink-0 gap-1" data-test="add-key-group" :aria-label="`${t('common.add')} · ${option.label}`" :disabled="saving || atLimit" @click="addOption(option.value)">
+                    <Icon name="plus" size="xs" aria-hidden="true" /> {{ t('common.add') }}
+                  </button>
+                </li>
+              </ul>
+              <p v-else class="rounded-xl border border-dashed border-gray-200 px-3 py-4 text-center text-sm text-gray-500 dark:border-dark-600 dark:text-gray-400">
+                {{ t(categoryOptions.length ? 'keys.noGroupFound' : 'keys.routing.emptyCategory') }}
+              </p>
+            </div>
           </section>
         </div>
       </div>
 
-      <div v-if="detailId !== null" class="space-y-4" data-test="key-group-details">
+      <div v-if="detailId !== null" class="min-h-0 space-y-4 overflow-y-auto overscroll-contain" data-test="key-group-details">
         <button type="button" class="btn btn-secondary btn-sm gap-1.5" data-test="back-to-key-groups" :disabled="saving" @click="closeDetails">
           <Icon name="chevronLeft" size="sm" aria-hidden="true" /> {{ t('keys.routing.backToGroups') }}
         </button>
@@ -179,7 +184,7 @@ const section = ref<'routes' | 'add'>('routes')
 const provider = ref<KeyGroupProvider | null>(null)
 const searchText = ref('')
 const detailId = ref<number | null>(null)
-const content = ref<HTMLElement | null>(null)
+const optionResults = ref<HTMLElement | null>(null)
 const detailHeading = ref<HTMLElement | null>(null)
 let detailTrigger: HTMLButtonElement | null = null
 
@@ -232,15 +237,13 @@ watch(() => props.show, (show) => {
   detailTrigger = null
 })
 
+watch([activeProvider, searchText], () => {
+  if (optionResults.value) optionResults.value.scrollTop = 0
+}, { flush: 'post' })
+
 function chooseProvider(category: KeyGroupProvider) {
   provider.value = category
   searchText.value = ''
-}
-
-async function selectSection(value: typeof section.value) {
-  section.value = value
-  await nextTick()
-  content.value?.closest('.modal-body')?.scrollTo({ top: 0 })
 }
 
 async function showDetails(id: number, event: MouseEvent) {
@@ -270,7 +273,7 @@ function addRoute(id: number) {
 async function addOption(id: number) {
   addRoute(id)
   await nextTick()
-  content.value?.querySelector<HTMLButtonElement>(`[data-group-id="${id}"] [data-test="show-key-group-details"]`)?.focus({ preventScroll: true })
+  optionResults.value?.querySelector<HTMLButtonElement>(`[data-group-id="${id}"] [data-test="show-key-group-details"]`)?.focus({ preventScroll: true })
 }
 
 function reorder(id: number, to: number) {
@@ -298,6 +301,36 @@ async function addFromDetails() {
 </script>
 
 <style scoped>
+.key-group-columns {
+  container-type: size;
+}
+
+.key-group-routes {
+  scrollbar-width: none;
+}
+
+.key-group-routes::-webkit-scrollbar {
+  display: none;
+}
+
+.key-group-options {
+  @apply overflow-y-auto overscroll-contain;
+  scrollbar-gutter: stable;
+}
+
+/* Keep the filters in view when there is enough space for both filters and results. */
+@container (min-height: 18rem) {
+  .key-group-options {
+    overflow: visible;
+    scrollbar-gutter: auto;
+  }
+
+  .key-group-results {
+    @apply shrink overflow-y-auto overscroll-contain;
+    scrollbar-gutter: stable;
+  }
+}
+
 .key-group-section {
   @apply rounded-lg px-2 py-2 text-sm font-medium text-gray-600 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary-500 dark:text-gray-300;
 }
