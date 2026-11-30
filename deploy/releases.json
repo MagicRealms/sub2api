@@ -187,5 +187,12 @@
     "sequence": 14,
     "date": "2026-11-30",
     "description": "密钥分组弹窗以可用最大尺寸打开，切换分类和详情时保持尺寸，可见滚动条仅在分组内容溢出时出现。"
+  },
+  {
+    "version": "v0.2.26-mr-261130w15",
+    "upstream": "0.2.26",
+    "sequence": 15,
+    "date": "2026-11-30",
+    "description": "按官方文档更新 DeepSeek Harness 桌面客户端的提供商配置和排错步骤，并为 DeepSeek Chat 出站适配 Harness 的输出上限和默认存储字段。"
   }
 ]

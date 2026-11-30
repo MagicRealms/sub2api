@@ -35,7 +35,7 @@
               <p class="text-slate-500">{{ t('usageGuide.previewComment') }}</p>
               <p class="text-slate-200"><span class="text-primary-400">01</span> &nbsp; API Key <span class="float-right text-slate-500">sk-••••••••</span></p>
               <p class="text-slate-200"><span class="text-primary-400">02</span> &nbsp; Base URL <span class="float-right text-slate-500">/v1</span></p>
-              <p class="text-slate-200"><span class="text-primary-400">03</span> &nbsp; Model <span class="float-right text-slate-500">gpt-6.1-sol</span></p>
+              <p class="text-slate-200"><span class="text-primary-400">03</span> &nbsp; Model <span class="float-right text-slate-500">{{ t('usageGuide.previewModel') }}</span></p>
               <div class="border-t border-white/10 pt-4"><p class="text-slate-400">&gt; {{ t('usageGuide.testPrompt') }}</p><p class="mt-2 flex items-center gap-2 text-emerald-300"><Icon name="check" size="sm" />{{ t('usageGuide.previewReply') }}</p></div>
             </div>
           </div>
@@ -83,7 +83,7 @@
 
         <article :id="`guide-${activeClient}`" :key="activeClient" class="guide-card mt-4 overflow-hidden" :aria-label="activeClientName">
           <div class="flex flex-wrap items-center justify-between gap-4 border-b border-gray-100 px-5 py-4 dark:border-dark-800 sm:px-6">
-            <div><h3 class="font-semibold text-gray-900 dark:text-white">{{ activeClientName }}</h3><p class="mt-1 text-xs text-gray-500 dark:text-dark-400">{{ activeClient === 'claude' ? 'Anthropic Messages API' : 'OpenAI Responses API' }}</p></div>
+            <div><h3 class="font-semibold text-gray-900 dark:text-white">{{ activeClientName }}</h3><p class="mt-1 text-xs text-gray-500 dark:text-dark-400">{{ activeClient === 'harness' ? t('usageGuide.harness.desktop') : activeClient === 'claude' ? 'Anthropic Messages API' : 'OpenAI Responses API' }}</p></div>
             <div v-if="activeClient !== 'harness'" class="flex rounded-lg bg-gray-100 p-1 dark:bg-dark-800" :aria-label="t('usageGuide.os')">
               <button v-for="os in operatingSystems" :key="os" type="button" :aria-pressed="activeOs === os" class="rounded-md px-3 py-1.5 text-xs font-medium" :class="activeOs === os ? 'bg-white text-gray-900 shadow-sm dark:bg-dark-600 dark:text-white' : 'text-gray-500 dark:text-dark-300'" :data-test="`os-${os}`" @click="activeOs = os">{{ os === 'windows' ? 'Windows · PowerShell' : 'macOS / Linux' }}</button>
             </div>
@@ -93,19 +93,52 @@
           <div class="space-y-6 p-5 sm:p-6">
             <template v-if="activeClient === 'harness'">
               <div>
-                <h4 class="guide-step-title"><span>1</span>{{ t('usageGuide.harness.startTitle') }}</h4>
-                <p class="guide-step-text">{{ t('usageGuide.harness.startText') }} <a href="https://nodejs.org/en/download" target="_blank" rel="noopener noreferrer" class="guide-text-link">Node.js ↗</a></p>
-                <GuideCodeBlock class="mt-3" label="Terminal" code="npx @deepseek-ai/dsh web" />
-                <p class="mt-3 text-xs leading-6 text-gray-500 dark:text-dark-400">{{ t('usageGuide.harness.localUrl') }} <code>http://127.0.0.1:3080</code></p>
+                <h4 class="guide-step-title"><span>1</span>{{ t('usageGuide.harness.installTitle') }}</h4>
+                <p class="guide-step-text">{{ t('usageGuide.harness.installText') }}</p>
+                <a :href="harnessDownload" target="_blank" rel="noopener noreferrer" class="guide-text-link mt-2" data-test="harness-desktop-download">{{ t('usageGuide.harness.download') }}<Icon name="externalLink" size="sm" /></a>
               </div>
               <div>
                 <h4 class="guide-step-title"><span>2</span>{{ t('usageGuide.harness.providerTitle') }}</h4>
                 <p class="guide-step-text">{{ t('usageGuide.harness.providerText') }}</p>
-                <div class="mt-3 divide-y divide-gray-100 rounded-xl border border-gray-200 dark:divide-dark-700 dark:border-dark-700">
-                  <div v-for="field in harnessFields" :key="field.label" class="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:justify-between"><span class="shrink-0 text-sm text-gray-500 dark:text-dark-300">{{ field.label }}</span><div class="flex min-w-0 items-center justify-between gap-3 sm:justify-end"><code class="break-all text-sm text-gray-900 dark:text-gray-100">{{ field.value }}</code><button v-if="field.copy" type="button" class="shrink-0 rounded p-1.5 text-gray-400 hover:bg-gray-100 hover:text-primary-600 dark:hover:bg-dark-700" :aria-label="t('usageGuide.copyCode', { label: field.label })" @click="copyToClipboard(field.value)"><Icon name="copy" size="sm" /></button></div></div>
-                </div>
+                <dl class="mt-3 divide-y divide-gray-100 rounded-xl border border-gray-200 dark:divide-dark-700 dark:border-dark-700">
+                  <div v-for="field in harnessFields" :key="field.label" class="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+                    <dt class="shrink-0 text-sm text-gray-500 dark:text-dark-300">{{ field.label }}</dt>
+                    <dd class="flex min-w-0 items-center justify-between gap-3 sm:justify-end">
+                      <span class="text-sm text-gray-900 [overflow-wrap:anywhere] dark:text-gray-100" :class="field.copy && 'font-mono'">{{ field.value }}</span>
+                      <button v-if="field.copy" type="button" class="shrink-0 rounded p-1.5 text-gray-400 hover:bg-gray-100 hover:text-primary-600 dark:hover:bg-dark-700" :aria-label="t('usageGuide.copyCode', { label: field.label })" @click="copyToClipboard(field.value)"><Icon name="copy" size="sm" /></button>
+                    </dd>
+                  </div>
+                </dl>
+                <p class="mt-4 text-sm font-medium text-gray-900 dark:text-gray-100">{{ t('usageGuide.harness.protocol') }}</p>
+                <dl class="mt-2 grid gap-2 sm:grid-cols-2" data-test="harness-protocols">
+                  <div v-for="protocol in harnessProtocols" :key="protocol.id" class="rounded-xl border border-gray-200 px-4 py-3 dark:border-dark-700">
+                    <dt class="text-sm font-medium text-gray-900 dark:text-gray-100">{{ protocol.label }}</dt>
+                    <dd class="mt-1 text-sm leading-6 text-gray-500 dark:text-dark-300">{{ t(`usageGuide.harness.protocols.${protocol.id}`) }}</dd>
+                  </div>
+                </dl>
+                <p class="guide-step-text">{{ t('usageGuide.harness.protocolNote') }}</p>
               </div>
-              <div><h4 class="guide-step-title"><span>3</span>{{ t('usageGuide.harness.chatTitle') }}</h4><p class="guide-step-text">{{ t('usageGuide.harness.chatText') }}</p></div>
+              <div>
+                <h4 class="guide-step-title"><span>3</span>{{ t('usageGuide.harness.modelTitle') }}</h4>
+                <p class="guide-step-text">{{ t('usageGuide.harness.modelText') }}</p>
+                <RouterLink v-if="appStore.cachedPublicSettings?.model_plaza_enabled !== false" to="/model-plaza?embedded=1" class="guide-text-link mt-2">{{ t('modelPlaza.title') }}<Icon name="arrowRight" size="sm" /></RouterLink>
+              </div>
+              <div>
+                <h4 class="guide-step-title"><span>4</span>{{ t('usageGuide.harness.chatTitle') }}</h4>
+                <p class="guide-step-text">{{ t('usageGuide.harness.chatText') }}</p>
+              </div>
+              <details class="group rounded-xl border border-gray-200 dark:border-dark-700" data-test="harness-troubleshooting">
+                <summary class="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 text-sm font-medium text-gray-900 dark:text-gray-100">
+                  {{ t('usageGuide.harness.troubleshootingTitle') }}
+                  <Icon name="chevronDown" size="sm" class="shrink-0 text-gray-400 group-open:rotate-180" />
+                </summary>
+                <div class="border-t border-gray-100 p-4 dark:border-dark-700">
+                  <ul class="list-disc space-y-2 pl-5 text-sm leading-6 text-gray-500 dark:text-dark-300">
+                    <li v-for="topic in harnessTroubleshootingTopics" :key="topic">{{ t(`usageGuide.harness.troubleshooting.${topic}`) }}</li>
+                  </ul>
+                  <a :href="harnessTroubleshooting" target="_blank" rel="noopener noreferrer" class="guide-text-link mt-3">{{ t('usageGuide.harness.troubleshootingDocs') }}<Icon name="externalLink" size="sm" /></a>
+                </div>
+              </details>
             </template>
 
             <template v-else-if="activeClient === 'codex'">
@@ -144,7 +177,7 @@
               <div><h4 class="guide-step-title"><span>3</span>{{ t('usageGuide.opencode.startTitle') }}</h4><p class="guide-step-text">{{ t('usageGuide.opencode.startText') }}</p><GuideCodeBlock class="mt-3" :label="shellLabel" :code="`${keyEnvironment}\nopencode`" /><p class="mt-3 text-xs leading-6 text-gray-500 dark:text-dark-400">{{ t('usageGuide.envNote') }}</p></div>
             </template>
 
-            <div v-if="activeClient !== 'claude'" class="flex gap-2 border-t border-gray-100 pt-4 text-xs leading-6 text-gray-500 dark:border-dark-700 dark:text-dark-400"><Icon name="lightbulb" size="sm" class="mt-1 shrink-0" /><p>{{ t('usageGuide.modelNote') }}</p></div>
+            <div v-if="activeClient === 'codex' || activeClient === 'opencode'" class="flex gap-2 border-t border-gray-100 pt-4 text-xs leading-6 text-gray-500 dark:border-dark-700 dark:text-dark-400"><Icon name="lightbulb" size="sm" class="mt-1 shrink-0" /><p>{{ t('usageGuide.modelNote') }}</p></div>
           </div>
         </article>
       </section>
@@ -179,7 +212,7 @@ import { useAuthStore } from '@/stores/auth'
 import { useClipboard } from '@/composables/useClipboard'
 import { sanitizeUrl } from '@/utils/url'
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const appStore = useAppStore()
 const authStore = useAuthStore()
 const { copyToClipboard } = useClipboard()
@@ -207,14 +240,19 @@ const baseRoot = computed(() => {
 const apiBase = computed(() => `${baseRoot.value}/v1`)
 const exampleModel = 'gpt-6.1-sol'
 const keyPlaceholder = 'YOUR_API_KEY'
-const harnessDocs = 'https://deepseek-harness.github.io/deepseek-harness/guide/providers'
+const harnessDocs = computed(() => `https://deepseek-harness.github.io/deepseek-harness/${locale.value === 'en' ? 'en/' : ''}guide/providers`)
+const harnessDownload = computed(() => `https://www.deepseek.com/${locale.value === 'en' ? 'en' : 'zh'}/download/`)
+const harnessTroubleshooting = computed(() => `${harnessDocs.value}#${locale.value === 'en' ? 'troubleshooting' : '排错'}`)
+const harnessTroubleshootingTopics = ['credential', 'model', 'request', 'thinking'] as const
+const harnessProtocols = [
+  { id: 'chat', label: 'OpenAI Chat Completions' },
+  { id: 'responses', label: 'OpenAI Responses' }
+] as const
 const harnessFields = computed(() => [
   { label: 'Provider ID', value: 'sunworld', copy: true },
   { label: t('usageGuide.fields.name'), value: appStore.siteName, copy: false },
-  { label: 'Base URL', value: apiBase.value, copy: true },
-  { label: t('usageGuide.harness.protocol'), value: 'OpenAI Responses', copy: false },
-  { label: 'API Key', value: t('usageGuide.fields.keyValue'), copy: false },
-  { label: 'Model ID', value: exampleModel, copy: true }
+  { label: t('usageGuide.harness.baseUrl'), value: apiBase.value, copy: true },
+  { label: 'API Key', value: t('usageGuide.fields.keyValue'), copy: false }
 ])
 const codexConfigPath = computed(() => activeOs.value === 'windows' ? '%USERPROFILE%\\.codex\\config.toml' : '~/.codex/config.toml')
 const codexConfig = computed(() => `model_provider = "sub2api"
@@ -248,12 +286,12 @@ const openCodeConfig = computed(() => JSON.stringify({
     models: { [exampleModel]: { name: exampleModel } }
   } }
 }, null, 2))
-const sources = [
+const sources = computed(() => [
   { name: 'OpenAI Docs', url: 'https://developers.openai.com/codex/config-advanced/' },
-  { name: 'DeepSeek Harness', url: 'https://github.com/deepseek-ai/deepseek-harness#run' },
+  { name: 'DeepSeek Harness', url: harnessDocs.value },
   { name: 'Claude Code', url: 'https://code.claude.com/docs/en/llm-gateway-connect' },
   { name: 'OpenCode', url: 'https://opencode.ai/docs/providers/' }
-]
+])
 </script>
 
 <style scoped>

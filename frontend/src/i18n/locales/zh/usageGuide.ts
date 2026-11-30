@@ -15,6 +15,7 @@ export default {
     contents: '教程目录',
     previewLabel: '接入流程示意',
     previewComment: '# 接入只需要三项信息',
+    previewModel: '分组支持的 ID',
     previewReply: '你好，很高兴为你提供帮助。',
     testPrompt: '你好，请用一句话介绍你自己。',
     sections: { prepare: '准备密钥', clients: '客户端接入', verify: '验证成功', faq: '常见问题' },
@@ -33,19 +34,36 @@ export default {
     },
     clientsTitle: '你想用它做什么？',
     clientsHint: '选择你使用的客户端，按下方步骤接入本站 API。',
-    clientSummaries: { harness: '在浏览器中使用 DeepSeek 的智能体客户端', codex: '让 AI 帮你阅读和编写代码', claude: '在终端中用 Claude 模型辅助编程', opencode: '在终端里使用 AI 编程助手' },
+    clientSummaries: { harness: '在 DeepSeek Harness 桌面端接入本站', codex: '让 AI 帮你阅读和编写代码', claude: '在终端中用 Claude 模型辅助编程', opencode: '在终端里使用 AI 编程助手' },
     os: '选择操作系统',
     fields: { name: '显示名称', keyValue: '粘贴你在本站创建的完整密钥' },
     harness: {
-      docs: '官方配置文档',
-      startTitle: '启动 DeepSeek Harness',
-      startText: '安装 Node.js 后，打开终端运行下面的命令。',
-      localUrl: '浏览器会自动打开 Web 界面，也可以手动访问',
+      desktop: '桌面客户端',
+      docs: '官方模型配置',
+      installTitle: '安装 DeepSeek Harness 桌面端',
+      installText: '从 DeepSeek 官网下载 Windows 或 macOS 桌面版。安装后打开客户端，已安装的用户可直接进入设置。',
+      download: '下载桌面客户端',
       providerTitle: '添加本站为模型提供商',
-      providerText: '进入“设置 → 模型 → 添加模型提供商”，切换到“自定义模型 API”，按下表填写。基础 URL 保留 /v1。',
-      protocol: 'API 协议',
-      chatTitle: '选择模型并发起对话',
-      chatText: '在模型目录点击“获取可用模型”，或手动填入密钥可以调用的模型 ID。保存后返回聊天，选择刚添加的提供商和模型，发送一句“你好”。'
+      providerText: '在客户端打开「设置 → 模型 → 添加模型提供商」，选择「自定义模型 API」。按下方填写地址和密钥，API 地址保留 /v1。',
+      baseUrl: 'API 地址（Base URL）',
+      protocol: '按密钥绑定的分组选择 API 协议',
+      protocols: {
+        chat: '用于 DeepSeek 等支持 Chat Completions 的分组。',
+        responses: '用于支持 Responses 的 OpenAI、Codex 等分组。'
+      },
+      protocolNote: '两种协议都要用时，分别添加提供商，可用 sunworld-chat 和 sunworld-responses 作为 Provider ID。',
+      modelTitle: '添加可用模型',
+      modelText: '在「模型目录」点「获取可用模型」，勾选所需模型，再点「更新列表」。如果列表为空，按分组说明或在模型广场查看密钥绑定的分组，手动添加至少一个完整的模型 ID。',
+      chatTitle: '保存并测试接入',
+      chatText: '保存后新建会话，选择刚添加的提供商和模型，发送一句「你好」。收到回复后，可回本站查看使用记录。',
+      troubleshootingTitle: '连接或模型报错怎么排查？',
+      troubleshootingDocs: 'DeepSeek Harness 官方排错',
+      troubleshooting: {
+        credential: '提示 MISSING_CREDENTIAL 或获取模型返回 401 时，确认当前提供商保存了本站 API 密钥，并检查 API 地址是否以 /v1 结尾。',
+        model: '提示 UNKNOWN_MODEL 时，核对模型 ID、密钥分组和协议，再在新会话中选择已保存的模型。',
+        request: 'Chat Completions 报错明确提到 developer 或 max_completion_tokens 时，先核对分组的协议要求。需要旧版 Chat 格式的分组，可按官方排错设置 supportsDeveloperRole 为 false、maxTokensField 为 max_tokens。',
+        thinking: '手动添加的模型可在模型选项中开启推理等级。DeepSeek 的 Chat Completions 模型选择关闭后仍在思考时，按官方排错为该模型将 compat.thinkingFormat 设为 deepseek。'
+      }
     },
     codex: {
       installTitle: '安装 Codex',

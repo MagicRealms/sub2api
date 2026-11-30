@@ -15,6 +15,7 @@ export default {
     contents: 'Guide contents',
     previewLabel: 'Connection example',
     previewComment: '# Three things to connect',
+    previewModel: 'Group model ID',
     previewReply: 'Hello! Happy to help.',
     testPrompt: 'Hello! Please introduce yourself in one sentence.',
     sections: { prepare: 'Get a key', clients: 'Connect a client', verify: 'Verify it works', faq: 'Troubleshooting' },
@@ -33,19 +34,36 @@ export default {
     },
     clientsTitle: 'What would you like to do?',
     clientsHint: 'Select your client and follow the steps below to connect it to this gateway.',
-    clientSummaries: { harness: 'Use DeepSeek’s agent client in your browser', codex: 'Get help reading and writing code', claude: 'Code with Claude models in your terminal', opencode: 'An AI coding assistant in your terminal' },
+    clientSummaries: { harness: 'Connect DeepSeek Harness Desktop to this gateway', codex: 'Get help reading and writing code', claude: 'Code with Claude models in your terminal', opencode: 'An AI coding assistant in your terminal' },
     os: 'Choose your operating system',
     fields: { name: 'Display name', keyValue: 'Paste your complete key from this site' },
     harness: {
-      docs: 'Official setup guide',
-      startTitle: 'Start DeepSeek Harness',
-      startText: 'Install Node.js, then run the command below in your terminal.',
-      localUrl: 'The Web UI opens in your browser. You can also visit',
+      desktop: 'Desktop client',
+      docs: 'Official model setup',
+      installTitle: 'Install DeepSeek Harness Desktop',
+      installText: 'Download the Windows or macOS desktop app from DeepSeek. Open the app after installation. If it is already installed, go straight to Settings.',
+      download: 'Download the desktop app',
       providerTitle: 'Add this gateway as a model provider',
-      providerText: 'Open Settings → Models → Add model provider. Switch to Custom model API and enter the values below. Keep /v1 at the end of the Base URL.',
-      protocol: 'API protocol',
-      chatTitle: 'Choose a model and start a conversation',
-      chatText: 'Use Fetch available models in the model catalog, or enter a model ID your key supports. Save, return to Chat, select your new provider and model, then say hello.'
+      providerText: 'In the app, open Settings → Models → Add model provider and select Custom model API. Enter the address and key below. Keep /v1 at the end of the Base URL.',
+      baseUrl: 'Base URL',
+      protocol: 'Choose the API protocol supported by your key’s group',
+      protocols: {
+        chat: 'Use this for DeepSeek and other groups that support Chat Completions.',
+        responses: 'Use this for OpenAI, Codex, and other groups that support Responses.'
+      },
+      protocolNote: 'To use both protocols, add a separate provider for each. You can use sunworld-chat and sunworld-responses as their Provider IDs.',
+      modelTitle: 'Add available models',
+      modelText: 'In the model catalog, click Fetch available models, select the models you want, then click Update list. If the list is empty, check your key’s group in the Model Plaza or group description and enter at least one exact model ID manually.',
+      chatTitle: 'Save and test the connection',
+      chatText: 'Save, start a new conversation, select the provider and model you added, and say hello. After you receive a reply, check Usage on this site.',
+      troubleshootingTitle: 'Troubleshoot connection or model errors',
+      troubleshootingDocs: 'Official DeepSeek Harness troubleshooting',
+      troubleshooting: {
+        credential: 'For MISSING_CREDENTIAL or a 401 while fetching models, check that the active provider has a key from this site and that its Base URL ends in /v1.',
+        model: 'For UNKNOWN_MODEL, check the exact model ID, group, and protocol. Select the saved model in a new conversation.',
+        request: 'If a Chat Completions error names developer or max_completion_tokens, check your group’s protocol. For groups that require the older Chat request fields, follow the official instructions to set supportsDeveloperRole to false and maxTokensField to max_tokens.',
+        thinking: 'Enable reasoning levels for a manually added model in its model options. If a DeepSeek Chat Completions model still reasons with Off selected, follow the official instructions to set compat.thinkingFormat to deepseek for that model.'
+      }
     },
     codex: {
       installTitle: 'Install Codex',

@@ -96,7 +96,7 @@ func (s *OpenAIGatewayService) forwardResponsesViaRawChatCompletions(
 		return nil, fmt.Errorf("convert responses to chat completions: %w", err)
 	}
 	if isDeepSeekHarnessRequest(c) {
-		normalizeDeepSeekHarnessChatRequest(chatReq, account)
+		normalizeDeepSeekHarnessChatTools(chatReq)
 	}
 
 	reasoningEffort := extractOpenAIReasoningEffortFromBody(body, upstreamModel, billingModel, originalModel)

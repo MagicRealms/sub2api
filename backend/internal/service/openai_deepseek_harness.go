@@ -19,7 +19,7 @@ func isDeepSeekHarnessRequest(c *gin.Context) bool {
 	return hasVersion && version != "" && version[0] > ' ' && strings.EqualFold(name, "deepseek-harness")
 }
 
-func normalizeDeepSeekHarnessChatRequest(request *apicompat.ChatCompletionsRequest, account *Account) {
+func normalizeDeepSeekHarnessChatTools(request *apicompat.ChatCompletionsRequest) {
 	// pi-ai explicitly emits the default strict:false on Responses function
 	// definitions. Omit it on Chat fallback so providers without strict mode
 	// can accept the same schema. Preserve explicit strict:true.
@@ -29,11 +29,29 @@ func normalizeDeepSeekHarnessChatRequest(request *apicompat.ChatCompletionsReque
 			function.Strict = nil
 		}
 	}
-	// DeepSeek Chat's documented output limit is max_tokens.
-	if request.MaxCompletionTokens != nil && targetsDeepSeekAPIHost(account) {
-		request.MaxTokens = request.MaxCompletionTokens
-		request.MaxCompletionTokens = nil
+}
+
+// The generic pi-ai Chat preset uses OpenAI's request fields for custom URLs.
+// DeepSeek Chat reads max_tokens and does not expose a store option.
+func normalizeDeepSeekHarnessChatBody(body []byte) ([]byte, error) {
+	if limit := gjson.GetBytes(body, "max_completion_tokens"); limit.Exists() {
+		var err error
+		// A null limit has no effect. Keep a supplied max_tokens in this case.
+		if limit.Type != gjson.Null {
+			body, err = sjson.SetRawBytes(body, "max_tokens", []byte(limit.Raw))
+			if err != nil {
+				return nil, err
+			}
+		}
+		body, err = sjson.DeleteBytes(body, "max_completion_tokens")
+		if err != nil {
+			return nil, err
+		}
 	}
+	if gjson.GetBytes(body, "store").Type == gjson.False {
+		return sjson.DeleteBytes(body, "store")
+	}
+	return body, nil
 }
 
 // The pinned pi-ai reader ends a successful stream on response.completed.
