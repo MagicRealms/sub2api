@@ -1257,6 +1257,18 @@ func init() {
 	groupDescSecurityProtectionEnabled := groupFields[68].Descriptor()
 	// group.DefaultSecurityProtectionEnabled holds the default value on creation for the security_protection_enabled field.
 	group.DefaultSecurityProtectionEnabled = groupDescSecurityProtectionEnabled.Default.(bool)
+	// groupDescSecurityContentAuditEnabled is the schema descriptor for security_content_audit_enabled field.
+	groupDescSecurityContentAuditEnabled := groupFields[69].Descriptor()
+	// group.DefaultSecurityContentAuditEnabled holds the default value on creation for the security_content_audit_enabled field.
+	group.DefaultSecurityContentAuditEnabled = groupDescSecurityContentAuditEnabled.Default.(bool)
+	// groupDescSecurityPromptAuditEnabled is the schema descriptor for security_prompt_audit_enabled field.
+	groupDescSecurityPromptAuditEnabled := groupFields[70].Descriptor()
+	// group.DefaultSecurityPromptAuditEnabled holds the default value on creation for the security_prompt_audit_enabled field.
+	group.DefaultSecurityPromptAuditEnabled = groupDescSecurityPromptAuditEnabled.Default.(bool)
+	// groupDescSecurityCyberSessionBlockEnabled is the schema descriptor for security_cyber_session_block_enabled field.
+	groupDescSecurityCyberSessionBlockEnabled := groupFields[71].Descriptor()
+	// group.DefaultSecurityCyberSessionBlockEnabled holds the default value on creation for the security_cyber_session_block_enabled field.
+	group.DefaultSecurityCyberSessionBlockEnabled = groupDescSecurityCyberSessionBlockEnabled.Default.(bool)
 	idempotencyrecordMixin := schema.IdempotencyRecord{}.Mixin()
 	idempotencyrecordMixinFields0 := idempotencyrecordMixin[0].Fields()
 	_ = idempotencyrecordMixinFields0

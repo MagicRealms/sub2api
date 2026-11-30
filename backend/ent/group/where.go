@@ -370,6 +370,21 @@ func SecurityProtectionEnabled(v bool) predicate.Group {
 	return predicate.Group(sql.FieldEQ(FieldSecurityProtectionEnabled, v))
 }
 
+// SecurityContentAuditEnabled applies equality check predicate on the "security_content_audit_enabled" field. It's identical to SecurityContentAuditEnabledEQ.
+func SecurityContentAuditEnabled(v bool) predicate.Group {
+	return predicate.Group(sql.FieldEQ(FieldSecurityContentAuditEnabled, v))
+}
+
+// SecurityPromptAuditEnabled applies equality check predicate on the "security_prompt_audit_enabled" field. It's identical to SecurityPromptAuditEnabledEQ.
+func SecurityPromptAuditEnabled(v bool) predicate.Group {
+	return predicate.Group(sql.FieldEQ(FieldSecurityPromptAuditEnabled, v))
+}
+
+// SecurityCyberSessionBlockEnabled applies equality check predicate on the "security_cyber_session_block_enabled" field. It's identical to SecurityCyberSessionBlockEnabledEQ.
+func SecurityCyberSessionBlockEnabled(v bool) predicate.Group {
+	return predicate.Group(sql.FieldEQ(FieldSecurityCyberSessionBlockEnabled, v))
+}
+
 // CreatedAtEQ applies the EQ predicate on the "created_at" field.
 func CreatedAtEQ(v time.Time) predicate.Group {
 	return predicate.Group(sql.FieldEQ(FieldCreatedAt, v))
@@ -2733,6 +2748,36 @@ func SecurityProtectionEnabledEQ(v bool) predicate.Group {
 // SecurityProtectionEnabledNEQ applies the NEQ predicate on the "security_protection_enabled" field.
 func SecurityProtectionEnabledNEQ(v bool) predicate.Group {
 	return predicate.Group(sql.FieldNEQ(FieldSecurityProtectionEnabled, v))
+}
+
+// SecurityContentAuditEnabledEQ applies the EQ predicate on the "security_content_audit_enabled" field.
+func SecurityContentAuditEnabledEQ(v bool) predicate.Group {
+	return predicate.Group(sql.FieldEQ(FieldSecurityContentAuditEnabled, v))
+}
+
+// SecurityContentAuditEnabledNEQ applies the NEQ predicate on the "security_content_audit_enabled" field.
+func SecurityContentAuditEnabledNEQ(v bool) predicate.Group {
+	return predicate.Group(sql.FieldNEQ(FieldSecurityContentAuditEnabled, v))
+}
+
+// SecurityPromptAuditEnabledEQ applies the EQ predicate on the "security_prompt_audit_enabled" field.
+func SecurityPromptAuditEnabledEQ(v bool) predicate.Group {
+	return predicate.Group(sql.FieldEQ(FieldSecurityPromptAuditEnabled, v))
+}
+
+// SecurityPromptAuditEnabledNEQ applies the NEQ predicate on the "security_prompt_audit_enabled" field.
+func SecurityPromptAuditEnabledNEQ(v bool) predicate.Group {
+	return predicate.Group(sql.FieldNEQ(FieldSecurityPromptAuditEnabled, v))
+}
+
+// SecurityCyberSessionBlockEnabledEQ applies the EQ predicate on the "security_cyber_session_block_enabled" field.
+func SecurityCyberSessionBlockEnabledEQ(v bool) predicate.Group {
+	return predicate.Group(sql.FieldEQ(FieldSecurityCyberSessionBlockEnabled, v))
+}
+
+// SecurityCyberSessionBlockEnabledNEQ applies the NEQ predicate on the "security_cyber_session_block_enabled" field.
+func SecurityCyberSessionBlockEnabledNEQ(v bool) predicate.Group {
+	return predicate.Group(sql.FieldNEQ(FieldSecurityCyberSessionBlockEnabled, v))
 }
 
 // HasAPIKeys applies the HasEdge predicate on the "api_keys" edge.

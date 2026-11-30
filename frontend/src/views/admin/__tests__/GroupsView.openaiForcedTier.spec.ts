@@ -256,15 +256,33 @@ describe("GroupsView group settings", () => {
     wrapper.unmount();
   });
 
-  it.each([false, true])("saves group protection starting from %s", async (enabled) => {
-    const wrapper = await openEditDialog({ ...sourceGroup, security_protection_enabled: enabled });
-    const protection = wrapper.get("#edit-group-security-protection");
-    expect(protection.attributes("aria-checked")).toBe(String(enabled));
+  it("saves only the changed child switch and keeps the other choices", async () => {
+    const wrapper = await openEditDialog({
+      ...sourceGroup,
+      security_protection: { content_audit: true, prompt_audit: false, cyber_session_block: true },
+    });
+    expect(wrapper.get("#edit-group-protection-all").attributes("aria-checked")).toBe("false");
+    const content = wrapper.get("#edit-group-protection-content_audit");
+    expect(content.attributes("aria-checked")).toBe("true");
+    await content.trigger("click");
+    expect(wrapper.get("#edit-group-protection-prompt_audit").attributes("aria-checked")).toBe("false");
+    expect(wrapper.get("#edit-group-protection-cyber_session_block").attributes("aria-checked")).toBe("true");
+    expect((await submit(wrapper)).security_protection).toEqual({ content_audit: false });
 
-    await protection.trigger("click");
-    expect(protection.attributes("aria-checked")).toBe(String(!enabled));
-    expect(await submit(wrapper)).toMatchObject({ security_protection_enabled: !enabled });
+    wrapper.unmount();
+  });
 
+  it("can turn every group protection off and back on together", async () => {
+    const wrapper = await openEditDialog(sourceGroup);
+    const master = wrapper.get("#edit-group-protection-all");
+    const childIDs = ["content_audit", "prompt_audit", "cyber_session_block"];
+    const childStates = () => childIDs.map(id => wrapper.get(`#edit-group-protection-${id}`).attributes("aria-checked"));
+    expect(childStates()).toEqual(["true", "true", "true"]);
+    await master.trigger("click");
+    expect(childStates()).toEqual(["false", "false", "false"]);
+    await master.trigger("click");
+    expect(childStates()).toEqual(["true", "true", "true"]);
+    expect((await submit(wrapper)).security_protection).toBeUndefined();
     wrapper.unmount();
   });
 

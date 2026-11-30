@@ -1042,7 +1042,8 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 							return
 						}
 						fallbackAPIKey := cloneAPIKeyWithGroup(apiKey, fallbackGroup)
-						if fallbackAPIKey.RequiresGroupProtection() {
+						protection := fallbackAPIKey.GroupProtection()
+						if protection.ContentAuditEnabled() || protection.PromptAuditEnabled() {
 							decision := runSecurityAudit(c, reqLog, h.securityAuditCoordinator, h.contentModerationService, fallbackAPIKey, subject, service.ContentModerationProtocolAnthropicMessages, reqModel, body, "fallback")
 							if decision != nil && !decision.AllowNextStage {
 								if streamStarted {

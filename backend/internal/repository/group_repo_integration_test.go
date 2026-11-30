@@ -268,27 +268,26 @@ func (s *GroupRepoSuite) TestUpdate() {
 }
 
 func (s *GroupRepoSuite) TestSecurityProtectionPersistsOnPartialUpdate() {
-	group := mustCreateGroup(s.T(), s.tx.Client(), &service.Group{Name: "group-protection-policy", RateMultiplier: 1})
+	group := &service.Group{Name: "group-protection-policy", Platform: service.PlatformOpenAI, Status: service.StatusActive, SubscriptionType: service.SubscriptionTypeStandard, RateMultiplier: 1}
+	s.Require().NoError(s.repo.Create(s.ctx, group))
+	s.True(group.SecurityProtection.ContentAuditEnabled())
+	s.True(group.SecurityProtection.PromptAuditEnabled())
+	s.True(group.SecurityProtection.CyberSessionBlockEnabled())
+
 	stale, err := s.repo.GetByIDLite(s.ctx, group.ID)
 	s.Require().NoError(err)
-	s.False(stale.IsSecurityProtectionEnabled())
-
-	enabled := true
-	group.SecurityProtectionEnabled = &enabled
+	disabled := false
+	group.SecurityProtection = service.GroupSecurityProtection{ContentAudit: &disabled}
 	s.Require().NoError(s.repo.Update(s.ctx, group))
 
 	stale.Name = "renamed-protected-group"
-	stale.SecurityProtectionEnabled = nil
+	stale.SecurityProtection = service.GroupSecurityProtection{PromptAudit: &disabled}
 	s.Require().NoError(s.repo.Update(s.ctx, stale))
-	s.True(stale.IsSecurityProtectionEnabled())
 	got, err := s.repo.GetByIDLite(s.ctx, group.ID)
 	s.Require().NoError(err)
-	s.True(got.IsSecurityProtectionEnabled())
-
-	disabled := false
-	got.SecurityProtectionEnabled = &disabled
-	s.Require().NoError(s.repo.Update(s.ctx, got))
-	s.False(got.IsSecurityProtectionEnabled())
+	s.False(got.SecurityProtection.ContentAuditEnabled())
+	s.False(got.SecurityProtection.PromptAuditEnabled())
+	s.True(got.SecurityProtection.CyberSessionBlockEnabled())
 }
 
 func (s *GroupRepoSuite) TestI18n_RoundTrip() {

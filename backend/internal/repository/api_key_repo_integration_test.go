@@ -168,6 +168,28 @@ func (s *APIKeyRepoSuite) TestGetByKeyForAuth_PreservesMessagesDispatchModelConf
 	s.Require().Equal("gpt-5.4-nano", got.Group.MessagesDispatchModelConfig.ExactModelMappings["claude-sonnet-4.5"])
 }
 
+func (s *APIKeyRepoSuite) TestGetByKeyForAuthCarriesGroupSecurityProtection() {
+	user := s.mustCreateUser("group-security-projection@test.com")
+	group, err := s.client.Group.Create().
+		SetName("group-security-projection").
+		SetPlatform(service.PlatformOpenAI).
+		SetStatus(service.StatusActive).
+		SetSubscriptionType(service.SubscriptionTypeStandard).
+		SetRateMultiplier(1).
+		SetSecurityPromptAuditEnabled(false).
+		Save(s.ctx)
+	s.Require().NoError(err)
+	key := &service.APIKey{UserID: user.ID, Key: "sk-group-security-projection", Name: "Protected Key", GroupID: &group.ID, Status: service.StatusActive}
+	s.Require().NoError(s.repo.Create(s.ctx, key))
+
+	got, err := s.repo.GetByKeyForAuth(s.ctx, key.Key)
+	s.Require().NoError(err)
+	s.Require().NotNil(got.Group)
+	s.True(got.GroupProtection().ContentAuditEnabled())
+	s.False(got.GroupProtection().PromptAuditEnabled())
+	s.True(got.GroupProtection().CyberSessionBlockEnabled())
+}
+
 // --- Update ---
 
 func (s *APIKeyRepoSuite) TestUpdate() {

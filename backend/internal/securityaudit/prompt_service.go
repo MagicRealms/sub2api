@@ -112,7 +112,7 @@ func (s *PromptService) EffectiveMode() Mode {
 // prompt audit endpoint. The site's blocking mode remains authoritative.
 func (s *PromptService) ModeForRequest(req Request) Mode {
 	mode := s.EffectiveMode()
-	if mode == ModeBlocking || !req.GroupProtectionEnabled || s == nil || s.config == nil {
+	if mode == ModeBlocking || !req.GroupPromptAuditEnabled || s == nil || s.config == nil {
 		return mode
 	}
 	if cfg, ok := s.config.Active(); ok && cfg.protectsRequestGroup(req) {
@@ -122,7 +122,7 @@ func (s *PromptService) ModeForRequest(req Request) Mode {
 }
 
 func (cfg ActiveConfig) protectsRequestGroup(req Request) bool {
-	if req.GroupProtectionEnabled {
+	if req.GroupPromptAuditEnabled {
 		for _, endpoint := range cfg.Endpoints {
 			if endpoint.Enabled || endpoint.ConfiguredEnabled {
 				return true

@@ -219,6 +219,9 @@ func (r *apiKeyRepository) GetByKeyForAuth(ctx context.Context, key string) (*se
 				group.FieldAllowLive,
 				group.FieldForceOpenaiFast,
 				group.FieldForceOpenaiUltrafast,
+				group.FieldSecurityContentAuditEnabled,
+				group.FieldSecurityPromptAuditEnabled,
+				group.FieldSecurityCyberSessionBlockEnabled,
 				group.FieldFreeOpenaiFast,
 				group.FieldDefaultMappedModel,
 				group.FieldMessagesDispatchModelConfig,
@@ -1006,6 +1009,14 @@ func userEntityToService(u *dbent.User) *service.User {
 	return out
 }
 
+func groupSecurityProtectionFromEntity(g *dbent.Group) service.GroupSecurityProtection {
+	return service.GroupSecurityProtection{
+		ContentAudit:      &g.SecurityContentAuditEnabled,
+		PromptAudit:       &g.SecurityPromptAuditEnabled,
+		CyberSessionBlock: &g.SecurityCyberSessionBlockEnabled,
+	}
+}
+
 func groupEntityToService(g *dbent.Group) *service.Group {
 	if g == nil {
 		return nil
@@ -1064,7 +1075,7 @@ func groupEntityToService(g *dbent.Group) *service.Group {
 		ModelRoutingEnabled:             g.ModelRoutingEnabled,
 		StrictPriorityEnabled:           g.StrictPriorityEnabled,
 		ExcludeFromOps:                  &g.ExcludeFromOps,
-		SecurityProtectionEnabled:       &g.SecurityProtectionEnabled,
+		SecurityProtection:              groupSecurityProtectionFromEntity(g),
 		MCPXMLInject:                    g.McpXMLInject,
 		SupportedModelScopes:            g.SupportedModelScopes,
 		SortOrder:                       g.SortOrder,

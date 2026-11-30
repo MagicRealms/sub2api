@@ -67,21 +67,22 @@ const (
 )
 
 type Request struct {
-	GroupProtectionEnabled bool
-	RequestID              string
-	UserID                 int64
-	Username               string
-	UserEmail              string
-	APIKeyID               int64
-	APIKeyName             string
-	GroupID                *int64
-	GroupName              string
-	Provider               string
-	Endpoint               string
-	Protocol               string
-	Model                  string
-	Body                   []byte
-	Stage                  string
+	GroupContentAuditEnabled bool
+	GroupPromptAuditEnabled  bool
+	RequestID                string
+	UserID                   int64
+	Username                 string
+	UserEmail                string
+	APIKeyID                 int64
+	APIKeyName               string
+	GroupID                  *int64
+	GroupName                string
+	Provider                 string
+	Endpoint                 string
+	Protocol                 string
+	Model                    string
+	Body                     []byte
+	Stage                    string
 }
 
 func (r Request) Clone() Request {

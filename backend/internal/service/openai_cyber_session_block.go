@@ -80,10 +80,10 @@ func (s *OpenAIGatewayService) cyberSessionBlockStore() CyberSessionBlockStore {
 // CyberSessionBlockRuntime combines the site's cached policy with the key's group protection.
 func (s *OpenAIGatewayService) CyberSessionBlockRuntime(ctx context.Context, apiKey *APIKey) (bool, time.Duration) {
 	if s == nil || s.settingService == nil {
-		return apiKey.RequiresGroupProtection(), time.Hour
+		return apiKey.GroupProtection().CyberSessionBlockEnabled(), time.Hour
 	}
 	enabled, ttl := s.settingService.GetCyberSessionBlockRuntime(ctx)
-	return enabled || apiKey.RequiresGroupProtection(), ttl
+	return enabled || apiKey.GroupProtection().CyberSessionBlockEnabled(), ttl
 }
 
 // MarkCyberSessionBlocked 把会话写入屏蔽表（写入点：cyber 命中后）。

@@ -660,6 +660,7 @@ export interface AdminGroup extends Group {
   strict_priority_enabled: boolean
   exclude_from_ops?: boolean
   security_protection_enabled?: boolean
+  security_protection?: GroupSecurityProtection
 
   // MCP XML 协议注入（仅 antigravity 平台使用）
   mcp_xml_inject: boolean
@@ -681,6 +682,12 @@ export interface AdminGroup extends Group {
 
   // 分组排序
   sort_order: number
+}
+
+export interface GroupSecurityProtection {
+  content_audit: boolean
+  prompt_audit: boolean
+  cyber_session_block: boolean
 }
 
 export interface ModelAllowlist {
@@ -823,6 +830,7 @@ export interface CreateGroupRequest {
   rate_multiplier?: number
   is_exclusive?: boolean
   security_protection_enabled?: boolean
+  security_protection?: Partial<GroupSecurityProtection>
   subscription_type?: SubscriptionType
   daily_limit_usd?: number | null
   weekly_limit_usd?: number | null
@@ -888,6 +896,7 @@ export interface CreateGroupRequest {
 export interface UpdateGroupRequest {
   exclude_from_ops?: boolean
   security_protection_enabled?: boolean
+  security_protection?: Partial<GroupSecurityProtection>
   name?: string
   description?: string | null
   i18n?: GroupI18n

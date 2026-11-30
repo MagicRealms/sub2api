@@ -982,6 +982,48 @@ func (_c *GroupCreate) SetNillableSecurityProtectionEnabled(v *bool) *GroupCreat
 	return _c
 }
 
+// SetSecurityContentAuditEnabled sets the "security_content_audit_enabled" field.
+func (_c *GroupCreate) SetSecurityContentAuditEnabled(v bool) *GroupCreate {
+	_c.mutation.SetSecurityContentAuditEnabled(v)
+	return _c
+}
+
+// SetNillableSecurityContentAuditEnabled sets the "security_content_audit_enabled" field if the given value is not nil.
+func (_c *GroupCreate) SetNillableSecurityContentAuditEnabled(v *bool) *GroupCreate {
+	if v != nil {
+		_c.SetSecurityContentAuditEnabled(*v)
+	}
+	return _c
+}
+
+// SetSecurityPromptAuditEnabled sets the "security_prompt_audit_enabled" field.
+func (_c *GroupCreate) SetSecurityPromptAuditEnabled(v bool) *GroupCreate {
+	_c.mutation.SetSecurityPromptAuditEnabled(v)
+	return _c
+}
+
+// SetNillableSecurityPromptAuditEnabled sets the "security_prompt_audit_enabled" field if the given value is not nil.
+func (_c *GroupCreate) SetNillableSecurityPromptAuditEnabled(v *bool) *GroupCreate {
+	if v != nil {
+		_c.SetSecurityPromptAuditEnabled(*v)
+	}
+	return _c
+}
+
+// SetSecurityCyberSessionBlockEnabled sets the "security_cyber_session_block_enabled" field.
+func (_c *GroupCreate) SetSecurityCyberSessionBlockEnabled(v bool) *GroupCreate {
+	_c.mutation.SetSecurityCyberSessionBlockEnabled(v)
+	return _c
+}
+
+// SetNillableSecurityCyberSessionBlockEnabled sets the "security_cyber_session_block_enabled" field if the given value is not nil.
+func (_c *GroupCreate) SetNillableSecurityCyberSessionBlockEnabled(v *bool) *GroupCreate {
+	if v != nil {
+		_c.SetSecurityCyberSessionBlockEnabled(*v)
+	}
+	return _c
+}
+
 // AddAPIKeyIDs adds the "api_keys" edge to the APIKey entity by IDs.
 func (_c *GroupCreate) AddAPIKeyIDs(ids ...int64) *GroupCreate {
 	_c.mutation.AddAPIKeyIDs(ids...)
@@ -1307,6 +1349,18 @@ func (_c *GroupCreate) defaults() error {
 		v := group.DefaultSecurityProtectionEnabled
 		_c.mutation.SetSecurityProtectionEnabled(v)
 	}
+	if _, ok := _c.mutation.SecurityContentAuditEnabled(); !ok {
+		v := group.DefaultSecurityContentAuditEnabled
+		_c.mutation.SetSecurityContentAuditEnabled(v)
+	}
+	if _, ok := _c.mutation.SecurityPromptAuditEnabled(); !ok {
+		v := group.DefaultSecurityPromptAuditEnabled
+		_c.mutation.SetSecurityPromptAuditEnabled(v)
+	}
+	if _, ok := _c.mutation.SecurityCyberSessionBlockEnabled(); !ok {
+		v := group.DefaultSecurityCyberSessionBlockEnabled
+		_c.mutation.SetSecurityCyberSessionBlockEnabled(v)
+	}
 	return nil
 }
 
@@ -1528,6 +1582,15 @@ func (_c *GroupCreate) check() error {
 	}
 	if _, ok := _c.mutation.SecurityProtectionEnabled(); !ok {
 		return &ValidationError{Name: "security_protection_enabled", err: errors.New(`ent: missing required field "Group.security_protection_enabled"`)}
+	}
+	if _, ok := _c.mutation.SecurityContentAuditEnabled(); !ok {
+		return &ValidationError{Name: "security_content_audit_enabled", err: errors.New(`ent: missing required field "Group.security_content_audit_enabled"`)}
+	}
+	if _, ok := _c.mutation.SecurityPromptAuditEnabled(); !ok {
+		return &ValidationError{Name: "security_prompt_audit_enabled", err: errors.New(`ent: missing required field "Group.security_prompt_audit_enabled"`)}
+	}
+	if _, ok := _c.mutation.SecurityCyberSessionBlockEnabled(); !ok {
+		return &ValidationError{Name: "security_cyber_session_block_enabled", err: errors.New(`ent: missing required field "Group.security_cyber_session_block_enabled"`)}
 	}
 	return nil
 }
@@ -1843,6 +1906,18 @@ func (_c *GroupCreate) createSpec() (*Group, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.SecurityProtectionEnabled(); ok {
 		_spec.SetField(group.FieldSecurityProtectionEnabled, field.TypeBool, value)
 		_node.SecurityProtectionEnabled = value
+	}
+	if value, ok := _c.mutation.SecurityContentAuditEnabled(); ok {
+		_spec.SetField(group.FieldSecurityContentAuditEnabled, field.TypeBool, value)
+		_node.SecurityContentAuditEnabled = value
+	}
+	if value, ok := _c.mutation.SecurityPromptAuditEnabled(); ok {
+		_spec.SetField(group.FieldSecurityPromptAuditEnabled, field.TypeBool, value)
+		_node.SecurityPromptAuditEnabled = value
+	}
+	if value, ok := _c.mutation.SecurityCyberSessionBlockEnabled(); ok {
+		_spec.SetField(group.FieldSecurityCyberSessionBlockEnabled, field.TypeBool, value)
+		_node.SecurityCyberSessionBlockEnabled = value
 	}
 	if nodes := _c.mutation.APIKeysIDs(); len(nodes) > 0 {
 		edge := &sqlgraph.EdgeSpec{
@@ -3131,6 +3206,42 @@ func (u *GroupUpsert) SetSecurityProtectionEnabled(v bool) *GroupUpsert {
 // UpdateSecurityProtectionEnabled sets the "security_protection_enabled" field to the value that was provided on create.
 func (u *GroupUpsert) UpdateSecurityProtectionEnabled() *GroupUpsert {
 	u.SetExcluded(group.FieldSecurityProtectionEnabled)
+	return u
+}
+
+// SetSecurityContentAuditEnabled sets the "security_content_audit_enabled" field.
+func (u *GroupUpsert) SetSecurityContentAuditEnabled(v bool) *GroupUpsert {
+	u.Set(group.FieldSecurityContentAuditEnabled, v)
+	return u
+}
+
+// UpdateSecurityContentAuditEnabled sets the "security_content_audit_enabled" field to the value that was provided on create.
+func (u *GroupUpsert) UpdateSecurityContentAuditEnabled() *GroupUpsert {
+	u.SetExcluded(group.FieldSecurityContentAuditEnabled)
+	return u
+}
+
+// SetSecurityPromptAuditEnabled sets the "security_prompt_audit_enabled" field.
+func (u *GroupUpsert) SetSecurityPromptAuditEnabled(v bool) *GroupUpsert {
+	u.Set(group.FieldSecurityPromptAuditEnabled, v)
+	return u
+}
+
+// UpdateSecurityPromptAuditEnabled sets the "security_prompt_audit_enabled" field to the value that was provided on create.
+func (u *GroupUpsert) UpdateSecurityPromptAuditEnabled() *GroupUpsert {
+	u.SetExcluded(group.FieldSecurityPromptAuditEnabled)
+	return u
+}
+
+// SetSecurityCyberSessionBlockEnabled sets the "security_cyber_session_block_enabled" field.
+func (u *GroupUpsert) SetSecurityCyberSessionBlockEnabled(v bool) *GroupUpsert {
+	u.Set(group.FieldSecurityCyberSessionBlockEnabled, v)
+	return u
+}
+
+// UpdateSecurityCyberSessionBlockEnabled sets the "security_cyber_session_block_enabled" field to the value that was provided on create.
+func (u *GroupUpsert) UpdateSecurityCyberSessionBlockEnabled() *GroupUpsert {
+	u.SetExcluded(group.FieldSecurityCyberSessionBlockEnabled)
 	return u
 }
 
@@ -4502,6 +4613,48 @@ func (u *GroupUpsertOne) SetSecurityProtectionEnabled(v bool) *GroupUpsertOne {
 func (u *GroupUpsertOne) UpdateSecurityProtectionEnabled() *GroupUpsertOne {
 	return u.Update(func(s *GroupUpsert) {
 		s.UpdateSecurityProtectionEnabled()
+	})
+}
+
+// SetSecurityContentAuditEnabled sets the "security_content_audit_enabled" field.
+func (u *GroupUpsertOne) SetSecurityContentAuditEnabled(v bool) *GroupUpsertOne {
+	return u.Update(func(s *GroupUpsert) {
+		s.SetSecurityContentAuditEnabled(v)
+	})
+}
+
+// UpdateSecurityContentAuditEnabled sets the "security_content_audit_enabled" field to the value that was provided on create.
+func (u *GroupUpsertOne) UpdateSecurityContentAuditEnabled() *GroupUpsertOne {
+	return u.Update(func(s *GroupUpsert) {
+		s.UpdateSecurityContentAuditEnabled()
+	})
+}
+
+// SetSecurityPromptAuditEnabled sets the "security_prompt_audit_enabled" field.
+func (u *GroupUpsertOne) SetSecurityPromptAuditEnabled(v bool) *GroupUpsertOne {
+	return u.Update(func(s *GroupUpsert) {
+		s.SetSecurityPromptAuditEnabled(v)
+	})
+}
+
+// UpdateSecurityPromptAuditEnabled sets the "security_prompt_audit_enabled" field to the value that was provided on create.
+func (u *GroupUpsertOne) UpdateSecurityPromptAuditEnabled() *GroupUpsertOne {
+	return u.Update(func(s *GroupUpsert) {
+		s.UpdateSecurityPromptAuditEnabled()
+	})
+}
+
+// SetSecurityCyberSessionBlockEnabled sets the "security_cyber_session_block_enabled" field.
+func (u *GroupUpsertOne) SetSecurityCyberSessionBlockEnabled(v bool) *GroupUpsertOne {
+	return u.Update(func(s *GroupUpsert) {
+		s.SetSecurityCyberSessionBlockEnabled(v)
+	})
+}
+
+// UpdateSecurityCyberSessionBlockEnabled sets the "security_cyber_session_block_enabled" field to the value that was provided on create.
+func (u *GroupUpsertOne) UpdateSecurityCyberSessionBlockEnabled() *GroupUpsertOne {
+	return u.Update(func(s *GroupUpsert) {
+		s.UpdateSecurityCyberSessionBlockEnabled()
 	})
 }
 
@@ -6039,6 +6192,48 @@ func (u *GroupUpsertBulk) SetSecurityProtectionEnabled(v bool) *GroupUpsertBulk 
 func (u *GroupUpsertBulk) UpdateSecurityProtectionEnabled() *GroupUpsertBulk {
 	return u.Update(func(s *GroupUpsert) {
 		s.UpdateSecurityProtectionEnabled()
+	})
+}
+
+// SetSecurityContentAuditEnabled sets the "security_content_audit_enabled" field.
+func (u *GroupUpsertBulk) SetSecurityContentAuditEnabled(v bool) *GroupUpsertBulk {
+	return u.Update(func(s *GroupUpsert) {
+		s.SetSecurityContentAuditEnabled(v)
+	})
+}
+
+// UpdateSecurityContentAuditEnabled sets the "security_content_audit_enabled" field to the value that was provided on create.
+func (u *GroupUpsertBulk) UpdateSecurityContentAuditEnabled() *GroupUpsertBulk {
+	return u.Update(func(s *GroupUpsert) {
+		s.UpdateSecurityContentAuditEnabled()
+	})
+}
+
+// SetSecurityPromptAuditEnabled sets the "security_prompt_audit_enabled" field.
+func (u *GroupUpsertBulk) SetSecurityPromptAuditEnabled(v bool) *GroupUpsertBulk {
+	return u.Update(func(s *GroupUpsert) {
+		s.SetSecurityPromptAuditEnabled(v)
+	})
+}
+
+// UpdateSecurityPromptAuditEnabled sets the "security_prompt_audit_enabled" field to the value that was provided on create.
+func (u *GroupUpsertBulk) UpdateSecurityPromptAuditEnabled() *GroupUpsertBulk {
+	return u.Update(func(s *GroupUpsert) {
+		s.UpdateSecurityPromptAuditEnabled()
+	})
+}
+
+// SetSecurityCyberSessionBlockEnabled sets the "security_cyber_session_block_enabled" field.
+func (u *GroupUpsertBulk) SetSecurityCyberSessionBlockEnabled(v bool) *GroupUpsertBulk {
+	return u.Update(func(s *GroupUpsert) {
+		s.SetSecurityCyberSessionBlockEnabled(v)
+	})
+}
+
+// UpdateSecurityCyberSessionBlockEnabled sets the "security_cyber_session_block_enabled" field to the value that was provided on create.
+func (u *GroupUpsertBulk) UpdateSecurityCyberSessionBlockEnabled() *GroupUpsertBulk {
+	return u.Update(func(s *GroupUpsert) {
+		s.UpdateSecurityCyberSessionBlockEnabled()
 	})
 }
 

@@ -160,6 +160,12 @@ const (
 	FieldProfitSafetyBuffer = "profit_safety_buffer"
 	// FieldSecurityProtectionEnabled holds the string denoting the security_protection_enabled field in the database.
 	FieldSecurityProtectionEnabled = "security_protection_enabled"
+	// FieldSecurityContentAuditEnabled holds the string denoting the security_content_audit_enabled field in the database.
+	FieldSecurityContentAuditEnabled = "security_content_audit_enabled"
+	// FieldSecurityPromptAuditEnabled holds the string denoting the security_prompt_audit_enabled field in the database.
+	FieldSecurityPromptAuditEnabled = "security_prompt_audit_enabled"
+	// FieldSecurityCyberSessionBlockEnabled holds the string denoting the security_cyber_session_block_enabled field in the database.
+	FieldSecurityCyberSessionBlockEnabled = "security_cyber_session_block_enabled"
 	// EdgeAPIKeys holds the string denoting the api_keys edge name in mutations.
 	EdgeAPIKeys = "api_keys"
 	// EdgeRedeemCodes holds the string denoting the redeem_codes edge name in mutations.
@@ -307,6 +313,9 @@ var Columns = []string{
 	FieldProfitMinMargin,
 	FieldProfitSafetyBuffer,
 	FieldSecurityProtectionEnabled,
+	FieldSecurityContentAuditEnabled,
+	FieldSecurityPromptAuditEnabled,
+	FieldSecurityCyberSessionBlockEnabled,
 }
 
 var (
@@ -462,6 +471,12 @@ var (
 	DefaultProfitSafetyBuffer float64
 	// DefaultSecurityProtectionEnabled holds the default value on creation for the "security_protection_enabled" field.
 	DefaultSecurityProtectionEnabled bool
+	// DefaultSecurityContentAuditEnabled holds the default value on creation for the "security_content_audit_enabled" field.
+	DefaultSecurityContentAuditEnabled bool
+	// DefaultSecurityPromptAuditEnabled holds the default value on creation for the "security_prompt_audit_enabled" field.
+	DefaultSecurityPromptAuditEnabled bool
+	// DefaultSecurityCyberSessionBlockEnabled holds the default value on creation for the "security_cyber_session_block_enabled" field.
+	DefaultSecurityCyberSessionBlockEnabled bool
 )
 
 // OrderOption defines the ordering options for the Group queries.
@@ -785,6 +800,21 @@ func ByProfitSafetyBuffer(opts ...sql.OrderTermOption) OrderOption {
 // BySecurityProtectionEnabled orders the results by the security_protection_enabled field.
 func BySecurityProtectionEnabled(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldSecurityProtectionEnabled, opts...).ToFunc()
+}
+
+// BySecurityContentAuditEnabled orders the results by the security_content_audit_enabled field.
+func BySecurityContentAuditEnabled(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldSecurityContentAuditEnabled, opts...).ToFunc()
+}
+
+// BySecurityPromptAuditEnabled orders the results by the security_prompt_audit_enabled field.
+func BySecurityPromptAuditEnabled(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldSecurityPromptAuditEnabled, opts...).ToFunc()
+}
+
+// BySecurityCyberSessionBlockEnabled orders the results by the security_cyber_session_block_enabled field.
+func BySecurityCyberSessionBlockEnabled(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldSecurityCyberSessionBlockEnabled, opts...).ToFunc()
 }
 
 // ByAPIKeysCount orders the results by api_keys count.

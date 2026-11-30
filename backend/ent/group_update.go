@@ -1300,6 +1300,48 @@ func (_u *GroupUpdate) SetNillableSecurityProtectionEnabled(v *bool) *GroupUpdat
 	return _u
 }
 
+// SetSecurityContentAuditEnabled sets the "security_content_audit_enabled" field.
+func (_u *GroupUpdate) SetSecurityContentAuditEnabled(v bool) *GroupUpdate {
+	_u.mutation.SetSecurityContentAuditEnabled(v)
+	return _u
+}
+
+// SetNillableSecurityContentAuditEnabled sets the "security_content_audit_enabled" field if the given value is not nil.
+func (_u *GroupUpdate) SetNillableSecurityContentAuditEnabled(v *bool) *GroupUpdate {
+	if v != nil {
+		_u.SetSecurityContentAuditEnabled(*v)
+	}
+	return _u
+}
+
+// SetSecurityPromptAuditEnabled sets the "security_prompt_audit_enabled" field.
+func (_u *GroupUpdate) SetSecurityPromptAuditEnabled(v bool) *GroupUpdate {
+	_u.mutation.SetSecurityPromptAuditEnabled(v)
+	return _u
+}
+
+// SetNillableSecurityPromptAuditEnabled sets the "security_prompt_audit_enabled" field if the given value is not nil.
+func (_u *GroupUpdate) SetNillableSecurityPromptAuditEnabled(v *bool) *GroupUpdate {
+	if v != nil {
+		_u.SetSecurityPromptAuditEnabled(*v)
+	}
+	return _u
+}
+
+// SetSecurityCyberSessionBlockEnabled sets the "security_cyber_session_block_enabled" field.
+func (_u *GroupUpdate) SetSecurityCyberSessionBlockEnabled(v bool) *GroupUpdate {
+	_u.mutation.SetSecurityCyberSessionBlockEnabled(v)
+	return _u
+}
+
+// SetNillableSecurityCyberSessionBlockEnabled sets the "security_cyber_session_block_enabled" field if the given value is not nil.
+func (_u *GroupUpdate) SetNillableSecurityCyberSessionBlockEnabled(v *bool) *GroupUpdate {
+	if v != nil {
+		_u.SetSecurityCyberSessionBlockEnabled(*v)
+	}
+	return _u
+}
+
 // AddAPIKeyIDs adds the "api_keys" edge to the APIKey entity by IDs.
 func (_u *GroupUpdate) AddAPIKeyIDs(ids ...int64) *GroupUpdate {
 	_u.mutation.AddAPIKeyIDs(ids...)
@@ -2019,6 +2061,15 @@ func (_u *GroupUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	}
 	if value, ok := _u.mutation.SecurityProtectionEnabled(); ok {
 		_spec.SetField(group.FieldSecurityProtectionEnabled, field.TypeBool, value)
+	}
+	if value, ok := _u.mutation.SecurityContentAuditEnabled(); ok {
+		_spec.SetField(group.FieldSecurityContentAuditEnabled, field.TypeBool, value)
+	}
+	if value, ok := _u.mutation.SecurityPromptAuditEnabled(); ok {
+		_spec.SetField(group.FieldSecurityPromptAuditEnabled, field.TypeBool, value)
+	}
+	if value, ok := _u.mutation.SecurityCyberSessionBlockEnabled(); ok {
+		_spec.SetField(group.FieldSecurityCyberSessionBlockEnabled, field.TypeBool, value)
 	}
 	if _u.mutation.APIKeysCleared() {
 		edge := &sqlgraph.EdgeSpec{
@@ -3597,6 +3648,48 @@ func (_u *GroupUpdateOne) SetNillableSecurityProtectionEnabled(v *bool) *GroupUp
 	return _u
 }
 
+// SetSecurityContentAuditEnabled sets the "security_content_audit_enabled" field.
+func (_u *GroupUpdateOne) SetSecurityContentAuditEnabled(v bool) *GroupUpdateOne {
+	_u.mutation.SetSecurityContentAuditEnabled(v)
+	return _u
+}
+
+// SetNillableSecurityContentAuditEnabled sets the "security_content_audit_enabled" field if the given value is not nil.
+func (_u *GroupUpdateOne) SetNillableSecurityContentAuditEnabled(v *bool) *GroupUpdateOne {
+	if v != nil {
+		_u.SetSecurityContentAuditEnabled(*v)
+	}
+	return _u
+}
+
+// SetSecurityPromptAuditEnabled sets the "security_prompt_audit_enabled" field.
+func (_u *GroupUpdateOne) SetSecurityPromptAuditEnabled(v bool) *GroupUpdateOne {
+	_u.mutation.SetSecurityPromptAuditEnabled(v)
+	return _u
+}
+
+// SetNillableSecurityPromptAuditEnabled sets the "security_prompt_audit_enabled" field if the given value is not nil.
+func (_u *GroupUpdateOne) SetNillableSecurityPromptAuditEnabled(v *bool) *GroupUpdateOne {
+	if v != nil {
+		_u.SetSecurityPromptAuditEnabled(*v)
+	}
+	return _u
+}
+
+// SetSecurityCyberSessionBlockEnabled sets the "security_cyber_session_block_enabled" field.
+func (_u *GroupUpdateOne) SetSecurityCyberSessionBlockEnabled(v bool) *GroupUpdateOne {
+	_u.mutation.SetSecurityCyberSessionBlockEnabled(v)
+	return _u
+}
+
+// SetNillableSecurityCyberSessionBlockEnabled sets the "security_cyber_session_block_enabled" field if the given value is not nil.
+func (_u *GroupUpdateOne) SetNillableSecurityCyberSessionBlockEnabled(v *bool) *GroupUpdateOne {
+	if v != nil {
+		_u.SetSecurityCyberSessionBlockEnabled(*v)
+	}
+	return _u
+}
+
 // AddAPIKeyIDs adds the "api_keys" edge to the APIKey entity by IDs.
 func (_u *GroupUpdateOne) AddAPIKeyIDs(ids ...int64) *GroupUpdateOne {
 	_u.mutation.AddAPIKeyIDs(ids...)
@@ -4346,6 +4439,15 @@ func (_u *GroupUpdateOne) sqlSave(ctx context.Context) (_node *Group, err error)
 	}
 	if value, ok := _u.mutation.SecurityProtectionEnabled(); ok {
 		_spec.SetField(group.FieldSecurityProtectionEnabled, field.TypeBool, value)
+	}
+	if value, ok := _u.mutation.SecurityContentAuditEnabled(); ok {
+		_spec.SetField(group.FieldSecurityContentAuditEnabled, field.TypeBool, value)
+	}
+	if value, ok := _u.mutation.SecurityPromptAuditEnabled(); ok {
+		_spec.SetField(group.FieldSecurityPromptAuditEnabled, field.TypeBool, value)
+	}
+	if value, ok := _u.mutation.SecurityCyberSessionBlockEnabled(); ok {
+		_spec.SetField(group.FieldSecurityCyberSessionBlockEnabled, field.TypeBool, value)
 	}
 	if _u.mutation.APIKeysCleared() {
 		edge := &sqlgraph.EdgeSpec{

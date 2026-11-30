@@ -118,13 +118,13 @@ func TestOrderedGroupRoutesNeverRetryPolicyOrQuotaErrors(t *testing.T) {
 func TestOrderedGroupRoutesStopAfterAuditRejection(t *testing.T) {
 	groups := orderedTestGroups()
 	enabled := true
-	groups[0].SecurityProtectionEnabled = &enabled
+	groups[0].SecurityProtection.ContentAudit = &enabled
 	calls := 0
 	engine := orderedTestEngine(t, groups, func(c *gin.Context) {
 		calls++
 		key, ok := middleware.GetAPIKeyFromContext(c)
 		require.True(t, ok)
-		require.True(t, key.RequiresGroupProtection())
+		require.True(t, key.GroupProtection().ContentAuditEnabled())
 		service.MarkAPIKeyGroupRouteAuditRejected(c.Request.Context())
 		c.JSON(http.StatusServiceUnavailable, gin.H{"error": gin.H{"type": "api_error", "message": "Audit unavailable"}})
 	})

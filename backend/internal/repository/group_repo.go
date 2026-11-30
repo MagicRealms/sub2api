@@ -139,7 +139,9 @@ func createGroupRecord(ctx context.Context, client *dbent.Client, groupIn *servi
 		SetAllowLive(groupIn.AllowLive).
 		SetForceOpenaiFast(groupIn.ForceOpenAIFast).
 		SetForceOpenaiUltrafast(groupIn.ForceOpenAIUltrafast).
-		SetNillableSecurityProtectionEnabled(groupIn.SecurityProtectionEnabled).
+		SetNillableSecurityContentAuditEnabled(groupIn.SecurityProtection.ContentAudit).
+		SetNillableSecurityPromptAuditEnabled(groupIn.SecurityProtection.PromptAudit).
+		SetNillableSecurityCyberSessionBlockEnabled(groupIn.SecurityProtection.CyberSessionBlock).
 		SetFreeOpenaiFast(groupIn.FreeOpenAIFast).
 		SetRequireOauthOnly(groupIn.RequireOAuthOnly).
 		SetRequirePrivacySet(groupIn.RequirePrivacySet).
@@ -185,6 +187,7 @@ func createGroupRecord(ctx context.Context, client *dbent.Client, groupIn *servi
 	groupIn.ID = created.ID
 	groupIn.CreatedAt = created.CreatedAt
 	groupIn.UpdatedAt = created.UpdatedAt
+	groupIn.SecurityProtection = groupSecurityProtectionFromEntity(created)
 	return nil
 }
 
@@ -343,7 +346,9 @@ func (r *groupRepository) Update(ctx context.Context, groupIn *service.Group) er
 		SetAllowLive(groupIn.AllowLive).
 		SetForceOpenaiFast(groupIn.ForceOpenAIFast).
 		SetForceOpenaiUltrafast(groupIn.ForceOpenAIUltrafast).
-		SetNillableSecurityProtectionEnabled(groupIn.SecurityProtectionEnabled).
+		SetNillableSecurityContentAuditEnabled(groupIn.SecurityProtection.ContentAudit).
+		SetNillableSecurityPromptAuditEnabled(groupIn.SecurityProtection.PromptAudit).
+		SetNillableSecurityCyberSessionBlockEnabled(groupIn.SecurityProtection.CyberSessionBlock).
 		SetFreeOpenaiFast(groupIn.FreeOpenAIFast).
 		SetRequireOauthOnly(groupIn.RequireOAuthOnly).
 		SetRequirePrivacySet(groupIn.RequirePrivacySet).
@@ -474,7 +479,7 @@ func (r *groupRepository) Update(ctx context.Context, groupIn *service.Group) er
 	}
 	groupIn.UpdatedAt = updated.UpdatedAt
 	groupIn.ExcludeFromOps = &updated.ExcludeFromOps
-	groupIn.SecurityProtectionEnabled = &updated.SecurityProtectionEnabled
+	groupIn.SecurityProtection = groupSecurityProtectionFromEntity(updated)
 	if err := enqueueSchedulerOutbox(ctx, r.sql, service.SchedulerOutboxEventGroupChanged, nil, &groupIn.ID, nil); err != nil {
 		logger.LegacyPrintf("repository.group", "[SchedulerOutbox] enqueue group update failed: group=%d err=%v", groupIn.ID, err)
 	}

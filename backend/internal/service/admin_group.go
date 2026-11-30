@@ -629,7 +629,7 @@ func (s *adminServiceImpl) CreateGroup(ctx context.Context, input *CreateGroupIn
 		AllowLive:                       input.AllowLive,
 		ForceOpenAIFast:                 input.ForceOpenAIFast,
 		ForceOpenAIUltrafast:            input.ForceOpenAIUltrafast,
-		SecurityProtectionEnabled:       &input.SecurityProtectionEnabled,
+		SecurityProtection:              input.SecurityProtection,
 		FreeOpenAIFast:                  input.FreeOpenAIFast,
 		RequireOAuthOnly:                input.RequireOAuthOnly,
 		RequirePrivacySet:               input.RequirePrivacySet,
@@ -1039,7 +1039,7 @@ func (s *adminServiceImpl) UpdateGroup(ctx context.Context, id int64, input *Upd
 		group.StrictPriorityEnabled = input.StrictPriorityEnabled
 	}
 	group.ExcludeFromOps = input.ExcludeFromOps
-	group.SecurityProtectionEnabled = input.SecurityProtectionEnabled
+	group.SecurityProtection = input.SecurityProtection
 	if input.DefaultMappedModel != nil {
 		group.DefaultMappedModel = *input.DefaultMappedModel
 	}

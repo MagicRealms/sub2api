@@ -949,8 +949,27 @@ export default {
         status: '状态',
         excludeFromOps: '不计入运维管理',
         excludeFromOpsHint: '开启后，本分组的请求和错误不参与运维汇总。可在运维管理中单独选择本分组查看。',
-        securityProtection: '启用防护',
-        securityProtectionHint: '对本组执行已配置的请求前内容审核和适用的 Cyber 会话屏蔽。配置可用节点后同步审计提示词。全站规则照常生效。',
+        securityProtection: '分组防护',
+        securityProtectionHint: '分别控制本组的防护。站级规则按原有范围生效。',
+        securityProtectionAll: '全部分组防护',
+        securityProtectionCount: '已开启 {count}/{total}',
+        securityProtectionConfigure: '配置',
+        securityProtectionOptions: {
+          content_audit: {
+            label: '内容审核',
+            hint: '转发前应用已配置的内容审核规则。',
+            configure: '配置内容审核'
+          },
+          prompt_audit: {
+            label: '提示词审计',
+            hint: '配置可用审计节点后，在转发前同步检查提示词。',
+            configure: '配置提示词审计'
+          },
+          cyber_session_block: {
+            label: 'Cyber 会话自动屏蔽',
+            hint: 'OpenAI 上游触发 Cyber 策略后，按站内设置的时长屏蔽该会话。'
+          }
+        },
         exclusive: '专属分组',
         nameLabel: '分组名称',
         namePlaceholder: '请输入分组名称',

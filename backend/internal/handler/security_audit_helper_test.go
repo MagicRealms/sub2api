@@ -166,13 +166,15 @@ func TestSecurityAuditAppliesProtectedGroupAndMarksRejection(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	c, _ := gin.CreateTestContext(httptest.NewRecorder())
 	protected := true
-	group := &service.Group{ID: 3, SecurityProtectionEnabled: &protected}
+	group := &service.Group{ID: 3, SecurityProtection: service.GroupSecurityProtection{PromptAudit: &protected}}
 	key := &service.APIKey{ID: 2, GroupID: &group.ID, Group: group}
 	req := httptest.NewRequest(http.MethodPost, "/v1/responses", nil)
 	c.Request = req.WithContext(service.WithAPIKeyGroupRoute(req.Context(), key.ID, group, group))
 	subject := middleware2.AuthSubject{UserID: 7}
 	body := []byte(`{"input":"benign test input"}`)
-	require.True(t, buildSecurityAuditRequest(c, key, subject, "openai_responses", "gpt-test", body, "http").GroupProtectionEnabled)
+	request := buildSecurityAuditRequest(c, key, subject, "openai_responses", "gpt-test", body, "http")
+	require.True(t, request.GroupPromptAuditEnabled)
+	require.False(t, request.GroupContentAuditEnabled)
 
 	engine := &turnCountingEngine{
 		mode:      securityaudit.ModeBlocking,

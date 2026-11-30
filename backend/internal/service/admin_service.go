@@ -285,11 +285,11 @@ type CreateGroupInput struct {
 	// 无效请求兜底分组 ID（仅 anthropic 平台使用）
 	FallbackGroupIDOnInvalidRequest *int64
 	// 模型路由配置（仅 anthropic 平台使用）
-	ModelRouting              map[string][]int64
-	ModelRoutingEnabled       bool // 是否启用模型路由
-	StrictPriorityEnabled     bool
-	SecurityProtectionEnabled bool
-	MCPXMLInject              *bool
+	ModelRouting          map[string][]int64
+	ModelRoutingEnabled   bool // 是否启用模型路由
+	StrictPriorityEnabled bool
+	SecurityProtection    GroupSecurityProtection
+	MCPXMLInject          *bool
 	// 支持的模型系列（仅 antigravity 平台使用）
 	SupportedModelScopes []string
 	// OpenAI Messages 调度配置（仅 openai 平台使用）
@@ -371,12 +371,12 @@ type UpdateGroupInput struct {
 	// 无效请求兜底分组 ID（仅 anthropic 平台使用）
 	FallbackGroupIDOnInvalidRequest *int64
 	// 模型路由配置（仅 anthropic 平台使用）
-	ModelRouting              map[string][]int64
-	ModelRoutingEnabled       *bool // 是否启用模型路由
-	StrictPriorityEnabled     *bool
-	ExcludeFromOps            *bool
-	SecurityProtectionEnabled *bool
-	MCPXMLInject              *bool
+	ModelRouting          map[string][]int64
+	ModelRoutingEnabled   *bool // 是否启用模型路由
+	StrictPriorityEnabled *bool
+	ExcludeFromOps        *bool
+	SecurityProtection    GroupSecurityProtection
+	MCPXMLInject          *bool
 	// 支持的模型系列（仅 antigravity 平台使用）
 	SupportedModelScopes *[]string
 	// OpenAI Messages 调度配置（仅 openai 平台使用）

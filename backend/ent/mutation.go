@@ -22633,6 +22633,9 @@ type GroupMutation struct {
 	profit_safety_buffer                    *float64
 	addprofit_safety_buffer                 *float64
 	security_protection_enabled             *bool
+	security_content_audit_enabled          *bool
+	security_prompt_audit_enabled           *bool
+	security_cyber_session_block_enabled    *bool
 	clearedFields                           map[string]struct{}
 	api_keys                                map[int64]struct{}
 	removedapi_keys                         map[int64]struct{}
@@ -26248,6 +26251,114 @@ func (m *GroupMutation) ResetSecurityProtectionEnabled() {
 	m.security_protection_enabled = nil
 }
 
+// SetSecurityContentAuditEnabled sets the "security_content_audit_enabled" field.
+func (m *GroupMutation) SetSecurityContentAuditEnabled(b bool) {
+	m.security_content_audit_enabled = &b
+}
+
+// SecurityContentAuditEnabled returns the value of the "security_content_audit_enabled" field in the mutation.
+func (m *GroupMutation) SecurityContentAuditEnabled() (r bool, exists bool) {
+	v := m.security_content_audit_enabled
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldSecurityContentAuditEnabled returns the old "security_content_audit_enabled" field's value of the Group entity.
+// If the Group object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *GroupMutation) OldSecurityContentAuditEnabled(ctx context.Context) (v bool, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldSecurityContentAuditEnabled is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldSecurityContentAuditEnabled requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldSecurityContentAuditEnabled: %w", err)
+	}
+	return oldValue.SecurityContentAuditEnabled, nil
+}
+
+// ResetSecurityContentAuditEnabled resets all changes to the "security_content_audit_enabled" field.
+func (m *GroupMutation) ResetSecurityContentAuditEnabled() {
+	m.security_content_audit_enabled = nil
+}
+
+// SetSecurityPromptAuditEnabled sets the "security_prompt_audit_enabled" field.
+func (m *GroupMutation) SetSecurityPromptAuditEnabled(b bool) {
+	m.security_prompt_audit_enabled = &b
+}
+
+// SecurityPromptAuditEnabled returns the value of the "security_prompt_audit_enabled" field in the mutation.
+func (m *GroupMutation) SecurityPromptAuditEnabled() (r bool, exists bool) {
+	v := m.security_prompt_audit_enabled
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldSecurityPromptAuditEnabled returns the old "security_prompt_audit_enabled" field's value of the Group entity.
+// If the Group object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *GroupMutation) OldSecurityPromptAuditEnabled(ctx context.Context) (v bool, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldSecurityPromptAuditEnabled is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldSecurityPromptAuditEnabled requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldSecurityPromptAuditEnabled: %w", err)
+	}
+	return oldValue.SecurityPromptAuditEnabled, nil
+}
+
+// ResetSecurityPromptAuditEnabled resets all changes to the "security_prompt_audit_enabled" field.
+func (m *GroupMutation) ResetSecurityPromptAuditEnabled() {
+	m.security_prompt_audit_enabled = nil
+}
+
+// SetSecurityCyberSessionBlockEnabled sets the "security_cyber_session_block_enabled" field.
+func (m *GroupMutation) SetSecurityCyberSessionBlockEnabled(b bool) {
+	m.security_cyber_session_block_enabled = &b
+}
+
+// SecurityCyberSessionBlockEnabled returns the value of the "security_cyber_session_block_enabled" field in the mutation.
+func (m *GroupMutation) SecurityCyberSessionBlockEnabled() (r bool, exists bool) {
+	v := m.security_cyber_session_block_enabled
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldSecurityCyberSessionBlockEnabled returns the old "security_cyber_session_block_enabled" field's value of the Group entity.
+// If the Group object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *GroupMutation) OldSecurityCyberSessionBlockEnabled(ctx context.Context) (v bool, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldSecurityCyberSessionBlockEnabled is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldSecurityCyberSessionBlockEnabled requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldSecurityCyberSessionBlockEnabled: %w", err)
+	}
+	return oldValue.SecurityCyberSessionBlockEnabled, nil
+}
+
+// ResetSecurityCyberSessionBlockEnabled resets all changes to the "security_cyber_session_block_enabled" field.
+func (m *GroupMutation) ResetSecurityCyberSessionBlockEnabled() {
+	m.security_cyber_session_block_enabled = nil
+}
+
 // AddAPIKeyIDs adds the "api_keys" edge to the APIKey entity by ids.
 func (m *GroupMutation) AddAPIKeyIDs(ids ...int64) {
 	if m.api_keys == nil {
@@ -26606,7 +26717,7 @@ func (m *GroupMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *GroupMutation) Fields() []string {
-	fields := make([]string, 0, 72)
+	fields := make([]string, 0, 75)
 	if m.created_at != nil {
 		fields = append(fields, group.FieldCreatedAt)
 	}
@@ -26823,6 +26934,15 @@ func (m *GroupMutation) Fields() []string {
 	if m.security_protection_enabled != nil {
 		fields = append(fields, group.FieldSecurityProtectionEnabled)
 	}
+	if m.security_content_audit_enabled != nil {
+		fields = append(fields, group.FieldSecurityContentAuditEnabled)
+	}
+	if m.security_prompt_audit_enabled != nil {
+		fields = append(fields, group.FieldSecurityPromptAuditEnabled)
+	}
+	if m.security_cyber_session_block_enabled != nil {
+		fields = append(fields, group.FieldSecurityCyberSessionBlockEnabled)
+	}
 	return fields
 }
 
@@ -26975,6 +27095,12 @@ func (m *GroupMutation) Field(name string) (ent.Value, bool) {
 		return m.ProfitSafetyBuffer()
 	case group.FieldSecurityProtectionEnabled:
 		return m.SecurityProtectionEnabled()
+	case group.FieldSecurityContentAuditEnabled:
+		return m.SecurityContentAuditEnabled()
+	case group.FieldSecurityPromptAuditEnabled:
+		return m.SecurityPromptAuditEnabled()
+	case group.FieldSecurityCyberSessionBlockEnabled:
+		return m.SecurityCyberSessionBlockEnabled()
 	}
 	return nil, false
 }
@@ -27128,6 +27254,12 @@ func (m *GroupMutation) OldField(ctx context.Context, name string) (ent.Value, e
 		return m.OldProfitSafetyBuffer(ctx)
 	case group.FieldSecurityProtectionEnabled:
 		return m.OldSecurityProtectionEnabled(ctx)
+	case group.FieldSecurityContentAuditEnabled:
+		return m.OldSecurityContentAuditEnabled(ctx)
+	case group.FieldSecurityPromptAuditEnabled:
+		return m.OldSecurityPromptAuditEnabled(ctx)
+	case group.FieldSecurityCyberSessionBlockEnabled:
+		return m.OldSecurityCyberSessionBlockEnabled(ctx)
 	}
 	return nil, fmt.Errorf("unknown Group field %s", name)
 }
@@ -27640,6 +27772,27 @@ func (m *GroupMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetSecurityProtectionEnabled(v)
+		return nil
+	case group.FieldSecurityContentAuditEnabled:
+		v, ok := value.(bool)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetSecurityContentAuditEnabled(v)
+		return nil
+	case group.FieldSecurityPromptAuditEnabled:
+		v, ok := value.(bool)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetSecurityPromptAuditEnabled(v)
+		return nil
+	case group.FieldSecurityCyberSessionBlockEnabled:
+		v, ok := value.(bool)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetSecurityCyberSessionBlockEnabled(v)
 		return nil
 	}
 	return fmt.Errorf("unknown Group field %s", name)
@@ -28373,6 +28526,15 @@ func (m *GroupMutation) ResetField(name string) error {
 		return nil
 	case group.FieldSecurityProtectionEnabled:
 		m.ResetSecurityProtectionEnabled()
+		return nil
+	case group.FieldSecurityContentAuditEnabled:
+		m.ResetSecurityContentAuditEnabled()
+		return nil
+	case group.FieldSecurityPromptAuditEnabled:
+		m.ResetSecurityPromptAuditEnabled()
+		return nil
+	case group.FieldSecurityCyberSessionBlockEnabled:
+		m.ResetSecurityCyberSessionBlockEnabled()
 		return nil
 	}
 	return fmt.Errorf("unknown Group field %s", name)

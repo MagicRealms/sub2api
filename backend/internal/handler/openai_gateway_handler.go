@@ -4550,7 +4550,7 @@ func (h *OpenAIGatewayHandler) recordCyberPolicyIfMarked(c *gin.Context, apiKey 
 		CreatedAt:       time.Now(),
 	}
 	cyberLogOnly := h.cyberPolicyLogOnly(c, apiKey)
-	groupProtectionEnabled := apiKey.RequiresGroupProtection()
+	groupCyberSessionBlock := apiKey.GroupProtection().CyberSessionBlockEnabled()
 	if gwSvc != nil && apiKey != nil && !cyberLogOnly {
 		block := buildCyberSessionBlock(apiKey.ID, c, cyberBlockBody)
 		if len(block.Keys) > 0 {
@@ -4564,7 +4564,7 @@ func (h *OpenAIGatewayHandler) recordCyberPolicyIfMarked(c *gin.Context, apiKey 
 		defer cancel()
 		if cmSvc != nil {
 			cmSvc.RecordCyberPolicyEvent(ctx, service.CyberPolicyRecordInput{
-				GroupProtectionEnabled: groupProtectionEnabled,
+				GroupProtectionEnabled: groupCyberSessionBlock,
 				LogOnly:                cyberLogOnly,
 				RequestID:              requestID,
 				UserID:                 userID,

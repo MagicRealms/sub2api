@@ -97,11 +97,11 @@ func TestPromptServiceGroupProtectionIsAdditive(t *testing.T) {
 	svc := &PromptService{config: store, evaluator: newGuardEvaluator(scanner, nil, NewAtomicMetrics(), 2, 2)}
 	coordinator := NewCoordinator(nil, svc)
 	ctx := context.Background()
-	req := Request{Protocol: "openai_chat_completions", Body: []byte(`{"messages":[{"role":"user","content":"hello"}]}`)}
+	req := Request{GroupContentAuditEnabled: true, Protocol: "openai_chat_completions", Body: []byte(`{"messages":[{"role":"user","content":"hello"}]}`)}
 
 	require.True(t, coordinator.Check(ctx, req).AllowNextStage)
 	require.Empty(t, scanner.calls)
-	req.GroupProtectionEnabled = true
+	req.GroupPromptAuditEnabled = true
 	require.True(t, coordinator.Check(ctx, req).AllowNextStage)
 	require.Equal(t, []string{"test-node"}, scanner.calls)
 
@@ -114,7 +114,7 @@ func TestPromptServiceGroupProtectionIsAdditive(t *testing.T) {
 
 	store.cfg = cfg
 	store.cfg.RiskControlEnabled, store.cfg.Enabled, store.cfg.BlockingEnabled, store.cfg.AllGroups = true, true, true, true
-	req.GroupProtectionEnabled = false
+	req.GroupPromptAuditEnabled = false
 	require.True(t, coordinator.Check(ctx, req).AllowNextStage)
 	require.Equal(t, []string{"test-node", "test-node"}, scanner.calls)
 }

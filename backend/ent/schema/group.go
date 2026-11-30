@@ -324,6 +324,15 @@ func (Group) Fields() []ent.Field {
 		field.Bool("security_protection_enabled").
 			Default(false).
 			Comment("Enable additional request protection for this group"),
+		field.Bool("security_content_audit_enabled").
+			Default(true).
+			Comment("Enable group content audit before forwarding"),
+		field.Bool("security_prompt_audit_enabled").
+			Default(true).
+			Comment("Enable synchronous prompt audit for this group when configured"),
+		field.Bool("security_cyber_session_block_enabled").
+			Default(true).
+			Comment("Enable local Cyber session blocking for this group"),
 	}
 }
 

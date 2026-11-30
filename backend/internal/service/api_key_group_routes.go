@@ -19,9 +19,12 @@ type groupRoutePolicyRepository interface {
 	GetByIDsLite(context.Context, []int64) ([]*Group, error)
 }
 
-// RequiresGroupProtection uses the server-resolved group on the authenticated key.
-func (k *APIKey) RequiresGroupProtection() bool {
-	return k != nil && k.Group.IsSecurityProtectionEnabled()
+// GroupProtection uses the server-resolved group on the authenticated key.
+func (k *APIKey) GroupProtection() GroupSecurityProtection {
+	if k == nil || k.Group == nil {
+		return GroupSecurityProtection{}
+	}
+	return k.Group.SecurityProtection
 }
 
 func (k *APIKey) OrderedGroupIDs() []int64 {

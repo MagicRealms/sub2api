@@ -973,8 +973,27 @@ export default {
         status: 'Status',
         excludeFromOps: 'Exclude from operations totals',
         excludeFromOpsHint: 'Omit this group’s requests and errors from operations totals. Select the group in Operations to view its records.',
-        securityProtection: 'Enable protection',
-        securityProtectionHint: 'Apply the configured pre-request moderation and eligible Cyber session blocking to this group. Prompt checks run synchronously when a node is available. Site-wide rules still apply.',
+        securityProtection: 'Group protection',
+        securityProtectionHint: 'Control protection for this group. Site-wide rules still apply within their configured scope.',
+        securityProtectionAll: 'All group protections',
+        securityProtectionCount: '{count}/{total} enabled',
+        securityProtectionConfigure: 'Configure',
+        securityProtectionOptions: {
+          content_audit: {
+            label: 'Content moderation',
+            hint: 'Apply the configured moderation rules before forwarding requests.',
+            configure: 'Configure content moderation'
+          },
+          prompt_audit: {
+            label: 'Prompt audit',
+            hint: 'Check prompts synchronously before forwarding when an audit node is available.',
+            configure: 'Configure prompt audit'
+          },
+          cyber_session_block: {
+            label: 'Cyber session auto-block',
+            hint: 'Block the session for the configured duration when OpenAI reports a Cyber policy hit.'
+          }
+        },
         exclusive: 'Exclusive Group',
         nameLabel: 'Group Name',
         namePlaceholder: 'Enter group name',

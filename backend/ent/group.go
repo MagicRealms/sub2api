@@ -164,6 +164,12 @@ type Group struct {
 	ProfitSafetyBuffer float64 `json:"profit_safety_buffer,omitempty"`
 	// Enable additional request protection for this group
 	SecurityProtectionEnabled bool `json:"security_protection_enabled,omitempty"`
+	// Enable group content audit before forwarding
+	SecurityContentAuditEnabled bool `json:"security_content_audit_enabled,omitempty"`
+	// Enable synchronous prompt audit for this group when configured
+	SecurityPromptAuditEnabled bool `json:"security_prompt_audit_enabled,omitempty"`
+	// Enable local Cyber session blocking for this group
+	SecurityCyberSessionBlockEnabled bool `json:"security_cyber_session_block_enabled,omitempty"`
 	// Edges holds the relations/edges for other nodes in the graph.
 	// The values are being populated by the GroupQuery when eager-loading is set.
 	Edges        GroupEdges `json:"edges"`
@@ -272,7 +278,7 @@ func (*Group) scanValues(columns []string) ([]any, error) {
 		switch columns[i] {
 		case group.FieldI18n, group.FieldVideoModelPrices, group.FieldModelPricing, group.FieldModelRouting, group.FieldSupportedModelScopes, group.FieldMessagesDispatchModelConfig, group.FieldModelAllowlist, group.FieldCodexModelsManifestConfig, group.FieldReasoningEffortMappings:
 			values[i] = new([]byte)
-		case group.FieldPeakRateEnabled, group.FieldIsExclusive, group.FieldExcludeFromOps, group.FieldAllowImageGeneration, group.FieldAllowBatchImageGeneration, group.FieldImageCountBilling, group.FieldImageRateIndependent, group.FieldVideoRateIndependent, group.FieldLongContextPricingEnabled, group.FieldClaudeCodeOnly, group.FieldModelRoutingEnabled, group.FieldStrictPriorityEnabled, group.FieldMcpXMLInject, group.FieldAllowMessagesDispatch, group.FieldAllowLive, group.FieldForceOpenaiFast, group.FieldForceOpenaiUltrafast, group.FieldFreeOpenaiFast, group.FieldRequireOauthOnly, group.FieldRequirePrivacySet, group.FieldProfitControlEnabled, group.FieldSecurityProtectionEnabled:
+		case group.FieldPeakRateEnabled, group.FieldIsExclusive, group.FieldExcludeFromOps, group.FieldAllowImageGeneration, group.FieldAllowBatchImageGeneration, group.FieldImageCountBilling, group.FieldImageRateIndependent, group.FieldVideoRateIndependent, group.FieldLongContextPricingEnabled, group.FieldClaudeCodeOnly, group.FieldModelRoutingEnabled, group.FieldStrictPriorityEnabled, group.FieldMcpXMLInject, group.FieldAllowMessagesDispatch, group.FieldAllowLive, group.FieldForceOpenaiFast, group.FieldForceOpenaiUltrafast, group.FieldFreeOpenaiFast, group.FieldRequireOauthOnly, group.FieldRequirePrivacySet, group.FieldProfitControlEnabled, group.FieldSecurityProtectionEnabled, group.FieldSecurityContentAuditEnabled, group.FieldSecurityPromptAuditEnabled, group.FieldSecurityCyberSessionBlockEnabled:
 			values[i] = new(sql.NullBool)
 		case group.FieldRateMultiplier, group.FieldPeakRateMultiplier, group.FieldDailyLimitUsd, group.FieldWeeklyLimitUsd, group.FieldMonthlyLimitUsd, group.FieldImageRateMultiplier, group.FieldImagePrice1k, group.FieldImagePrice2k, group.FieldImagePrice4k, group.FieldBatchImageDiscountMultiplier, group.FieldBatchImageHoldMultiplier, group.FieldVideoRateMultiplier, group.FieldVideoPrice480p, group.FieldVideoPrice720p, group.FieldVideoPrice1080p, group.FieldWebSearchPricePerCall, group.FieldSearchPricePer1k, group.FieldAudioRealtimePricePerMin, group.FieldAudioTtsPricePerMillionChars, group.FieldAudioSttPricePerHour, group.FieldProfitMinMargin, group.FieldProfitSafetyBuffer:
 			values[i] = new(sql.NullFloat64)
@@ -773,6 +779,24 @@ func (_m *Group) assignValues(columns []string, values []any) error {
 			} else if value.Valid {
 				_m.SecurityProtectionEnabled = value.Bool
 			}
+		case group.FieldSecurityContentAuditEnabled:
+			if value, ok := values[i].(*sql.NullBool); !ok {
+				return fmt.Errorf("unexpected type %T for field security_content_audit_enabled", values[i])
+			} else if value.Valid {
+				_m.SecurityContentAuditEnabled = value.Bool
+			}
+		case group.FieldSecurityPromptAuditEnabled:
+			if value, ok := values[i].(*sql.NullBool); !ok {
+				return fmt.Errorf("unexpected type %T for field security_prompt_audit_enabled", values[i])
+			} else if value.Valid {
+				_m.SecurityPromptAuditEnabled = value.Bool
+			}
+		case group.FieldSecurityCyberSessionBlockEnabled:
+			if value, ok := values[i].(*sql.NullBool); !ok {
+				return fmt.Errorf("unexpected type %T for field security_cyber_session_block_enabled", values[i])
+			} else if value.Valid {
+				_m.SecurityCyberSessionBlockEnabled = value.Bool
+			}
 		default:
 			_m.selectValues.Set(columns[i], values[i])
 		}
@@ -1104,6 +1128,15 @@ func (_m *Group) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("security_protection_enabled=")
 	builder.WriteString(fmt.Sprintf("%v", _m.SecurityProtectionEnabled))
+	builder.WriteString(", ")
+	builder.WriteString("security_content_audit_enabled=")
+	builder.WriteString(fmt.Sprintf("%v", _m.SecurityContentAuditEnabled))
+	builder.WriteString(", ")
+	builder.WriteString("security_prompt_audit_enabled=")
+	builder.WriteString(fmt.Sprintf("%v", _m.SecurityPromptAuditEnabled))
+	builder.WriteString(", ")
+	builder.WriteString("security_cyber_session_block_enabled=")
+	builder.WriteString(fmt.Sprintf("%v", _m.SecurityCyberSessionBlockEnabled))
 	builder.WriteByte(')')
 	return builder.String()
 }

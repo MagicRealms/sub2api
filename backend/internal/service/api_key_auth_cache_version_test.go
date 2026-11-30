@@ -11,7 +11,8 @@ import (
 func TestAPIKeyAuthSnapshotGroupProtectionRoundTrip(t *testing.T) {
 	key := profitAuthTestAPIKey()
 	enabled := true
-	key.Group.SecurityProtectionEnabled = &enabled
+	disabled := false
+	key.Group.SecurityProtection = (GroupSecurityProtection{ContentAudit: &enabled, CyberSessionBlock: &enabled}).WithDefault(&disabled)
 	apiKeys := &APIKeyService{}
 
 	encoded, err := json.Marshal(APIKeyAuthCacheEntry{Snapshot: apiKeys.snapshotFromAPIKey(context.Background(), key)})
@@ -21,9 +22,12 @@ func TestAPIKeyAuthSnapshotGroupProtectionRoundTrip(t *testing.T) {
 	restored, used, err := apiKeys.applyAuthCacheEntry(key.Key, &cached)
 	require.NoError(t, err)
 	require.True(t, used)
-	require.True(t, restored.RequiresGroupProtection())
+	require.True(t, restored.GroupProtection().ContentAuditEnabled())
+	require.False(t, restored.GroupProtection().PromptAuditEnabled())
+	require.True(t, restored.GroupProtection().CyberSessionBlockEnabled())
+	require.Equal(t, &disabled, restored.GroupProtection().PromptAudit)
 
-	cached.Snapshot.Version = 29
+	cached.Snapshot.Version = 30
 	restored, used, err = apiKeys.applyAuthCacheEntry(key.Key, &cached)
 	require.NoError(t, err)
 	require.False(t, used)

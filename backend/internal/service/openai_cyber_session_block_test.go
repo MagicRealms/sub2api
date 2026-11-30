@@ -296,7 +296,11 @@ func TestCyberSessionBlockGroupProtectionWithSiteSettingOff(t *testing.T) {
 	}
 	ctx := context.Background()
 	enabled := true
-	key := &APIKey{ID: 1, Group: &Group{SecurityProtectionEnabled: &enabled}}
+	key := &APIKey{ID: 1, Group: &Group{SecurityProtection: GroupSecurityProtection{PromptAudit: &enabled, ContentAudit: &enabled}}}
+	blocking, _ := svc.CyberSessionBlockRuntime(ctx, key)
+	require.False(t, blocking)
+
+	key.Group.SecurityProtection.CyberSessionBlock = &enabled
 	c, body := newCyberBlockTestCtx(map[string]string{"session_id": "group-protection-test"}, `{}`)
 	explicitKey := CyberSessionExplicitBlockKey(key.ID, c, body)
 	block := CyberSessionBlock{APIKeyID: key.ID, Keys: []string{explicitKey}}

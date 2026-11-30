@@ -1,6 +1,7 @@
 package service
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"math"
@@ -91,9 +92,8 @@ type Group struct {
 	// StrictPriorityEnabled is nil for legacy groups that still use the global group-ID list.
 	StrictPriorityEnabled *bool
 	// ExcludeFromOps is nil when an update leaves the existing value in place.
-	ExcludeFromOps *bool
-	// SecurityProtectionEnabled is nil when an update preserves the stored policy.
-	SecurityProtectionEnabled *bool
+	ExcludeFromOps     *bool
+	SecurityProtection GroupSecurityProtection
 
 	// MCP XML 协议注入开关（仅 antigravity 平台使用）
 	MCPXMLInject bool
@@ -151,8 +151,36 @@ type Group struct {
 	FallbackAccountCount    int64
 }
 
-func (g *Group) IsSecurityProtectionEnabled() bool {
-	return g != nil && g.SecurityProtectionEnabled != nil && *g.SecurityProtectionEnabled
+// GroupSecurityProtection uses nil fields to preserve the stored values on update
+// and to use the storage defaults on create.
+type GroupSecurityProtection struct {
+	ContentAudit      *bool `json:"content_audit,omitempty"`
+	PromptAudit       *bool `json:"prompt_audit,omitempty"`
+	CyberSessionBlock *bool `json:"cyber_session_block,omitempty"`
+}
+
+func (p GroupSecurityProtection) WithDefault(enabled *bool) GroupSecurityProtection {
+	return GroupSecurityProtection{
+		ContentAudit:      cmp.Or(p.ContentAudit, enabled),
+		PromptAudit:       cmp.Or(p.PromptAudit, enabled),
+		CyberSessionBlock: cmp.Or(p.CyberSessionBlock, enabled),
+	}
+}
+
+func (p GroupSecurityProtection) ContentAuditEnabled() bool {
+	return p.ContentAudit != nil && *p.ContentAudit
+}
+
+func (p GroupSecurityProtection) PromptAuditEnabled() bool {
+	return p.PromptAudit != nil && *p.PromptAudit
+}
+
+func (p GroupSecurityProtection) CyberSessionBlockEnabled() bool {
+	return p.CyberSessionBlock != nil && *p.CyberSessionBlock
+}
+
+func (p GroupSecurityProtection) AnyEnabled() bool {
+	return p.ContentAuditEnabled() || p.PromptAuditEnabled() || p.CyberSessionBlockEnabled()
 }
 
 // IsGroupBindableInSimpleMode is the shared policy for groups that may be

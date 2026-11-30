@@ -616,6 +616,10 @@
           <p class="input-hint">{{ t("admin.groups.copyAccounts.hint") }}</p>
         </div>
         <template v-if="!authStore.isSimpleMode">
+        <GroupSecurityProtectionFields
+          v-model="createForm.security_protection"
+          id-prefix="create-group"
+        />
         <div>
           <label class="input-label">{{
             t("admin.groups.form.rateMultiplier")
@@ -2386,31 +2390,10 @@
           <label class="input-label">{{ t("admin.groups.form.status") }}</label>
           <Select v-model="editForm.status" :options="editStatusOptions" />
         </div>
-        <div class="flex items-start justify-between gap-3">
-          <div>
-            <label for="edit-group-security-protection" class="input-label">
-              {{ t("admin.groups.form.securityProtection") }}
-            </label>
-            <p id="edit-group-security-protection-hint" class="input-hint">
-              {{ t("admin.groups.form.securityProtectionHint") }}
-            </p>
-            <div v-if="editForm.security_protection_enabled" class="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs">
-              <RouterLink to="/admin/risk-control" target="_blank" rel="noopener" class="font-medium text-primary-600 hover:underline dark:text-primary-400">
-                {{ t("nav.contentModeration") }}
-              </RouterLink>
-              <RouterLink to="/admin/prompt-audit" target="_blank" rel="noopener" class="font-medium text-primary-600 hover:underline dark:text-primary-400">
-                {{ t("nav.promptAudit") }}
-              </RouterLink>
-            </div>
-          </div>
-          <Toggle
-            id="edit-group-security-protection"
-            v-model="editForm.security_protection_enabled"
-            class="shrink-0"
-            :aria-label="t('admin.groups.form.securityProtection')"
-            aria-describedby="edit-group-security-protection-hint"
-          />
-        </div>
+        <GroupSecurityProtectionFields
+          v-model="editForm.security_protection"
+          id-prefix="edit-group"
+        />
         <div class="flex items-start justify-between gap-3">
           <div>
             <label for="edit-group-exclude-from-ops" class="input-label">
@@ -4411,6 +4394,7 @@ import type {
   CompositeRouteMatchType,
   GroupI18n,
   GroupPlatform,
+  GroupSecurityProtection,
   SubscriptionType,
 } from "@/types";
 import {
@@ -4431,6 +4415,7 @@ import PlatformIcon from "@/components/common/PlatformIcon.vue";
 import { platformLabel } from "@/utils/platformColors";
 import Icon from "@/components/icons/Icon.vue";
 import GroupI18nField from "@/components/admin/group/GroupI18nField.vue";
+import GroupSecurityProtectionFields from "@/components/admin/group/GroupSecurityProtectionFields.vue";
 import GroupRateMultipliersModal from "@/components/admin/group/GroupRateMultipliersModal.vue";
 import GroupRPMOverridesModal from "@/components/admin/group/GroupRPMOverridesModal.vue";
 import GroupCapacityBadge from "@/components/common/GroupCapacityBadge.vue";
@@ -5074,6 +5059,21 @@ const submitEditAllowlistCustomEntry = () => {
   }
 };
 
+const defaultGroupSecurityProtection: GroupSecurityProtection = {
+  content_audit: true,
+  prompt_audit: true,
+  cyber_session_block: true,
+};
+
+const readGroupSecurityProtection = (group: AdminGroup): GroupSecurityProtection => {
+  const legacyValue = group.security_protection_enabled ?? true;
+  return {
+    content_audit: group.security_protection?.content_audit ?? legacyValue,
+    prompt_audit: group.security_protection?.prompt_audit ?? legacyValue,
+    cyber_session_block: group.security_protection?.cyber_session_block ?? legacyValue,
+  };
+};
+
 const createForm = reactive({
   name: "",
   description: "",
@@ -5081,6 +5081,7 @@ const createForm = reactive({
   platform: "anthropic" as GroupPlatform,
   rate_multiplier: 1.0,
   is_exclusive: false,
+  security_protection: { ...defaultGroupSecurityProtection },
   subscription_type: "standard" as SubscriptionType,
   daily_limit_usd: null as number | null,
   weekly_limit_usd: null as number | null,
@@ -5451,7 +5452,7 @@ const editForm = reactive({
   is_exclusive: false,
   status: "active" as "active" | "inactive",
   exclude_from_ops: false,
-  security_protection_enabled: false,
+  security_protection: { ...defaultGroupSecurityProtection },
   subscription_type: "standard" as SubscriptionType,
   daily_limit_usd: null as number | null,
   weekly_limit_usd: null as number | null,
@@ -5930,6 +5931,7 @@ const closeCreateModal = () => {
   createForm.platform = "anthropic";
   createForm.rate_multiplier = 1.0;
   createForm.is_exclusive = false;
+  createForm.security_protection = { ...defaultGroupSecurityProtection };
   createForm.subscription_type = "standard";
   createForm.daily_limit_usd = null;
   createForm.weekly_limit_usd = null;
@@ -6226,7 +6228,7 @@ const handleEdit = async (group: AdminGroup) => {
   editForm.is_exclusive = group.is_exclusive;
   editForm.status = group.status;
   editForm.exclude_from_ops = group.exclude_from_ops ?? false;
-  editForm.security_protection_enabled = group.security_protection_enabled ?? false;
+  editForm.security_protection = readGroupSecurityProtection(group);
   editForm.subscription_type = group.subscription_type || "standard";
   editForm.daily_limit_usd = group.daily_limit_usd;
   editForm.weekly_limit_usd = group.weekly_limit_usd;
@@ -6425,15 +6427,20 @@ const handleUpdateGroup = async () => {
 
   submitting.value = true;
   try {
+    const savedProtection = readGroupSecurityProtection(editingGroup.value);
+    const protectionChanges: Partial<GroupSecurityProtection> = {};
+    for (const key of Object.keys(savedProtection) as (keyof GroupSecurityProtection)[]) {
+      if (editForm.security_protection[key] !== savedProtection[key]) {
+        protectionChanges[key] = editForm.security_protection[key];
+      }
+    }
     // 转换 fallback_group_id: null -> 0 (后端使用 0 表示清除)
     const payload = {
       ...editForm,
       exclude_from_ops: editForm.exclude_from_ops !== (editingGroup.value.exclude_from_ops ?? false)
         ? editForm.exclude_from_ops
         : undefined,
-      security_protection_enabled: editForm.security_protection_enabled !== (editingGroup.value.security_protection_enabled ?? false)
-        ? editForm.security_protection_enabled
-        : undefined,
+      security_protection: Object.keys(protectionChanges).length ? protectionChanges : undefined,
       force_openai_fast: normalizeGroupOpenAIFast(
         editForm.platform,
         editForm.force_openai_fast,
