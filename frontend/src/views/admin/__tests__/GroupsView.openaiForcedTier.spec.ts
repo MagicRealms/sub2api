@@ -180,6 +180,7 @@ const mountView = () =>
         ConfirmDialog: true,
         EmptyState: true,
         Select: true,
+        RouterLink: true,
         PlatformIcon: true,
         Icon: true,
         GroupCapacityBadge: true,
@@ -228,7 +229,7 @@ const submit = async (wrapper: ReturnType<typeof mountView>) => {
   return updateGroup.mock.calls[0][1];
 };
 
-describe("GroupsView OpenAI forced service tier", () => {
+describe("GroupsView group settings", () => {
   beforeEach(() => {
     localStorage.clear();
     listGroups.mockReset();
@@ -251,6 +252,18 @@ describe("GroupsView OpenAI forced service tier", () => {
 
     expect(isOn(wrapper, "fast")).toBe(false);
     expect(isOn(wrapper, "ultrafast")).toBe(false);
+
+    wrapper.unmount();
+  });
+
+  it.each([false, true])("saves group protection starting from %s", async (enabled) => {
+    const wrapper = await openEditDialog({ ...sourceGroup, security_protection_enabled: enabled });
+    const protection = wrapper.get("#edit-group-security-protection");
+    expect(protection.attributes("aria-checked")).toBe(String(enabled));
+
+    await protection.trigger("click");
+    expect(protection.attributes("aria-checked")).toBe(String(!enabled));
+    expect(await submit(wrapper)).toMatchObject({ security_protection_enabled: !enabled });
 
     wrapper.unmount();
   });

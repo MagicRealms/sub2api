@@ -1,6 +1,34 @@
 package service
 
-import "testing"
+import (
+	"context"
+	"encoding/json"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+)
+
+func TestAPIKeyAuthSnapshotGroupProtectionRoundTrip(t *testing.T) {
+	key := profitAuthTestAPIKey()
+	enabled := true
+	key.Group.SecurityProtectionEnabled = &enabled
+	apiKeys := &APIKeyService{}
+
+	encoded, err := json.Marshal(APIKeyAuthCacheEntry{Snapshot: apiKeys.snapshotFromAPIKey(context.Background(), key)})
+	require.NoError(t, err)
+	var cached APIKeyAuthCacheEntry
+	require.NoError(t, json.Unmarshal(encoded, &cached))
+	restored, used, err := apiKeys.applyAuthCacheEntry(key.Key, &cached)
+	require.NoError(t, err)
+	require.True(t, used)
+	require.True(t, restored.RequiresGroupProtection())
+
+	cached.Snapshot.Version = 29
+	restored, used, err = apiKeys.applyAuthCacheEntry(key.Key, &cached)
+	require.NoError(t, err)
+	require.False(t, used)
+	require.Nil(t, restored)
+}
 
 func TestAPIKeyService_RejectsV10AuthSnapshotWithoutModelAllowlist(t *testing.T) {
 	groupID := int64(9)

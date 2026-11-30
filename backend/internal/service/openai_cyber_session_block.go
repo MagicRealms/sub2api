@@ -77,22 +77,22 @@ func (s *OpenAIGatewayService) cyberSessionBlockStore() CyberSessionBlockStore {
 	return store
 }
 
-// CyberSessionBlockRuntime 返回 (开关, TTL)。开关默认关。
-// 委托给 SettingService.GetCyberSessionBlockRuntime，进程内缓存避免热路径 DB 往返。
-func (s *OpenAIGatewayService) CyberSessionBlockRuntime(ctx context.Context) (bool, time.Duration) {
+// CyberSessionBlockRuntime combines the site's cached policy with the key's group protection.
+func (s *OpenAIGatewayService) CyberSessionBlockRuntime(ctx context.Context, apiKey *APIKey) (bool, time.Duration) {
 	if s == nil || s.settingService == nil {
-		return false, time.Hour
+		return apiKey.RequiresGroupProtection(), time.Hour
 	}
-	return s.settingService.GetCyberSessionBlockRuntime(ctx)
+	enabled, ttl := s.settingService.GetCyberSessionBlockRuntime(ctx)
+	return enabled || apiKey.RequiresGroupProtection(), ttl
 }
 
 // MarkCyberSessionBlocked 把会话写入屏蔽表（写入点：cyber 命中后）。
 // 开关关闭、key 为空或存储不可用时静默跳过。
-func (s *OpenAIGatewayService) MarkCyberSessionBlocked(ctx context.Context, block CyberSessionBlock) {
+func (s *OpenAIGatewayService) MarkCyberSessionBlocked(ctx context.Context, apiKey *APIKey, block CyberSessionBlock) {
 	if s == nil || len(block.Keys) == 0 {
 		return
 	}
-	enabled, ttl := s.CyberSessionBlockRuntime(ctx)
+	enabled, ttl := s.CyberSessionBlockRuntime(ctx, apiKey)
 	if !enabled {
 		return
 	}
@@ -107,11 +107,12 @@ func (s *OpenAIGatewayService) MarkCyberSessionBlocked(ctx context.Context, bloc
 
 // FindCyberSessionBlockedForRequest applies explicit-first lookup followed by
 // scope-gated transcript matching. All failures remain fail-open.
-func (s *OpenAIGatewayService) FindCyberSessionBlockedForRequest(ctx context.Context, apiKeyID int64, c *gin.Context, body []byte, clientIP, userAgent string) string {
-	enabled, _ := s.CyberSessionBlockRuntime(ctx)
-	if !enabled {
+func (s *OpenAIGatewayService) FindCyberSessionBlockedForRequest(ctx context.Context, apiKey *APIKey, c *gin.Context, body []byte, clientIP, userAgent string) string {
+	enabled, _ := s.CyberSessionBlockRuntime(ctx, apiKey)
+	if !enabled || apiKey == nil {
 		return ""
 	}
+	apiKeyID := apiKey.ID
 	store := s.cyberSessionBlockStore()
 	if store == nil {
 		return ""

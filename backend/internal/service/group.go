@@ -92,6 +92,8 @@ type Group struct {
 	StrictPriorityEnabled *bool
 	// ExcludeFromOps is nil when an update leaves the existing value in place.
 	ExcludeFromOps *bool
+	// SecurityProtectionEnabled is nil when an update preserves the stored policy.
+	SecurityProtectionEnabled *bool
 
 	// MCP XML 协议注入开关（仅 antigravity 平台使用）
 	MCPXMLInject bool
@@ -147,6 +149,10 @@ type Group struct {
 	ActiveAccountCount      int64
 	RateLimitedAccountCount int64
 	FallbackAccountCount    int64
+}
+
+func (g *Group) IsSecurityProtectionEnabled() bool {
+	return g != nil && g.SecurityProtectionEnabled != nil && *g.SecurityProtectionEnabled
 }
 
 // IsGroupBindableInSimpleMode is the shared policy for groups that may be

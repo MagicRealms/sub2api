@@ -968,6 +968,20 @@ func (_c *GroupCreate) SetNillableProfitSafetyBuffer(v *float64) *GroupCreate {
 	return _c
 }
 
+// SetSecurityProtectionEnabled sets the "security_protection_enabled" field.
+func (_c *GroupCreate) SetSecurityProtectionEnabled(v bool) *GroupCreate {
+	_c.mutation.SetSecurityProtectionEnabled(v)
+	return _c
+}
+
+// SetNillableSecurityProtectionEnabled sets the "security_protection_enabled" field if the given value is not nil.
+func (_c *GroupCreate) SetNillableSecurityProtectionEnabled(v *bool) *GroupCreate {
+	if v != nil {
+		_c.SetSecurityProtectionEnabled(*v)
+	}
+	return _c
+}
+
 // AddAPIKeyIDs adds the "api_keys" edge to the APIKey entity by IDs.
 func (_c *GroupCreate) AddAPIKeyIDs(ids ...int64) *GroupCreate {
 	_c.mutation.AddAPIKeyIDs(ids...)
@@ -1289,6 +1303,10 @@ func (_c *GroupCreate) defaults() error {
 		v := group.DefaultProfitSafetyBuffer
 		_c.mutation.SetProfitSafetyBuffer(v)
 	}
+	if _, ok := _c.mutation.SecurityProtectionEnabled(); !ok {
+		v := group.DefaultSecurityProtectionEnabled
+		_c.mutation.SetSecurityProtectionEnabled(v)
+	}
 	return nil
 }
 
@@ -1507,6 +1525,9 @@ func (_c *GroupCreate) check() error {
 	}
 	if _, ok := _c.mutation.ProfitSafetyBuffer(); !ok {
 		return &ValidationError{Name: "profit_safety_buffer", err: errors.New(`ent: missing required field "Group.profit_safety_buffer"`)}
+	}
+	if _, ok := _c.mutation.SecurityProtectionEnabled(); !ok {
+		return &ValidationError{Name: "security_protection_enabled", err: errors.New(`ent: missing required field "Group.security_protection_enabled"`)}
 	}
 	return nil
 }
@@ -1818,6 +1839,10 @@ func (_c *GroupCreate) createSpec() (*Group, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.ProfitSafetyBuffer(); ok {
 		_spec.SetField(group.FieldProfitSafetyBuffer, field.TypeFloat64, value)
 		_node.ProfitSafetyBuffer = value
+	}
+	if value, ok := _c.mutation.SecurityProtectionEnabled(); ok {
+		_spec.SetField(group.FieldSecurityProtectionEnabled, field.TypeBool, value)
+		_node.SecurityProtectionEnabled = value
 	}
 	if nodes := _c.mutation.APIKeysIDs(); len(nodes) > 0 {
 		edge := &sqlgraph.EdgeSpec{
@@ -3094,6 +3119,18 @@ func (u *GroupUpsert) UpdateProfitSafetyBuffer() *GroupUpsert {
 // AddProfitSafetyBuffer adds v to the "profit_safety_buffer" field.
 func (u *GroupUpsert) AddProfitSafetyBuffer(v float64) *GroupUpsert {
 	u.Add(group.FieldProfitSafetyBuffer, v)
+	return u
+}
+
+// SetSecurityProtectionEnabled sets the "security_protection_enabled" field.
+func (u *GroupUpsert) SetSecurityProtectionEnabled(v bool) *GroupUpsert {
+	u.Set(group.FieldSecurityProtectionEnabled, v)
+	return u
+}
+
+// UpdateSecurityProtectionEnabled sets the "security_protection_enabled" field to the value that was provided on create.
+func (u *GroupUpsert) UpdateSecurityProtectionEnabled() *GroupUpsert {
+	u.SetExcluded(group.FieldSecurityProtectionEnabled)
 	return u
 }
 
@@ -4451,6 +4488,20 @@ func (u *GroupUpsertOne) AddProfitSafetyBuffer(v float64) *GroupUpsertOne {
 func (u *GroupUpsertOne) UpdateProfitSafetyBuffer() *GroupUpsertOne {
 	return u.Update(func(s *GroupUpsert) {
 		s.UpdateProfitSafetyBuffer()
+	})
+}
+
+// SetSecurityProtectionEnabled sets the "security_protection_enabled" field.
+func (u *GroupUpsertOne) SetSecurityProtectionEnabled(v bool) *GroupUpsertOne {
+	return u.Update(func(s *GroupUpsert) {
+		s.SetSecurityProtectionEnabled(v)
+	})
+}
+
+// UpdateSecurityProtectionEnabled sets the "security_protection_enabled" field to the value that was provided on create.
+func (u *GroupUpsertOne) UpdateSecurityProtectionEnabled() *GroupUpsertOne {
+	return u.Update(func(s *GroupUpsert) {
+		s.UpdateSecurityProtectionEnabled()
 	})
 }
 
@@ -5974,6 +6025,20 @@ func (u *GroupUpsertBulk) AddProfitSafetyBuffer(v float64) *GroupUpsertBulk {
 func (u *GroupUpsertBulk) UpdateProfitSafetyBuffer() *GroupUpsertBulk {
 	return u.Update(func(s *GroupUpsert) {
 		s.UpdateProfitSafetyBuffer()
+	})
+}
+
+// SetSecurityProtectionEnabled sets the "security_protection_enabled" field.
+func (u *GroupUpsertBulk) SetSecurityProtectionEnabled(v bool) *GroupUpsertBulk {
+	return u.Update(func(s *GroupUpsert) {
+		s.SetSecurityProtectionEnabled(v)
+	})
+}
+
+// UpdateSecurityProtectionEnabled sets the "security_protection_enabled" field to the value that was provided on create.
+func (u *GroupUpsertBulk) UpdateSecurityProtectionEnabled() *GroupUpsertBulk {
+	return u.Update(func(s *GroupUpsert) {
+		s.UpdateSecurityProtectionEnabled()
 	})
 }
 

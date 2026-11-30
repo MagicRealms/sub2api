@@ -28,7 +28,7 @@ type handlerPromptEngine struct {
 	requests  []securityaudit.Request
 }
 
-func (e *handlerPromptEngine) EffectiveMode() securityaudit.Mode { return e.mode }
+func (e *handlerPromptEngine) ModeForRequest(securityaudit.Request) securityaudit.Mode { return e.mode }
 func (e *handlerPromptEngine) Enqueue(_ context.Context, req securityaudit.Request) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()

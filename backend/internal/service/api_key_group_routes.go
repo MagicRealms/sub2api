@@ -19,6 +19,11 @@ type groupRoutePolicyRepository interface {
 	GetByIDsLite(context.Context, []int64) ([]*Group, error)
 }
 
+// RequiresGroupProtection uses the server-resolved group on the authenticated key.
+func (k *APIKey) RequiresGroupProtection() bool {
+	return k != nil && k.Group.IsSecurityProtectionEnabled()
+}
+
 func (k *APIKey) OrderedGroupIDs() []int64 {
 	if k == nil {
 		return []int64{}
@@ -151,11 +156,12 @@ func (s *APIKeyService) OrderedRouteGroups(ctx context.Context, key *APIKey) ([]
 
 type apiKeyGroupRouteContextKey struct{}
 type apiKeyGroupRouteAttempt struct {
-	Billed       atomic.Bool
-	KeyID        int64
-	Group        *Group
-	BillingFloor *Group
-	Model        string
+	Billed        atomic.Bool
+	AuditRejected atomic.Bool
+	KeyID         int64
+	Group         *Group
+	BillingFloor  *Group
+	Model         string
 }
 
 // WithAPIKeyGroupRoute is server-owned request state, never an HTTP header.
@@ -226,6 +232,17 @@ func MarkAPIKeyGroupRouteBilled(ctx context.Context) {
 func APIKeyGroupRouteBilled(ctx context.Context) bool {
 	attempt, ok := ctx.Value(apiKeyGroupRouteContextKey{}).(*apiKeyGroupRouteAttempt)
 	return ok && attempt.Billed.Load()
+}
+
+func MarkAPIKeyGroupRouteAuditRejected(ctx context.Context) {
+	if attempt, ok := ctx.Value(apiKeyGroupRouteContextKey{}).(*apiKeyGroupRouteAttempt); ok {
+		attempt.AuditRejected.Store(true)
+	}
+}
+
+func APIKeyGroupRouteAuditRejected(ctx context.Context) bool {
+	attempt, ok := ctx.Value(apiKeyGroupRouteContextKey{}).(*apiKeyGroupRouteAttempt)
+	return ok && attempt.AuditRejected.Load()
 }
 
 type apiKeyGroupRoutePricingAtKey struct{}

@@ -1042,6 +1042,17 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 							return
 						}
 						fallbackAPIKey := cloneAPIKeyWithGroup(apiKey, fallbackGroup)
+						if fallbackAPIKey.RequiresGroupProtection() {
+							decision := runSecurityAudit(c, reqLog, h.securityAuditCoordinator, h.contentModerationService, fallbackAPIKey, subject, service.ContentModerationProtocolAnthropicMessages, reqModel, body, "fallback")
+							if decision != nil && !decision.AllowNextStage {
+								if streamStarted {
+									h.handleStreamingAwareError(c, securityAuditStatus(decision), securityAuditErrorCode(decision), securityAuditMessage(decision), true)
+								} else {
+									h.anthropicSecurityAuditError(c, decision)
+								}
+								return
+							}
+						}
 						if err := h.billingCacheService.CheckBillingEligibility(c.Request.Context(), fallbackAPIKey.User, fallbackAPIKey, fallbackGroup, nil, service.PlatformFromAPIKey(fallbackAPIKey)); err != nil {
 							status, code, message, retryAfter := billingErrorDetails(err)
 							if retryAfter > 0 {

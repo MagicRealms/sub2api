@@ -4355,7 +4355,7 @@ func (h *OpenAIGatewayHandler) rejectIfCyberSessionBlocked(c *gin.Context, apiKe
 		return false
 	}
 	// 开关默认关：先走 ~ns 级缓存开关检查，再付出 key 派生(gjson+sha256)成本。
-	if enabled, _ := h.gatewayService.CyberSessionBlockRuntime(c.Request.Context()); !enabled {
+	if enabled, _ := h.gatewayService.CyberSessionBlockRuntime(c.Request.Context(), apiKey); !enabled {
 		return false
 	}
 	key := h.findBlockedCyberSessionForAPIKey(c, apiKey, body)
@@ -4405,7 +4405,7 @@ func buildCyberSessionBlock(apiKeyID int64, c *gin.Context, body []byte) service
 	return block
 }
 
-func findBlockedCyberSessionKey(ctx context.Context, gatewayService *service.OpenAIGatewayService, apiKeyID int64, c *gin.Context, body []byte) string {
+func findBlockedCyberSessionKey(ctx context.Context, gatewayService *service.OpenAIGatewayService, apiKey *service.APIKey, c *gin.Context, body []byte) string {
 	if gatewayService == nil {
 		return ""
 	}
@@ -4414,7 +4414,7 @@ func findBlockedCyberSessionKey(ctx context.Context, gatewayService *service.Ope
 		clientIP = strings.TrimSpace(ip.GetClientIP(c))
 		userAgent = c.GetHeader("User-Agent")
 	}
-	return gatewayService.FindCyberSessionBlockedForRequest(ctx, apiKeyID, c, body, clientIP, userAgent)
+	return gatewayService.FindCyberSessionBlockedForRequest(ctx, apiKey, c, body, clientIP, userAgent)
 }
 
 func cyberSessionScopeKey(apiKeyID int64, c *gin.Context) string {
@@ -4550,11 +4550,12 @@ func (h *OpenAIGatewayHandler) recordCyberPolicyIfMarked(c *gin.Context, apiKey 
 		CreatedAt:       time.Now(),
 	}
 	cyberLogOnly := h.cyberPolicyLogOnly(c, apiKey)
+	groupProtectionEnabled := apiKey.RequiresGroupProtection()
 	if gwSvc != nil && apiKey != nil && !cyberLogOnly {
 		block := buildCyberSessionBlock(apiKey.ID, c, cyberBlockBody)
 		if len(block.Keys) > 0 {
 			blockCtx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
-			gwSvc.MarkCyberSessionBlocked(blockCtx, block)
+			gwSvc.MarkCyberSessionBlocked(blockCtx, apiKey, block)
 			cancel()
 		}
 	}
@@ -4563,21 +4564,22 @@ func (h *OpenAIGatewayHandler) recordCyberPolicyIfMarked(c *gin.Context, apiKey 
 		defer cancel()
 		if cmSvc != nil {
 			cmSvc.RecordCyberPolicyEvent(ctx, service.CyberPolicyRecordInput{
-				LogOnly:         cyberLogOnly,
-				RequestID:       requestID,
-				UserID:          userID,
-				UserEmail:       userEmail,
-				APIKeyID:        apiKeyID,
-				APIKeyName:      apiKeyName,
-				GroupID:         groupID,
-				GroupName:       groupName,
-				Endpoint:        inboundEndpoint,
-				Model:           model,
-				UpstreamMessage: mark.Message,
-				UpstreamBody:    mark.Body,
-				UpstreamStatus:  mark.UpstreamStatus,
-				UpstreamInTok:   mark.UpstreamInTok,
-				UpstreamOutTok:  mark.UpstreamOutTok,
+				GroupProtectionEnabled: groupProtectionEnabled,
+				LogOnly:                cyberLogOnly,
+				RequestID:              requestID,
+				UserID:                 userID,
+				UserEmail:              userEmail,
+				APIKeyID:               apiKeyID,
+				APIKeyName:             apiKeyName,
+				GroupID:                groupID,
+				GroupName:              groupName,
+				Endpoint:               inboundEndpoint,
+				Model:                  model,
+				UpstreamMessage:        mark.Message,
+				UpstreamBody:           mark.Body,
+				UpstreamStatus:         mark.UpstreamStatus,
+				UpstreamInTok:          mark.UpstreamInTok,
+				UpstreamOutTok:         mark.UpstreamOutTok,
 			})
 		}
 		if forwardErrored && gwSvc != nil {

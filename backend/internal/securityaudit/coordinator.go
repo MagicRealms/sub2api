@@ -12,7 +12,7 @@ type LegacyEngine interface {
 }
 
 type PromptEngine interface {
-	EffectiveMode() Mode
+	ModeForRequest(req Request) Mode
 	// Enqueue borrows req read-only for this call; implementations must copy
 	// any request memory retained after returning.
 	Enqueue(ctx context.Context, req Request) error
@@ -34,7 +34,7 @@ func (c *Coordinator) Check(ctx context.Context, req Request) Decision {
 	}
 	mode := ModeOff
 	if c.prompt != nil {
-		mode = c.prompt.EffectiveMode()
+		mode = c.prompt.ModeForRequest(req)
 	}
 	switch mode {
 	case ModeAsync:

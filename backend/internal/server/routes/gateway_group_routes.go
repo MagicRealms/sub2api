@@ -202,7 +202,7 @@ func orderedKeyGroupRoutingWithSupport(engine *gin.Engine, keys *service.APIKeyS
 			engine.ServeHTTP(response, req)
 			release()
 			pending = response
-			if !replay || service.APIKeyGroupRouteBilled(ctx) || isModels || !response.canRetry() {
+			if !replay || service.APIKeyGroupRouteBilled(ctx) || service.APIKeyGroupRouteAuditRejected(ctx) || isModels || !response.canRetry() {
 				fallbackEligible = false
 				break
 			}
@@ -246,6 +246,10 @@ func orderedKeyGroupRoutingWithSupport(engine *gin.Engine, keys *service.APIKeyS
 				before := fallbackState.Attempts()
 				engine.ServeHTTP(response, req)
 				release()
+				if service.APIKeyGroupRouteAuditRejected(ctx) {
+					pending = response
+					break
+				}
 				if fallbackState.Attempts() > before || !response.canRetry() || service.APIKeyGroupRouteBilled(ctx) {
 					pending = response
 					slog.InfoContext(ctx, "gateway.account_final_fallback", "group_id", group.ID, "attempts", fallbackState.Attempts()-before, "status", response.status)

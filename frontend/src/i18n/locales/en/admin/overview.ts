@@ -973,6 +973,8 @@ export default {
         status: 'Status',
         excludeFromOps: 'Exclude from operations totals',
         excludeFromOpsHint: 'Omit this group’s requests and errors from operations totals. Select the group in Operations to view its records.',
+        securityProtection: 'Enable protection',
+        securityProtectionHint: 'Apply the configured pre-request moderation and eligible Cyber session blocking to this group. Prompt checks run synchronously when a node is available. Site-wide rules still apply.',
         exclusive: 'Exclusive Group',
         nameLabel: 'Group Name',
         namePlaceholder: 'Enter group name',

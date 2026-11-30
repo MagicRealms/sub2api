@@ -508,6 +508,48 @@ func TestContentModerationCheck_PreBlockKeywordHitSkipsUpstreamCall(t *testing.T
 	require.Equal(t, "secret-token", logs[0].MatchedKeyword, "blocked log must record which keyword was hit")
 }
 
+func TestContentModerationGroupProtectionIsAdditive(t *testing.T) {
+	groupID := int64(7)
+	for _, tc := range []struct {
+		name         string
+		siteEnabled  string
+		groupEnabled bool
+		groupInScope bool
+		wantBlock    bool
+	}{
+		{name: "both off", siteEnabled: "false", groupInScope: true},
+		{name: "group only", siteEnabled: "false", groupEnabled: true, wantBlock: true},
+		{name: "site policy still applies", siteEnabled: "true", groupInScope: true, wantBlock: true},
+		{name: "group adds to a selected site scope", siteEnabled: "true", groupEnabled: true, wantBlock: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := defaultContentModerationConfig()
+			cfg.Enabled = tc.siteEnabled == "true"
+			if !cfg.Enabled {
+				cfg.Mode = ContentModerationModeOff
+			}
+			cfg.AllGroups = tc.groupInScope
+			cfg.GroupIDs = []int64{8}
+			cfg.BlockedKeywords = []string{"local-test-marker"}
+			cfg.KeywordBlockingMode = ContentModerationKeywordModeKeywordOnly
+			raw, err := json.Marshal(cfg)
+			require.NoError(t, err)
+			svc := NewContentModerationService(&contentModerationTestSettingRepo{values: map[string]string{
+				SettingKeyRiskControlEnabled:      tc.siteEnabled,
+				SettingKeyContentModerationConfig: string(raw),
+			}}, &contentModerationTestRepo{}, nil, nil, nil, nil, nil, nil)
+			got, err := svc.Check(context.Background(), ContentModerationCheckInput{
+				GroupProtectionEnabled: tc.groupEnabled,
+				GroupID:                &groupID,
+				Protocol:               ContentModerationProtocolAnthropicMessages,
+				Body:                   []byte(`{"messages":[{"role":"user","content":"local-test-marker"}]}`),
+			})
+			require.NoError(t, err)
+			require.Equal(t, tc.wantBlock, got.Blocked)
+		})
+	}
+}
+
 func TestContentModerationCheck_KeywordsIgnoredInObserveMode(t *testing.T) {
 	upstreamHits := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

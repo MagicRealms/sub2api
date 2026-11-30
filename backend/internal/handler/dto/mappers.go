@@ -160,6 +160,7 @@ func GroupFromServiceAdmin(g *service.Group) *AdminGroup {
 		ModelRoutingEnabled:         g.ModelRoutingEnabled,
 		StrictPriorityEnabled:       g.StrictPriorityEnabled != nil && *g.StrictPriorityEnabled,
 		ExcludeFromOps:              g.ExcludeFromOps != nil && *g.ExcludeFromOps,
+		SecurityProtectionEnabled:   g.IsSecurityProtectionEnabled(),
 		MCPXMLInject:                g.MCPXMLInject,
 		DefaultMappedModel:          g.DefaultMappedModel,
 		MessagesDispatchModelConfig: g.MessagesDispatchModelConfig,

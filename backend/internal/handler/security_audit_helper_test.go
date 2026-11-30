@@ -9,6 +9,7 @@ import (
 
 	"github.com/Wei-Shaw/sub2api/internal/securityaudit"
 	middleware2 "github.com/Wei-Shaw/sub2api/internal/server/middleware"
+	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
@@ -161,6 +162,27 @@ func TestRunSecurityAuditLogsWebSocketChecksAndCacheHits(t *testing.T) {
 	require.Equal(t, int64(1), engine.evaluates.Load())
 }
 
+func TestSecurityAuditAppliesProtectedGroupAndMarksRejection(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	protected := true
+	group := &service.Group{ID: 3, SecurityProtectionEnabled: &protected}
+	key := &service.APIKey{ID: 2, GroupID: &group.ID, Group: group}
+	req := httptest.NewRequest(http.MethodPost, "/v1/responses", nil)
+	c.Request = req.WithContext(service.WithAPIKeyGroupRoute(req.Context(), key.ID, group, group))
+	subject := middleware2.AuthSubject{UserID: 7}
+	body := []byte(`{"input":"benign test input"}`)
+	require.True(t, buildSecurityAuditRequest(c, key, subject, "openai_responses", "gpt-test", body, "http").GroupProtectionEnabled)
+
+	engine := &turnCountingEngine{
+		mode:      securityaudit.ModeBlocking,
+		decisions: []*securityaudit.PromptDecision{{Kind: securityaudit.DecisionUnavailable}},
+	}
+	decision := runSecurityAudit(c, nil, securityaudit.NewCoordinator(nil, engine), nil, key, subject, "openai_responses", "gpt-test", body, "http")
+	require.False(t, decision.AllowNextStage)
+	require.True(t, service.APIKeyGroupRouteAuditRejected(c.Request.Context()))
+}
+
 type turnCountingEngine struct {
 	mode      securityaudit.Mode
 	enqueues  atomic.Int64
@@ -168,7 +190,7 @@ type turnCountingEngine struct {
 	decisions []*securityaudit.PromptDecision
 }
 
-func (e *turnCountingEngine) EffectiveMode() securityaudit.Mode { return e.mode }
+func (e *turnCountingEngine) ModeForRequest(securityaudit.Request) securityaudit.Mode { return e.mode }
 func (e *turnCountingEngine) Enqueue(context.Context, securityaudit.Request) error {
 	e.enqueues.Add(1)
 	return nil

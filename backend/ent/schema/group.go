@@ -321,6 +321,9 @@ func (Group) Fields() []ent.Field {
 			SchemaType(map[string]string{dialect.Postgres: "decimal(10,4)"}).
 			Default(0).
 			Comment("安全缓冲，小数；与 margin 相加后从下游倍率中扣除，默认 0"),
+		field.Bool("security_protection_enabled").
+			Default(false).
+			Comment("Enable additional request protection for this group"),
 	}
 }
 

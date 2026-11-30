@@ -1253,6 +1253,10 @@ func init() {
 	groupDescProfitSafetyBuffer := groupFields[67].Descriptor()
 	// group.DefaultProfitSafetyBuffer holds the default value on creation for the profit_safety_buffer field.
 	group.DefaultProfitSafetyBuffer = groupDescProfitSafetyBuffer.Default.(float64)
+	// groupDescSecurityProtectionEnabled is the schema descriptor for security_protection_enabled field.
+	groupDescSecurityProtectionEnabled := groupFields[68].Descriptor()
+	// group.DefaultSecurityProtectionEnabled holds the default value on creation for the security_protection_enabled field.
+	group.DefaultSecurityProtectionEnabled = groupDescSecurityProtectionEnabled.Default.(bool)
 	idempotencyrecordMixin := schema.IdempotencyRecord{}.Mixin()
 	idempotencyrecordMixinFields0 := idempotencyrecordMixin[0].Fields()
 	_ = idempotencyrecordMixinFields0

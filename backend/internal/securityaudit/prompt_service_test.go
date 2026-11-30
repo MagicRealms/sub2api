@@ -87,6 +87,38 @@ func TestPromptServiceBlockingLatestTurnOnlyUsesNarrowSnapshot(t *testing.T) {
 	require.Equal(t, []string{"latest user input", "previous output"}, seen)
 }
 
+func TestPromptServiceGroupProtectionIsAdditive(t *testing.T) {
+	cfg := ActiveConfig{
+		Scanners:  AllScannerIDs,
+		Endpoints: []ActiveEndpoint{{ID: "test-node", Enabled: true, TimeoutMS: 1000, InputLimit: 4096}},
+	}
+	store := &fakeConfigStore{active: true, cfg: cfg}
+	scanner := &scriptedScanner{}
+	svc := &PromptService{config: store, evaluator: newGuardEvaluator(scanner, nil, NewAtomicMetrics(), 2, 2)}
+	coordinator := NewCoordinator(nil, svc)
+	ctx := context.Background()
+	req := Request{Protocol: "openai_chat_completions", Body: []byte(`{"messages":[{"role":"user","content":"hello"}]}`)}
+
+	require.True(t, coordinator.Check(ctx, req).AllowNextStage)
+	require.Empty(t, scanner.calls)
+	req.GroupProtectionEnabled = true
+	require.True(t, coordinator.Check(ctx, req).AllowNextStage)
+	require.Equal(t, []string{"test-node"}, scanner.calls)
+
+	store.cfg.Endpoints = nil
+	require.True(t, coordinator.Check(ctx, req).AllowNextStage)
+	require.Len(t, scanner.calls, 1, "group-only audit requires a configured node")
+
+	store.cfg.Endpoints = []ActiveEndpoint{{ID: "invalid-token", ConfiguredEnabled: true, TokenInvalid: true}}
+	require.Equal(t, DecisionUnavailable, coordinator.Check(ctx, req).Kind)
+
+	store.cfg = cfg
+	store.cfg.RiskControlEnabled, store.cfg.Enabled, store.cfg.BlockingEnabled, store.cfg.AllGroups = true, true, true, true
+	req.GroupProtectionEnabled = false
+	require.True(t, coordinator.Check(ctx, req).AllowNextStage)
+	require.Equal(t, []string{"test-node", "test-node"}, scanner.calls)
+}
+
 func TestPromptServiceRejectsInvalidDeleteConfirmationClaims(t *testing.T) {
 	now := time.Date(2026, 7, 16, 10, 0, 0, 0, time.UTC)
 	start, end := now.Add(-time.Hour), now.Add(time.Hour)

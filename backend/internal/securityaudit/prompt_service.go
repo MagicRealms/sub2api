@@ -108,6 +108,30 @@ func (s *PromptService) EffectiveMode() Mode {
 	return s.config.EffectiveMode()
 }
 
+// ModeForRequest adds a synchronous check for protected groups with a configured
+// prompt audit endpoint. The site's blocking mode remains authoritative.
+func (s *PromptService) ModeForRequest(req Request) Mode {
+	mode := s.EffectiveMode()
+	if mode == ModeBlocking || !req.GroupProtectionEnabled || s == nil || s.config == nil {
+		return mode
+	}
+	if cfg, ok := s.config.Active(); ok && cfg.protectsRequestGroup(req) {
+		return ModeBlocking
+	}
+	return mode
+}
+
+func (cfg ActiveConfig) protectsRequestGroup(req Request) bool {
+	if req.GroupProtectionEnabled {
+		for _, endpoint := range cfg.Endpoints {
+			if endpoint.Enabled || endpoint.ConfiguredEnabled {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func (s *PromptService) Enqueue(_ context.Context, req Request) error {
 	if s == nil || s.enqueuer == nil || s.EffectiveMode() != ModeAsync {
 		return nil
@@ -169,7 +193,8 @@ func (s *PromptService) Evaluate(ctx context.Context, req Request) (*PromptDecis
 		}
 		return &PromptDecision{Kind: DecisionAllow, AllowNextStage: true}, nil
 	}
-	if cfg.EffectiveMode() != ModeBlocking || !cfg.IncludesGroup(req.GroupID) {
+	siteApplies := cfg.EffectiveMode() == ModeBlocking && cfg.IncludesGroup(req.GroupID)
+	if !siteApplies && !cfg.protectsRequestGroup(req) {
 		return &PromptDecision{Kind: DecisionAllow, AllowNextStage: true}, nil
 	}
 	snapshot, err := ExtractBlockingPromptSnapshot(req, cfg.BlockingLatestTurnOnly)

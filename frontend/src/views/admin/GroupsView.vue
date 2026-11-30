@@ -2388,6 +2388,31 @@
         </div>
         <div class="flex items-start justify-between gap-3">
           <div>
+            <label for="edit-group-security-protection" class="input-label">
+              {{ t("admin.groups.form.securityProtection") }}
+            </label>
+            <p id="edit-group-security-protection-hint" class="input-hint">
+              {{ t("admin.groups.form.securityProtectionHint") }}
+            </p>
+            <div v-if="editForm.security_protection_enabled" class="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs">
+              <RouterLink to="/admin/risk-control" target="_blank" rel="noopener" class="font-medium text-primary-600 hover:underline dark:text-primary-400">
+                {{ t("nav.contentModeration") }}
+              </RouterLink>
+              <RouterLink to="/admin/prompt-audit" target="_blank" rel="noopener" class="font-medium text-primary-600 hover:underline dark:text-primary-400">
+                {{ t("nav.promptAudit") }}
+              </RouterLink>
+            </div>
+          </div>
+          <Toggle
+            id="edit-group-security-protection"
+            v-model="editForm.security_protection_enabled"
+            class="shrink-0"
+            :aria-label="t('admin.groups.form.securityProtection')"
+            aria-describedby="edit-group-security-protection-hint"
+          />
+        </div>
+        <div class="flex items-start justify-between gap-3">
+          <div>
             <label for="edit-group-exclude-from-ops" class="input-label">
               {{ t("admin.groups.form.excludeFromOps") }}
             </label>
@@ -5426,6 +5451,7 @@ const editForm = reactive({
   is_exclusive: false,
   status: "active" as "active" | "inactive",
   exclude_from_ops: false,
+  security_protection_enabled: false,
   subscription_type: "standard" as SubscriptionType,
   daily_limit_usd: null as number | null,
   weekly_limit_usd: null as number | null,
@@ -6200,6 +6226,7 @@ const handleEdit = async (group: AdminGroup) => {
   editForm.is_exclusive = group.is_exclusive;
   editForm.status = group.status;
   editForm.exclude_from_ops = group.exclude_from_ops ?? false;
+  editForm.security_protection_enabled = group.security_protection_enabled ?? false;
   editForm.subscription_type = group.subscription_type || "standard";
   editForm.daily_limit_usd = group.daily_limit_usd;
   editForm.weekly_limit_usd = group.weekly_limit_usd;
@@ -6403,6 +6430,9 @@ const handleUpdateGroup = async () => {
       ...editForm,
       exclude_from_ops: editForm.exclude_from_ops !== (editingGroup.value.exclude_from_ops ?? false)
         ? editForm.exclude_from_ops
+        : undefined,
+      security_protection_enabled: editForm.security_protection_enabled !== (editingGroup.value.security_protection_enabled ?? false)
+        ? editForm.security_protection_enabled
         : undefined,
       force_openai_fast: normalizeGroupOpenAIFast(
         editForm.platform,

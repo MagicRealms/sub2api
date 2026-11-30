@@ -22632,6 +22632,7 @@ type GroupMutation struct {
 	addprofit_min_margin                    *float64
 	profit_safety_buffer                    *float64
 	addprofit_safety_buffer                 *float64
+	security_protection_enabled             *bool
 	clearedFields                           map[string]struct{}
 	api_keys                                map[int64]struct{}
 	removedapi_keys                         map[int64]struct{}
@@ -26211,6 +26212,42 @@ func (m *GroupMutation) ResetProfitSafetyBuffer() {
 	m.addprofit_safety_buffer = nil
 }
 
+// SetSecurityProtectionEnabled sets the "security_protection_enabled" field.
+func (m *GroupMutation) SetSecurityProtectionEnabled(b bool) {
+	m.security_protection_enabled = &b
+}
+
+// SecurityProtectionEnabled returns the value of the "security_protection_enabled" field in the mutation.
+func (m *GroupMutation) SecurityProtectionEnabled() (r bool, exists bool) {
+	v := m.security_protection_enabled
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldSecurityProtectionEnabled returns the old "security_protection_enabled" field's value of the Group entity.
+// If the Group object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *GroupMutation) OldSecurityProtectionEnabled(ctx context.Context) (v bool, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldSecurityProtectionEnabled is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldSecurityProtectionEnabled requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldSecurityProtectionEnabled: %w", err)
+	}
+	return oldValue.SecurityProtectionEnabled, nil
+}
+
+// ResetSecurityProtectionEnabled resets all changes to the "security_protection_enabled" field.
+func (m *GroupMutation) ResetSecurityProtectionEnabled() {
+	m.security_protection_enabled = nil
+}
+
 // AddAPIKeyIDs adds the "api_keys" edge to the APIKey entity by ids.
 func (m *GroupMutation) AddAPIKeyIDs(ids ...int64) {
 	if m.api_keys == nil {
@@ -26569,7 +26606,7 @@ func (m *GroupMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *GroupMutation) Fields() []string {
-	fields := make([]string, 0, 71)
+	fields := make([]string, 0, 72)
 	if m.created_at != nil {
 		fields = append(fields, group.FieldCreatedAt)
 	}
@@ -26783,6 +26820,9 @@ func (m *GroupMutation) Fields() []string {
 	if m.profit_safety_buffer != nil {
 		fields = append(fields, group.FieldProfitSafetyBuffer)
 	}
+	if m.security_protection_enabled != nil {
+		fields = append(fields, group.FieldSecurityProtectionEnabled)
+	}
 	return fields
 }
 
@@ -26933,6 +26973,8 @@ func (m *GroupMutation) Field(name string) (ent.Value, bool) {
 		return m.ProfitMinMargin()
 	case group.FieldProfitSafetyBuffer:
 		return m.ProfitSafetyBuffer()
+	case group.FieldSecurityProtectionEnabled:
+		return m.SecurityProtectionEnabled()
 	}
 	return nil, false
 }
@@ -27084,6 +27126,8 @@ func (m *GroupMutation) OldField(ctx context.Context, name string) (ent.Value, e
 		return m.OldProfitMinMargin(ctx)
 	case group.FieldProfitSafetyBuffer:
 		return m.OldProfitSafetyBuffer(ctx)
+	case group.FieldSecurityProtectionEnabled:
+		return m.OldSecurityProtectionEnabled(ctx)
 	}
 	return nil, fmt.Errorf("unknown Group field %s", name)
 }
@@ -27589,6 +27633,13 @@ func (m *GroupMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetProfitSafetyBuffer(v)
+		return nil
+	case group.FieldSecurityProtectionEnabled:
+		v, ok := value.(bool)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetSecurityProtectionEnabled(v)
 		return nil
 	}
 	return fmt.Errorf("unknown Group field %s", name)
@@ -28319,6 +28370,9 @@ func (m *GroupMutation) ResetField(name string) error {
 		return nil
 	case group.FieldProfitSafetyBuffer:
 		m.ResetProfitSafetyBuffer()
+		return nil
+	case group.FieldSecurityProtectionEnabled:
+		m.ResetSecurityProtectionEnabled()
 		return nil
 	}
 	return fmt.Errorf("unknown Group field %s", name)

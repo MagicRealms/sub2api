@@ -236,6 +236,7 @@ func (s *GroupService) Update(ctx context.Context, id int64, req UpdateGroupRequ
 	}
 
 	group.ExcludeFromOps = nil
+	group.SecurityProtectionEnabled = nil
 	if err := s.groupRepo.Update(ctx, group); err != nil {
 		return nil, fmt.Errorf("update group: %w", err)
 	}

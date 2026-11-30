@@ -262,6 +262,7 @@ type CreateGroupRequest struct {
 	AllowLive                   bool                                      `json:"allow_live"`
 	ForceOpenAIFast             bool                                      `json:"force_openai_fast"`
 	ForceOpenAIUltrafast        bool                                      `json:"force_openai_ultrafast"`
+	SecurityProtectionEnabled   bool                                      `json:"security_protection_enabled"`
 	FreeOpenAIFast              bool                                      `json:"free_openai_fast"`
 	RequireOAuthOnly            bool                                      `json:"require_oauth_only"`
 	RequirePrivacySet           bool                                      `json:"require_privacy_set"`
@@ -330,11 +331,12 @@ type UpdateGroupRequest struct {
 	FallbackGroupID                 *int64                        `json:"fallback_group_id"`
 	FallbackGroupIDOnInvalidRequest *int64                        `json:"fallback_group_id_on_invalid_request"`
 	// 模型路由配置（仅 anthropic 平台使用）
-	ModelRouting          map[string][]int64 `json:"model_routing"`
-	ModelRoutingEnabled   *bool              `json:"model_routing_enabled"`
-	StrictPriorityEnabled *bool              `json:"strict_priority_enabled"`
-	ExcludeFromOps        *bool              `json:"exclude_from_ops"`
-	MCPXMLInject          *bool              `json:"mcp_xml_inject"`
+	ModelRouting              map[string][]int64 `json:"model_routing"`
+	ModelRoutingEnabled       *bool              `json:"model_routing_enabled"`
+	StrictPriorityEnabled     *bool              `json:"strict_priority_enabled"`
+	ExcludeFromOps            *bool              `json:"exclude_from_ops"`
+	SecurityProtectionEnabled *bool              `json:"security_protection_enabled"`
+	MCPXMLInject              *bool              `json:"mcp_xml_inject"`
 	// 支持的模型系列（仅 antigravity 平台使用）
 	SupportedModelScopes *[]string `json:"supported_model_scopes"`
 	// OpenAI Messages 调度配置（仅 openai 平台使用）
@@ -747,6 +749,7 @@ func (h *GroupHandler) Create(c *gin.Context) {
 		AllowLive:                       req.AllowLive,
 		ForceOpenAIFast:                 req.ForceOpenAIFast,
 		ForceOpenAIUltrafast:            req.ForceOpenAIUltrafast,
+		SecurityProtectionEnabled:       req.SecurityProtectionEnabled,
 		FreeOpenAIFast:                  req.FreeOpenAIFast,
 		RequireOAuthOnly:                req.RequireOAuthOnly,
 		RequirePrivacySet:               req.RequirePrivacySet,
@@ -852,6 +855,7 @@ func (h *GroupHandler) Update(c *gin.Context) {
 		IsExclusive:                     req.IsExclusive,
 		Status:                          req.Status,
 		ExcludeFromOps:                  req.ExcludeFromOps,
+		SecurityProtectionEnabled:       req.SecurityProtectionEnabled,
 		SubscriptionType:                req.SubscriptionType,
 		DailyLimitUSD:                   req.DailyLimitUSD.ToServiceInput(),
 		WeeklyLimitUSD:                  req.WeeklyLimitUSD.ToServiceInput(),

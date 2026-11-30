@@ -143,6 +143,7 @@ func cloneGroupForDuplicate(source *Group, operationID string) *Group {
 		ModelRoutingEnabled:             source.ModelRoutingEnabled,
 		StrictPriorityEnabled:           cloneGroupValuePointer(source.StrictPriorityEnabled),
 		ExcludeFromOps:                  cloneGroupValuePointer(source.ExcludeFromOps),
+		SecurityProtectionEnabled:       cloneGroupValuePointer(source.SecurityProtectionEnabled),
 		MCPXMLInject:                    source.MCPXMLInject,
 		SupportedModelScopes:            append([]string(nil), source.SupportedModelScopes...),
 		SortOrder:                       source.SortOrder,

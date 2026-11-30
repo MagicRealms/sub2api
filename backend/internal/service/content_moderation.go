@@ -317,19 +317,20 @@ type ContentModerationModelFilter struct {
 }
 
 type ContentModerationCheckInput struct {
-	riskControlLogOnly bool // Captured at admission and retained by asynchronous tasks.
-	RequestID          string
-	UserID             int64
-	UserEmail          string
-	APIKeyID           int64
-	APIKeyName         string
-	GroupID            *int64
-	GroupName          string
-	Endpoint           string
-	Provider           string
-	Model              string
-	Protocol           string
-	Body               []byte
+	riskControlLogOnly     bool // Captured at admission and retained by asynchronous tasks.
+	GroupProtectionEnabled bool
+	RequestID              string
+	UserID                 int64
+	UserEmail              string
+	APIKeyID               int64
+	APIKeyName             string
+	GroupID                *int64
+	GroupName              string
+	Endpoint               string
+	Provider               string
+	Model                  string
+	Protocol               string
+	Body                   []byte
 }
 
 type ContentModerationInput struct {
@@ -849,7 +850,7 @@ func (s *ContentModerationService) Check(ctx context.Context, input ContentModer
 			"error", err)
 		return allow, nil
 	}
-	if !runtimeSnapshot.riskControlEnabled {
+	if !runtimeSnapshot.riskControlEnabled && !input.GroupProtectionEnabled {
 		slog.Info("content_moderation.skip_feature_disabled",
 			"user_id", input.UserID,
 			"api_key_id", input.APIKeyID,
@@ -869,6 +870,15 @@ func (s *ContentModerationService) Check(ctx context.Context, input ContentModer
 	}()
 	cfg := runtimeSnapshot.config
 	inGroupScope := cfg.includesGroup(input.GroupID)
+	if input.GroupProtectionEnabled {
+		siteApplies := runtimeSnapshot.riskControlEnabled && cfg.Enabled && cfg.Mode != ContentModerationModeOff && inGroupScope
+		groupConfig := *cfg
+		groupConfig.Enabled = true
+		groupConfig.AutoBanEnabled = siteApplies && cfg.AutoBanEnabled
+		groupConfig.Mode = ContentModerationModePreBlock
+		cfg = &groupConfig
+		inGroupScope = true
+	}
 	inModelScope := cfg.includesModel(input.Model)
 	slog.Info("content_moderation.config_loaded",
 		"user_id", input.UserID,
@@ -3173,26 +3183,27 @@ func maskSecretTail(secret string) string {
 
 // CyberPolicyRecordInput 是一次 cyber_policy 硬阻断的风控记录入参。
 type CyberPolicyRecordInput struct {
-	LogOnly         bool // Trusted platform user: retain evidence without penalties or notifications.
-	RequestID       string
-	UserID          int64
-	UserEmail       string
-	APIKeyID        int64
-	APIKeyName      string
-	GroupID         *int64
-	GroupName       string
-	Endpoint        string
-	Model           string
-	UpstreamMessage string
-	UpstreamBody    string
-	UpstreamStatus  int
-	UpstreamInTok   int
-	UpstreamOutTok  int
+	GroupProtectionEnabled bool
+	LogOnly                bool // Trusted platform user: retain evidence without penalties or notifications.
+	RequestID              string
+	UserID                 int64
+	UserEmail              string
+	APIKeyID               int64
+	APIKeyName             string
+	GroupID                *int64
+	GroupName              string
+	Endpoint               string
+	Model                  string
+	UpstreamMessage        string
+	UpstreamBody           string
+	UpstreamStatus         int
+	UpstreamInTok          int
+	UpstreamOutTok         int
 }
 
 // RecordCyberPolicyEvent 把一次 cyber_policy 硬阻断写入风控中心日志、计入违规计数、
 // 并给用户发邮件。当前请求已由 gateway 透传给用户；本方法仅做事后记录/通知/计数。
-// 受 risk_control_enabled 总开关和内容审核 group/model scope 约束，
+// 受站级风控或分组防护和内容审核 model scope 约束，
 // 不受内容审核 Enabled/Mode/sample 约束。
 func (s *ContentModerationService) RecordCyberPolicyEvent(ctx context.Context, in CyberPolicyRecordInput) {
 	if s == nil || s.repo == nil {
@@ -3203,11 +3214,9 @@ func (s *ContentModerationService) RecordCyberPolicyEvent(ctx context.Context, i
 		slog.Warn("content_moderation.cyber_runtime_snapshot_load_failed", "error", err)
 		return
 	}
-	if !runtimeSnapshot.riskControlEnabled {
-		return
-	}
 	cfg := runtimeSnapshot.config
-	if !cfg.includesGroup(in.GroupID) || !cfg.includesModel(in.Model) {
+	siteApplies := runtimeSnapshot.riskControlEnabled && cfg.includesGroup(in.GroupID)
+	if (!siteApplies && !in.GroupProtectionEnabled) || !cfg.includesModel(in.Model) {
 		return
 	}
 	var userID *int64
@@ -3251,7 +3260,7 @@ func (s *ContentModerationService) RecordCyberPolicyEvent(ctx context.Context, i
 	if in.LogOnly {
 		log.Mode = ContentModerationModeCyberLogOnly
 	}
-	if !in.LogOnly && !cfg.CyberPolicyExcludeFromBanCount {
+	if siteApplies && !in.LogOnly && !cfg.CyberPolicyExcludeFromBanCount {
 		autoBanned = s.applyFlaggedAccountSideEffects(ctx, cfg, log)
 	}
 	log.EmailSent = false
@@ -3261,7 +3270,7 @@ func (s *ContentModerationService) RecordCyberPolicyEvent(ctx context.Context, i
 		slog.Warn("content_moderation.cyber_create_log_failed", "user_id", in.UserID, "error", err)
 	}
 	emailSent := false
-	if !in.LogOnly && s.emailService != nil && strings.TrimSpace(log.UserEmail) != "" {
+	if siteApplies && !in.LogOnly && s.emailService != nil && strings.TrimSpace(log.UserEmail) != "" {
 		if err := s.sendCyberPolicyEmail(ctx, log); err != nil {
 			slog.Warn("content_moderation.cyber_email_failed", "user_id", in.UserID, "error", err)
 		} else {

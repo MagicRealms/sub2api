@@ -949,6 +949,8 @@ export default {
         status: '状态',
         excludeFromOps: '不计入运维管理',
         excludeFromOpsHint: '开启后，本分组的请求和错误不参与运维汇总。可在运维管理中单独选择本分组查看。',
+        securityProtection: '启用防护',
+        securityProtectionHint: '对本组执行已配置的请求前内容审核和适用的 Cyber 会话屏蔽。配置可用节点后同步审计提示词。全站规则照常生效。',
         exclusive: '专属分组',
         nameLabel: '分组名称',
         namePlaceholder: '请输入分组名称',

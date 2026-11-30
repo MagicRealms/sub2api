@@ -267,6 +267,30 @@ func (s *GroupRepoSuite) TestUpdate() {
 	s.Require().Equal("updated", got.Name)
 }
 
+func (s *GroupRepoSuite) TestSecurityProtectionPersistsOnPartialUpdate() {
+	group := mustCreateGroup(s.T(), s.tx.Client(), &service.Group{Name: "group-protection-policy", RateMultiplier: 1})
+	stale, err := s.repo.GetByIDLite(s.ctx, group.ID)
+	s.Require().NoError(err)
+	s.False(stale.IsSecurityProtectionEnabled())
+
+	enabled := true
+	group.SecurityProtectionEnabled = &enabled
+	s.Require().NoError(s.repo.Update(s.ctx, group))
+
+	stale.Name = "renamed-protected-group"
+	stale.SecurityProtectionEnabled = nil
+	s.Require().NoError(s.repo.Update(s.ctx, stale))
+	s.True(stale.IsSecurityProtectionEnabled())
+	got, err := s.repo.GetByIDLite(s.ctx, group.ID)
+	s.Require().NoError(err)
+	s.True(got.IsSecurityProtectionEnabled())
+
+	disabled := false
+	got.SecurityProtectionEnabled = &disabled
+	s.Require().NoError(s.repo.Update(s.ctx, got))
+	s.False(got.IsSecurityProtectionEnabled())
+}
+
 func (s *GroupRepoSuite) TestI18n_RoundTrip() {
 	group := &service.Group{
 		Name:             "i18n-roundtrip",

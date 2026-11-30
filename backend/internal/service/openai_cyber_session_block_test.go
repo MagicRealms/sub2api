@@ -245,11 +245,13 @@ func (c *comboCacheAndStore) FindCyberSessionBlocked(ctx context.Context, keys [
 // empty key, nil service, store missing → always false / no panic.
 func TestFindCyberSessionBlocked_EmptyAndNilService(t *testing.T) {
 	var nilSvc *OpenAIGatewayService
-	require.Empty(t, nilSvc.FindCyberSessionBlockedForRequest(context.Background(), 1, nil, nil, "", ""))
-	require.NotPanics(t, func() { nilSvc.MarkCyberSessionBlocked(context.Background(), CyberSessionBlock{Keys: []string{"k"}}) })
+	require.Empty(t, nilSvc.FindCyberSessionBlockedForRequest(context.Background(), &APIKey{ID: 1}, nil, nil, "", ""))
+	require.NotPanics(t, func() {
+		nilSvc.MarkCyberSessionBlocked(context.Background(), nil, CyberSessionBlock{Keys: []string{"k"}})
+	})
 
 	svc := &OpenAIGatewayService{}
-	require.Empty(t, svc.FindCyberSessionBlockedForRequest(context.Background(), 1, nil, nil, "", ""))
+	require.Empty(t, svc.FindCyberSessionBlockedForRequest(context.Background(), &APIKey{ID: 1}, nil, nil, "", ""))
 }
 
 // TestCyberSessionBlock_RoundTrip exercises the type-assertion success path:
@@ -278,11 +280,28 @@ func TestCyberSessionBlock_RoundTrip(t *testing.T) {
 
 	c, body := newCyberBlockTestCtx(map[string]string{"session_id": "sess-roundtrip"}, `{}`)
 	explicitKey := CyberSessionExplicitBlockKey(1, c, body)
-	require.Empty(t, svc.FindCyberSessionBlockedForRequest(ctx, 1, c, body, "203.0.113.1", "client/1.0"))
+	require.Empty(t, svc.FindCyberSessionBlockedForRequest(ctx, &APIKey{ID: 1}, c, body, "203.0.113.1", "client/1.0"))
 
-	svc.MarkCyberSessionBlocked(ctx, CyberSessionBlock{APIKeyID: 1, Keys: []string{explicitKey, testKey}})
+	svc.MarkCyberSessionBlocked(ctx, nil, CyberSessionBlock{APIKeyID: 1, Keys: []string{explicitKey, testKey}})
 
-	require.Equal(t, explicitKey, svc.FindCyberSessionBlockedForRequest(ctx, 1, c, body, "203.0.113.1", "client/1.0"))
+	require.Equal(t, explicitKey, svc.FindCyberSessionBlockedForRequest(ctx, &APIKey{ID: 1}, c, body, "203.0.113.1", "client/1.0"))
+}
+
+func TestCyberSessionBlockGroupProtectionWithSiteSettingOff(t *testing.T) {
+	svc := &OpenAIGatewayService{
+		cache: &comboCacheAndStore{},
+		settingService: &SettingService{settingRepo: &fakeSettingRepo{vals: map[string]string{
+			SettingKeyCyberSessionBlockEnabled: "false",
+		}}},
+	}
+	ctx := context.Background()
+	enabled := true
+	key := &APIKey{ID: 1, Group: &Group{SecurityProtectionEnabled: &enabled}}
+	c, body := newCyberBlockTestCtx(map[string]string{"session_id": "group-protection-test"}, `{}`)
+	explicitKey := CyberSessionExplicitBlockKey(key.ID, c, body)
+	block := CyberSessionBlock{APIKeyID: key.ID, Keys: []string{explicitKey}}
+	svc.MarkCyberSessionBlocked(ctx, key, block)
+	require.Equal(t, explicitKey, svc.FindCyberSessionBlockedForRequest(ctx, key, c, body, "", ""))
 }
 
 func TestFindCyberSessionBlockedForRequestUsesScopeForTranscript(t *testing.T) {
@@ -302,10 +321,10 @@ func TestFindCyberSessionBlockedForRequestUsesScopeForTranscript(t *testing.T) {
 	block := CyberSessionTranscriptBlocks(9, hitBody)[1]
 
 	// Without an active source scope, transcript candidates are never blocks.
-	require.Empty(t, svc.FindCyberSessionBlockedForRequest(ctx, 9, nextCtx, nextBody, clientIP, userAgent))
+	require.Empty(t, svc.FindCyberSessionBlockedForRequest(ctx, &APIKey{ID: 9}, nextCtx, nextBody, clientIP, userAgent))
 	scopeKey := CyberSessionScopeKey(9, clientIP, userAgent)
-	svc.MarkCyberSessionBlocked(ctx, CyberSessionBlock{APIKeyID: 9, ScopeKey: scopeKey, Keys: []string{block.Key}, TranscriptLengths: []int{block.Length}})
-	require.Equal(t, block.Key, svc.FindCyberSessionBlockedForRequest(ctx, 9, nextCtx, nextBody, clientIP, "Codex CLI 1.2.4"))
+	svc.MarkCyberSessionBlocked(ctx, nil, CyberSessionBlock{APIKeyID: 9, ScopeKey: scopeKey, Keys: []string{block.Key}, TranscriptLengths: []int{block.Length}})
+	require.Equal(t, block.Key, svc.FindCyberSessionBlockedForRequest(ctx, &APIKey{ID: 9}, nextCtx, nextBody, clientIP, "Codex CLI 1.2.4"))
 }
 
 // Issue #8519: once a source scope is active, unrelated sessions with long
@@ -349,18 +368,18 @@ func TestFindCyberSessionBlockedForRequestMatchesLongHistoriesExactly(t *testing
 		block.Keys = append(block.Keys, transcript.Key)
 		block.TranscriptLengths = append(block.TranscriptLengths, transcript.Length)
 	}
-	svc.MarkCyberSessionBlocked(ctx, block)
+	svc.MarkCyberSessionBlocked(ctx, nil, block)
 
 	for _, items := range []int{256, 257, 1000} {
 		unrelated := history(nil, items, "unrelated")
 		c, _ := newCyberBlockTestCtx(map[string]string{"session_id": "sess-other"}, string(unrelated))
-		require.Empty(t, svc.FindCyberSessionBlockedForRequest(ctx, apiKeyID, c, unrelated, clientIP, userAgent), "items=%d", items)
+		require.Empty(t, svc.FindCyberSessionBlockedForRequest(ctx, &APIKey{ID: apiKeyID}, c, unrelated, clientIP, userAgent), "items=%d", items)
 	}
 
 	padded := history(hitPrefix, 1000, "padding")
 	c, _ := newCyberBlockTestCtx(nil, string(padded))
 	// The shorter rewrite-tolerant prefix is checked first (earliest match).
-	require.Equal(t, transcripts[1].Key, svc.FindCyberSessionBlockedForRequest(ctx, apiKeyID, c, padded, clientIP, userAgent))
+	require.Equal(t, transcripts[1].Key, svc.FindCyberSessionBlockedForRequest(ctx, &APIKey{ID: apiKeyID}, c, padded, clientIP, userAgent))
 	require.Len(t, combo.store.findKeys[len(combo.store.findKeys)-1], len(block.TranscriptLengths),
 		"lookup must only recompute the recorded prefix lengths")
 }

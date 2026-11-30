@@ -91,6 +91,8 @@ type ActiveEndpoint struct {
 	TimeoutMS  int
 	InputLimit int
 	Enabled    bool
+	// ConfiguredEnabled preserves the operator's intent when a token is unusable.
+	ConfiguredEnabled bool
 	// TokenInvalid marks an endpoint whose persisted token ciphertext cannot be
 	// decrypted with the current encryption key (key changed or auto-generated
 	// on restart). The endpoint is kept visible for admins but excluded from
@@ -452,7 +454,7 @@ func ActiveFromStorage(cfg storageConfig, riskControlEnabled bool, encryptor Sec
 		active.Endpoints = append(active.Endpoints, ActiveEndpoint{
 			ID: ep.ID, Name: ep.Name, Protocol: ep.Protocol, BaseURL: ep.BaseURL, Model: ep.Model,
 			Token: token, TimeoutMS: ep.TimeoutMS, InputLimit: ep.InputLimit,
-			Enabled: ep.Enabled && !tokenInvalid, TokenInvalid: tokenInvalid,
+			Enabled: ep.Enabled && !tokenInvalid, ConfiguredEnabled: ep.Enabled, TokenInvalid: tokenInvalid,
 		})
 	}
 	return active, nil

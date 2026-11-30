@@ -1064,6 +1064,7 @@ func groupEntityToService(g *dbent.Group) *service.Group {
 		ModelRoutingEnabled:             g.ModelRoutingEnabled,
 		StrictPriorityEnabled:           g.StrictPriorityEnabled,
 		ExcludeFromOps:                  &g.ExcludeFromOps,
+		SecurityProtectionEnabled:       &g.SecurityProtectionEnabled,
 		MCPXMLInject:                    g.McpXMLInject,
 		SupportedModelScopes:            g.SupportedModelScopes,
 		SortOrder:                       g.SortOrder,

@@ -30,7 +30,7 @@ type fakePromptEngine struct {
 	evaluates atomic.Int64
 }
 
-func (f *fakePromptEngine) EffectiveMode() Mode { return f.mode }
+func (f *fakePromptEngine) ModeForRequest(Request) Mode { return f.mode }
 func (f *fakePromptEngine) Enqueue(context.Context, Request) error {
 	f.enqueues.Add(1)
 	return f.err
