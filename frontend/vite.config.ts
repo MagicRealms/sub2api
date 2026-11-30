@@ -1,7 +1,9 @@
-import { defineConfig, loadEnv, Plugin } from 'vite'
+import { defineConfig, loadEnv, normalizePath, Plugin } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import checker from 'vite-plugin-checker'
 import { resolve } from 'path'
+
+const platformLogoDir = normalizePath(resolve(__dirname, 'src/assets/platform-logos'))
 
 function escapeHtml(value: string): string {
   return value.replace(/[&<>"']/g, (character) => ({
@@ -105,6 +107,7 @@ export default defineConfig(({ mode }) => {
   build: {
     outDir: '../backend/internal/web/dist',
     emptyOutDir: true,
+    assetsInlineLimit: file => normalizePath(file).startsWith(`${platformLogoDir}/`) ? false : undefined,
     rollupOptions: {
       output: {
         /**
