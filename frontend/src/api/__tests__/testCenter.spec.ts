@@ -67,25 +67,34 @@ describe('user test center gateway client', () => {
     await expect(runChatTest({ ...opts, fetchImpl: vi.fn().mockResolvedValue(sse(text).response) })).rejects.toMatchObject({ code, requestId: 'request-42' })
   })
 
-  it('preserves HTTP and in-stream policy errors and redacts echoed credentials', async () => {
+  it('uses safe status and policy diagnoses for HTTP and in-stream errors', async () => {
     const fetchImpl = vi.fn().mockResolvedValue(new Response(JSON.stringify({ error: { message: `Denied ${opts.apiKey}` } }), { status: 403 }))
-    await expect(runChatTest({ ...opts, fetchImpl })).rejects.toMatchObject({ code: 'httpError', message: 'HTTP 403 · Denied [redacted]' })
-    await expect(runChatTest({ ...opts, fetchImpl: vi.fn().mockResolvedValue(sse(frame({ error: { message: 'rate limited' } })).response) })).rejects.toMatchObject({ message: 'rate limited' })
+    await expect(runChatTest({ ...opts, fetchImpl })).rejects.toMatchObject({ code: 'permissionDenied', diagnostics: { status: 403 } })
+    const { response } = sse(frame(delta('partial')) + frame({ type: 'response.failed', response: {
+      error: { reason: 'content_policy', code: 'content_policy_violation', message: `Denied ${opts.apiKey}` },
+    } }))
+    const onContent = vi.fn()
+    await expect(runChatTest({ ...opts, onContent, fetchImpl: vi.fn().mockResolvedValue(response) })).rejects.toMatchObject({
+      code: 'contentFiltered', message: 'contentFiltered', requestId: 'request-42',
+      diagnostics: { reason: 'content_policy', gatewayCode: 'content_policy_violation', status: undefined },
+    })
+    expect(onContent).toHaveBeenLastCalledWith('partial')
   })
 
   it('reports insufficient account balance during model discovery', async () => {
     const response = new Response(JSON.stringify({ error: {
-      type: 'billing_error', code: 'INSUFFICIENT_BALANCE', message: 'Insufficient account balance',
-    } }), { status: 403, headers: { 'x-request-id': 'balance-403' } })
+      type: 'billing_error', code: 'INSUFFICIENT_BALANCE', reason: 'INSUFFICIENT_BALANCE', message: '账户余额不足。',
+    } }), { status: 403, headers: { 'x-client-request-id': 'balance-403', 'x-request-id': 'provider-request-id' } })
     await expect(listTestModels({ ...opts, fetchImpl: vi.fn().mockResolvedValue(response) })).rejects.toMatchObject({
-      code: 'insufficientBalance', message: '', requestId: 'balance-403',
+      code: 'insufficientBalance', requestId: 'balance-403', retryable: false,
+      diagnostics: { status: 403, reason: 'INSUFFICIENT_BALANCE' },
     })
   })
 
   it('reports local billing exhaustion if the stream has already begun', async () => {
     const { response } = sse(frame({ error: { type: 'billing_error', message: 'insufficient balance' } }))
     await expect(runChatTest({ ...opts, fetchImpl: vi.fn().mockResolvedValue(response) })).rejects.toMatchObject({
-      code: 'insufficientBalance', message: '', requestId: 'request-42',
+      code: 'insufficientBalance', requestId: 'request-42',
     })
   })
 
@@ -94,7 +103,32 @@ describe('user test center gateway client', () => {
       code: 'INSUFFICIENT_BALANCE', message: 'Gateway request could not be completed',
     } }), { status: 403 })
     await expect(runImageTest({ ...opts, prompt: 'cat', fetchImpl: vi.fn().mockResolvedValue(response) })).rejects.toMatchObject({
-      code: 'httpError', message: 'HTTP 403 · Gateway request could not be completed',
+      code: 'permissionDenied', message: 'permissionDenied',
+    })
+  })
+
+  it.each([
+    [400, 'invalid_json', 'invalidJSON'],
+    [502, 'first_output_timeout', 'firstOutputTimeout'],
+    [503, 'no_available_route', 'noAvailableRoute'],
+    [503, 'model_pricing_unavailable', 'pricingUnavailable'],
+    [429, 'gateway_queue_full', 'queueFull'],
+  ])('maps HTTP %s with reason %s', async (status, reason, code) => {
+    const response = new Response(JSON.stringify({ error: { reason, message: 'diagnostics' } }), {
+      status, headers: { 'retry-after': '7', 'x-client-request-id': 'trace-7' },
+    })
+    await expect(listTestModels({ ...opts, fetchImpl: vi.fn().mockResolvedValue(response) })).rejects.toMatchObject({
+      code, diagnostics: { status, reason, retryAfter: 7, requestId: 'trace-7' },
+    })
+  })
+
+  it('distinguishes opaque gateway failures from browser network failures', async () => {
+    const opaque = new Response('<html>private service unavailable</html>', { status: 503, headers: { 'x-request-id': opts.apiKey } })
+    await expect(listTestModels({ ...opts, fetchImpl: vi.fn().mockResolvedValue(opaque) })).rejects.toMatchObject({
+      code: 'serviceUnavailable', requestId: '', diagnostics: { status: 503 },
+    })
+    await expect(listTestModels({ ...opts, fetchImpl: vi.fn().mockRejectedValue(new TypeError('network down')) })).rejects.toMatchObject({
+      code: 'networkError', diagnostics: {},
     })
   })
 
@@ -126,7 +160,9 @@ describe('user test center gateway client', () => {
   it('accepts safe image URLs and surfaces image permission errors', async () => {
     const fetchImpl = vi.fn().mockResolvedValue(new Response(JSON.stringify({ data: [{ url: 'https://example.com/cat.png' }] })))
     expect((await runImageTest({ ...opts, prompt: 'cat', fetchImpl })).images[0].src).toBe('https://example.com/cat.png')
-    await expect(runImageTest({ ...opts, prompt: 'cat', fetchImpl: vi.fn().mockResolvedValue(new Response(JSON.stringify({ error: { message: 'Image generation disabled' } }), { status: 403 })) })).rejects.toMatchObject({ message: 'HTTP 403 · Image generation disabled' })
+    await expect(runImageTest({ ...opts, prompt: 'cat', fetchImpl: vi.fn().mockResolvedValue(new Response(JSON.stringify({
+      error: { reason: 'image_generation_not_allowed', message: 'Image generation disabled' },
+    }), { status: 403 })) })).rejects.toMatchObject({ code: 'imageNotAllowed', diagnostics: { status: 403 } })
   })
 })
 

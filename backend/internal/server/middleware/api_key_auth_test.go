@@ -1517,7 +1517,7 @@ func TestAPIKeyAuthRejectsExhaustedBalance(t *testing.T) {
 	modelsRequest.Header.Set("Authorization", "Bearer "+apiKey.Key)
 	gateway.ServeHTTP(modelsResponse, modelsRequest)
 	require.Equal(t, http.StatusForbidden, modelsResponse.Code)
-	require.JSONEq(t, `{"error":{"type":"billing_error","code":"INSUFFICIENT_BALANCE","message":"Insufficient account balance"}}`, modelsResponse.Body.String())
+	require.JSONEq(t, `{"error":{"type":"billing_error","code":"INSUFFICIENT_BALANCE","reason":"INSUFFICIENT_BALANCE","message":"太阳新世界（codex.magicrealms.top）：账户余额不足。请充值后重新发送，或切换到有可用额度的分组。"}}`, modelsResponse.Body.String())
 }
 
 func TestAPIKeyAuthOpenAIQuotaErrorFormat(t *testing.T) {

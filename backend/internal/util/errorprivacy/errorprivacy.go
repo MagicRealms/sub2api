@@ -150,7 +150,11 @@ func scrubJSONValue(value *any) bool {
 // PublicJSON applies error projection first, then the narrow identity filter
 // to ordinary successful JSON as well.
 func PublicJSON(body []byte, upstream bool) ([]byte, bool) {
-	if projected, changed := JSON(body, upstream); changed {
+	return PublicJSONWithReason(body, upstream, ClientFailure{})
+}
+
+func PublicJSONWithReason(body []byte, upstream bool, failure ClientFailure) ([]byte, bool) {
+	if projected, changed := JSONWithReason(body, upstream, failure); changed {
 		scrubbed, _ := ScrubJSON(projected)
 		return scrubbed, true
 	}
@@ -189,25 +193,47 @@ func Text(message string) string {
 // UpstreamMessage does not echo arbitrary supplier prose. Canonical context and
 // continuation phrases are retained because clients use them for recovery.
 func UpstreamMessage(message string) string {
+	if reason := upstreamReason(message); reason != "" {
+		return Site + "：" + publicErrors[reason].message
+	}
+	return Site + "请求暂时无法完成，请稍后重试。"
+}
+
+// RejectedRequestReason is for an upstream response already classified as a
+// deterministic 400. Retain any known recovery condition when it is present.
+func RejectedRequestReason(message, code, typ string) ClientReason {
+	switch reason := upstreamReason(message + " " + code + " " + typ); reason {
+	case ContextTooLong, PreviousResponseUnavailable, ContentPolicy, ModelNotFound:
+		return reason
+	default:
+		return InvalidRequest
+	}
+}
+
+// Only infer protocol recovery and transient service conditions from upstream
+// diagnostics. Local account, Key and billing verdicts require a trusted marker.
+func upstreamReason(message string) ClientReason {
 	if len(message) > MaxErrorBytes {
 		message = message[:MaxErrorBytes]
 	}
 	lower := strings.ToLower(message)
 	switch {
 	case containsAny(lower, "context_length", "context_too_large", "context length", "context window", "prompt is too long", "maximum prompt length", "input is too long", "input too long", "too many tokens", "maximum number of tokens"):
-		return Site + "：context_length_exceeded: prompt is too long; please shorten the input or compact the conversation."
+		return ContextTooLong
 	case strings.Contains(lower, "previous_response") && containsAny(lower, "not found", "not_found", "invalid", "does not exist"):
-		return Site + "：previous_response_id not found; please start a new conversation."
+		return PreviousResponseUnavailable
 	case containsAny(lower, "timeout", "timed out", "deadline exceeded", "超时"):
-		return Site + "请求超时，请稍后重试。"
-	case containsAny(lower, "rate_limit", "rate limit", "too many requests", "overloaded", "capacity", "限流"):
-		return Site + "当前请求较多，请稍后重试。"
+		return ServiceTimeout
+	case containsAny(lower, "rate_limit", "rate limit", "too many requests", "限流"):
+		return RateLimited
+	case containsAny(lower, "overloaded", "capacity"):
+		return ServiceBusy
 	case containsAny(lower, "content_policy", "content policy", "cyber_policy", "safety policy"):
-		return Site + "：request rejected by content policy."
+		return ContentPolicy
 	case containsAny(lower, "model_not_found", "model not found", "model is not supported", "unsupported model"):
-		return Site + "：the requested model is not available."
+		return ModelNotFound
 	default:
-		return Site + "请求暂时无法完成，请稍后重试。"
+		return ""
 	}
 }
 
@@ -225,6 +251,10 @@ func containsAny(s string, values ...string) bool {
 // Supplier metadata is removed with an allowlist; type/code/param/status and
 // correlation IDs remain available to clients.
 func JSON(body []byte, upstream bool) ([]byte, bool) {
+	return JSONWithReason(body, upstream, ClientFailure{})
+}
+
+func JSONWithReason(body []byte, upstream bool, failure ClientFailure) ([]byte, bool) {
 	trimmed := bytes.TrimSpace(body)
 	if len(trimmed) == 0 || trimmed[0] != '{' {
 		return body, false
@@ -236,6 +266,9 @@ func JSON(body []byte, upstream bool) ([]byte, bool) {
 		return body, false
 	}
 	hasError := typ == "error" || typ == "response.failed"
+	if !hasError && failure.reason != "" {
+		hasError = gjson.GetBytes(body, "code").Exists() && gjson.GetBytes(body, "message").Type == gjson.String
+	}
 	if !hasError {
 		for _, path := range []string{"error", "response.error"} {
 			value := gjson.GetBytes(body, path)
@@ -269,15 +302,22 @@ func JSON(body []byte, upstream bool) ([]byte, bool) {
 		}
 	}
 	if nonNull(root["error"]) {
-		out["error"] = projectError(root["error"], upstream)
-	}
-	if nonNull(root["message"]) {
-		out["message"] = messageJSON(stringValue(root["message"]), upstream)
+		out["error"] = projectError(root["error"], upstream, failure)
+		if nonNull(root["message"]) {
+			out["message"] = messageJSON(stringValue(root["message"]), upstream)
+		}
+	} else if nonNull(root["message"]) {
+		projectErrorDetails(out, root, upstream, failure)
 	}
 	if response != nil {
 		projected := pick(response, "id", "object", "status", "created_at")
+		if typ == "response.failed" {
+			// Keep the array required by Responses clients without reflecting
+			// diagnostic content returned in a failed response's output.
+			projected["output"] = json.RawMessage(`[]`)
+		}
 		if nonNull(response["error"]) {
-			projected["error"] = projectError(response["error"], upstream)
+			projected["error"] = projectError(response["error"], upstream, failure)
 		}
 		out["response"], _ = json.Marshal(projected)
 	}
@@ -291,20 +331,52 @@ func JSON(body []byte, upstream bool) ([]byte, bool) {
 	return result, true
 }
 
-func projectError(raw json.RawMessage, upstream bool) json.RawMessage {
+func projectError(raw json.RawMessage, upstream bool, failure ClientFailure) json.RawMessage {
 	var fields map[string]json.RawMessage
 	if json.Unmarshal(raw, &fields) != nil || fields == nil {
 		return messageJSON(stringValue(raw), upstream)
 	}
 	out := pick(fields, "type", "code", "param", "status", "status_code", "request_id", "event_id")
+	projectErrorDetails(out, fields, upstream, failure)
+	result, _ := json.Marshal(out)
+	return result
+}
+
+func projectErrorDetails(out, fields map[string]json.RawMessage, upstream bool, failure ClientFailure) {
+	reason := failure.reason
+	if details, known := publicErrors[reason]; known {
+		out["reason"], _ = json.Marshal(reason)
+		message := details.message
+		if failure.model != "" {
+			message = "当前分组无法调用模型 " + failure.model + "。请刷新模型列表并选择可用模型。"
+		}
+		if failure.sizeLimit > 0 {
+			size := strconv.FormatInt(failure.sizeLimit, 10) + "B"
+			const mebibyte = 1 << 20
+			if failure.sizeLimit%mebibyte == 0 {
+				size = strconv.FormatInt(failure.sizeLimit/mebibyte, 10) + " MiB"
+			}
+			message += " 此接口的请求体上限为 " + size + "。"
+		}
+		out["message"], _ = json.Marshal(Site + "：" + message)
+		if !nonNull(out["code"]) {
+			out["code"] = out["reason"]
+		}
+		// Google errors retain their numeric code and native fields.
+		if details.param != "" && out["status"] == nil && !nonNull(out["param"]) {
+			out["param"], _ = json.Marshal(details.param)
+		}
+		return
+	}
 	message := stringValue(fields["message"])
 	if upstream {
 		// Also use machine-readable semantics when an upstream omits its message.
 		message += " " + stringValue(fields["code"]) + " " + stringValue(fields["type"])
+		if inferred := upstreamReason(message); inferred != "" {
+			out["reason"], _ = json.Marshal(inferred)
+		}
 	}
 	out["message"] = messageJSON(message, upstream)
-	result, _ := json.Marshal(out)
-	return result
 }
 
 func messageJSON(message string, upstream bool) json.RawMessage {

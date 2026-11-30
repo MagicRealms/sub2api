@@ -1,9 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { defineComponent, h } from 'vue'
+import { createPinia } from 'pinia'
 import zh from '@/i18n/locales/zh/testCenter'
 import TestCenterView from '../TestCenterView.vue'
-import type { ApiKey } from '@/types'
+import type { ApiKey, PublicSettings } from '@/types'
+import { useAppStore } from '@/stores/app'
 import { TestCenterError, type ChatTestResult } from '@/api/testCenter'
 
 const { listKeys, listModels, runChat, runImage, listGroups } = vi.hoisted(() => ({ listKeys: vi.fn(), listModels: vi.fn(), runChat: vi.fn(), runImage: vi.fn(), listGroups: vi.fn() }))
@@ -20,7 +22,10 @@ const imageKey = { id: 1, user_id: 7, name: 'My image key', key: 'sk-my-image-ke
 const chatKey = { ...imageKey, id: 2, name: 'My chat key', key: 'sk-my-chat-key', group_id: 10, group: { ...imageKey.group!, id: 10, name: 'Text group', allow_image_generation: false } } as ApiKey
 const result: ChatTestResult = { content: 'Hello', finishReason: 'stop', durationMs: 100, firstTokenMs: 50, requestId: 'req-chat', usage: { inputTokens: 10, outputTokens: 2 } }
 function render() {
+  const pinia = createPinia()
+  useAppStore(pinia).cachedPublicSettings = { payment_enabled: true } as PublicSettings
   return mount(TestCenterView, { global: {
+    plugins: [pinia],
     stubs: { Select: defineComponent({ props: ['modelValue', 'options', 'disabled'], emits: ['update:modelValue'], setup: (props, { emit }) => () => h('select', { value: props.modelValue, disabled: props.disabled, onChange: (event: Event) => emit('update:modelValue', (event.target as HTMLSelectElement).value) }, props.options.map((option: any) => h('option', { value: option.value, disabled: option.disabled }, option.label))) }), AppLayout: defineComponent({ setup: (_, { slots }) => () => h('div', slots.default?.()) }), Icon: true, RouterLink: { template: '<a><slot /></a>' } },
   } })
 }
@@ -36,13 +41,18 @@ beforeEach(() => {
 
 describe('user test center', () => {
   it('explains a zero-balance key and reloads models after the balance is restored', async () => {
-    listModels.mockRejectedValueOnce(new TestCenterError('insufficientBalance', '', 'balance-403'))
+    listModels.mockRejectedValueOnce(new TestCenterError('insufficientBalance', {
+      status: 403, reason: 'INSUFFICIENT_BALANCE', requestId: 'balance-403',
+    }))
     const wrapper = render()
     await flushPromises()
 
     const notice = wrapper.get('[role="alert"]')
-    expect(notice.text()).toBe('余额不足，请充值后重试。')
-    expect(notice.find('button').exists()).toBe(false)
+    expect(notice.get('strong').text()).toBe('账户余额不足')
+    expect(notice.find('a').text()).toBe('去充值')
+    expect(notice.find('details').attributes('open')).toBeUndefined()
+    expect(notice.get('dl').text()).toContain('balance-403')
+    expect(notice.find('.studio-error-actions button').exists()).toBe(false)
     expect(wrapper.get('[data-test="test-chat-send"]').attributes('disabled')).toBeDefined()
 
     await wrapper.get('button[aria-label="刷新"]').trigger('click')
@@ -127,13 +137,14 @@ describe('user test center', () => {
   })
 
   it('displays failures and excludes failed turns from subsequent context', async () => {
-    runChat.mockRejectedValueOnce(new Error('quota exceeded'))
+    runChat.mockRejectedValueOnce(new TestCenterError('keyQuotaExhausted', { status: 429, requestId: 'req-quota' }))
     const wrapper = render()
     await flushPromises()
     await wrapper.get('[data-test="test-chat-prompt"]').setValue('Failed turn')
     await wrapper.get('[data-test="test-chat-send"]').trigger('submit')
     await flushPromises()
-    expect(wrapper.text()).toContain('quota exceeded')
+    expect(wrapper.get('[role="alert"] strong').text()).toBe('API Key 的额度已用完')
+    expect((wrapper.get('[data-test="test-chat-prompt"]').element as HTMLTextAreaElement).value).toBe('Failed turn')
     await wrapper.get('[data-test="test-chat-prompt"]').setValue('Retry')
     await wrapper.get('[data-test="test-chat-send"]').trigger('submit')
     await flushPromises()

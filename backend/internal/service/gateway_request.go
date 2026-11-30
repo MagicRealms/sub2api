@@ -21,6 +21,9 @@ import (
 )
 
 var (
+	ErrInvalidGatewayModelField  = errors.New("invalid model field type")
+	ErrInvalidGatewayStreamField = errors.New("invalid stream field type")
+
 	// 这些字节模式用于 fast-path 判断，避免每次 []byte("...") 产生临时分配。
 	patternTypeThinking         = []byte(`"type":"thinking"`)
 	patternTypeThinkingSpaced   = []byte(`"type": "thinking"`)
@@ -338,7 +341,7 @@ func parseGatewayRequestBody(parsed *ParsedRequest, protocol string, validate bo
 
 	if fields.model.Exists() {
 		if fields.model.Type != gjson.String {
-			return fmt.Errorf("invalid model field type")
+			return ErrInvalidGatewayModelField
 		}
 		parsed.Model = strings.Clone(fields.model.String())
 		if protocol == domain.PlatformAnthropic {
@@ -359,7 +362,7 @@ func parseGatewayRequestBody(parsed *ParsedRequest, protocol string, validate bo
 
 	if fields.stream.Exists() {
 		if fields.stream.Type != gjson.True && fields.stream.Type != gjson.False {
-			return fmt.Errorf("invalid stream field type")
+			return ErrInvalidGatewayStreamField
 		}
 		parsed.Stream = fields.stream.Bool()
 	}

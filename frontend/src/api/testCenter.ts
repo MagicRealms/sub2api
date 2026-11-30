@@ -1,5 +1,8 @@
 import { buildGatewayUrl } from './url'
+import { responseDiagnostics, testGatewayError, TestCenterError } from './testCenterErrors'
 import type { ApiKey, Group } from '@/types'
+
+export { TestCenterError } from './testCenterErrors'
 
 export interface ChatMessage {
   role: 'user' | 'assistant'
@@ -26,64 +29,49 @@ export interface ImageTestResult {
   requestId: string
 }
 
-export class TestCenterError extends Error {
-  constructor(public code: string, message = '', public requestId = '') {
-    super(message)
-    this.name = 'TestCenterError'
-  }
-}
-
 type RequestOptions = { apiKey: string; signal?: AbortSignal; fetchImpl?: typeof fetch }
 
-function gatewayFetch(path: string, options: RequestOptions, body?: unknown): Promise<Response> {
+async function gatewayFetch(path: string, options: RequestOptions, body?: unknown): Promise<Response> {
   // Deliberately bypass the dashboard Axios client: gateway requests authenticate
   // with the selected user's API key, never the login JWT or an administrator key.
-  return (options.fetchImpl ?? fetch)(buildGatewayUrl(path), {
-    method: body === undefined ? 'GET' : 'POST',
-    headers: { Authorization: `Bearer ${options.apiKey}`, 'Content-Type': 'application/json' },
-    credentials: 'omit',
-    redirect: 'error',
-    cache: 'no-store',
-    referrerPolicy: 'no-referrer',
-    signal: options.signal,
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-  })
-}
-
-function requestId(response: Response): string {
-  return response.headers.get('x-request-id') || response.headers.get('x-client-request-id') || ''
-}
-
-function gatewayError(payload: Record<string, any>, options: RequestOptions, id: string, status?: number): TestCenterError {
-  const detail = payload.error ?? payload
-  const message = typeof detail === 'string' ? detail : detail?.message
-  // Match the site's admission and billing errors after gateway privacy filtering.
-  if (
-    (detail?.code === 'INSUFFICIENT_BALANCE' && message === 'Insufficient account balance') ||
-    (detail?.type === 'billing_error' && message === 'insufficient balance')
-  ) {
-    return new TestCenterError('insufficientBalance', '', id)
+  try {
+    return await (options.fetchImpl ?? fetch)(buildGatewayUrl(path), {
+      method: body === undefined ? 'GET' : 'POST',
+      headers: { Authorization: `Bearer ${options.apiKey}`, 'Content-Type': 'application/json' },
+      credentials: 'omit',
+      redirect: 'error',
+      cache: 'no-store',
+      referrerPolicy: 'no-referrer',
+      signal: options.signal,
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    })
+  } catch (error) {
+    if (options.signal?.aborted) throw error
+    throw new TestCenterError('networkError')
   }
-  // An upstream error must not accidentally echo the selected credential into UI.
-  const safeMessage = typeof message === 'string' ? message.split(options.apiKey).join('[redacted]') : ''
-  return new TestCenterError(status ? 'httpError' : 'requestFailed', status ? `HTTP ${status}${safeMessage ? ` · ${safeMessage}` : ''}` : safeMessage, id)
 }
 
 async function readJSON(response: Response, options: RequestOptions): Promise<Record<string, any>> {
+  const diagnostics = responseDiagnostics(response, options.apiKey)
   let payload: Record<string, any>
   try {
     payload = await response.json()
-  } catch {
-    throw new TestCenterError(response.ok ? 'invalidResponse' : 'httpError', response.ok ? '' : `HTTP ${response.status}`, requestId(response))
+  } catch (error) {
+    if (options.signal?.aborted) throw error
+    if (!response.ok) throw testGatewayError(null, options.apiKey, diagnostics)
+    throw new TestCenterError('invalidResponse', diagnostics)
   }
-  if (!payload || typeof payload !== 'object') throw new TestCenterError('invalidResponse', '', requestId(response))
-  if (!response.ok || payload.error) throw gatewayError(payload, options, requestId(response), response.ok ? undefined : response.status)
+  if (!response.ok || payload?.error || payload?.response?.error) {
+    throw testGatewayError(payload, options.apiKey, diagnostics)
+  }
+  if (!payload || typeof payload !== 'object') throw new TestCenterError('invalidResponse', diagnostics)
   return payload
 }
 
 export async function listTestModels(options: RequestOptions): Promise<string[]> {
-  const payload = await readJSON(await gatewayFetch('/v1/models', options), options)
-  if (!Array.isArray(payload.data)) throw new TestCenterError('invalidResponse')
+  const response = await gatewayFetch('/v1/models', options)
+  const payload = await readJSON(response, options)
+  if (!Array.isArray(payload.data)) throw new TestCenterError('invalidResponse', responseDiagnostics(response, options.apiKey))
   return [...new Set<string>(payload.data.flatMap((item: { id?: unknown }) => typeof item?.id === 'string' && item.id.trim() ? [item.id] : []))].sort()
 }
 
@@ -129,15 +117,15 @@ export async function runChatTest(options: RequestOptions & {
     stream_options: { include_usage: true },
     max_tokens: 2048,
   })
-  const id = requestId(response)
+  const diagnostics = responseDiagnostics(response, options.apiKey)
   if (!response.ok) await readJSON(response, options)
   if (!response.headers.get('content-type')?.includes('text/event-stream')) {
     // Some gateways return a JSON error with HTTP 200.
     await readJSON(response, options)
-    throw new TestCenterError('invalidResponse', '', id)
+    throw new TestCenterError('invalidResponse', diagnostics)
   }
   const reader = response.body?.getReader()
-  if (!reader) throw new TestCenterError('invalidResponse', '', id)
+  if (!reader) throw new TestCenterError('invalidResponse', diagnostics)
   let content = ''
   let finishReason = ''
   let firstTokenMs: number | undefined
@@ -153,8 +141,11 @@ export async function runChatTest(options: RequestOptions & {
     if (!raw) return
     if (raw === '[DONE]') { finished = true; return }
     let event: Record<string, any>
-    try { event = JSON.parse(raw) } catch { throw new TestCenterError('invalidResponse', '', id) }
-    if (event.error || event.type === 'error') throw gatewayError(event, options, id)
+    try { event = JSON.parse(raw) } catch { throw new TestCenterError('invalidResponse', diagnostics) }
+    if (!event || typeof event !== 'object') throw new TestCenterError('invalidResponse', diagnostics)
+    if (event.error || event.response?.error || event.type === 'error' || event.type === 'response.failed') {
+      throw testGatewayError(event, options.apiKey, diagnostics)
+    }
     const choice = event.choices?.find((item: { index?: number }) => item.index === 0) ?? event.choices?.[0]
     const delta = choice?.delta?.content ?? choice?.delta?.refusal
     if (typeof delta === 'string' && delta) {
@@ -187,10 +178,13 @@ export async function runChatTest(options: RequestOptions & {
       consume(decoder.decode(value, { stream: true }))
     }
     if (options.signal?.aborted) throw new DOMException('Aborted', 'AbortError')
-    if (!finished || !finishReason) throw new TestCenterError('incompleteStream', '', id)
-    if (finishReason === 'content_filter') throw new TestCenterError('contentFiltered', '', id)
-    if (!content.trim()) throw new TestCenterError('emptyReply', '', id)
-    return { content, finishReason, durationMs: Math.round(performance.now() - started), firstTokenMs, requestId: id, usage }
+    if (finishReason === 'content_filter') throw new TestCenterError('contentFiltered', diagnostics)
+    if (!finished || !finishReason) throw new TestCenterError('incompleteStream', diagnostics)
+    if (!content.trim()) throw new TestCenterError('emptyReply', diagnostics)
+    return { content, finishReason, durationMs: Math.round(performance.now() - started), firstTokenMs, requestId: diagnostics.requestId ?? '', usage }
+  } catch (error) {
+    if (error instanceof TestCenterError || options.signal?.aborted) throw error
+    throw new TestCenterError('incompleteStream', diagnostics)
   } finally {
     // A valid terminal frame completes the request even if the upstream keeps its
     // connection open. Never replay a failed, partial or cancelled generation.
@@ -222,6 +216,7 @@ export async function runImageTest(options: RequestOptions & { model: string; pr
     const src = item && imageSource(item)
     return src ? [{ src, revisedPrompt: typeof item.revised_prompt === 'string' ? item.revised_prompt : undefined }] : []
   }) : []
-  if (!images.length) throw new TestCenterError('emptyImage', '', requestId(response))
-  return { images, durationMs: Math.round(performance.now() - started), requestId: requestId(response) }
+  const diagnostics = responseDiagnostics(response, options.apiKey)
+  if (!images.length) throw new TestCenterError('emptyImage', diagnostics)
+  return { images, durationMs: Math.round(performance.now() - started), requestId: diagnostics.requestId ?? '' }
 }

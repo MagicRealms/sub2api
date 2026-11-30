@@ -7,6 +7,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/pkg/ctxkey"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/googleapi"
 	"github.com/Wei-Shaw/sub2api/internal/service"
+	"github.com/Wei-Shaw/sub2api/internal/util/errorprivacy"
 	"github.com/gin-gonic/gin"
 )
 
@@ -76,6 +77,7 @@ func NewErrorResponse(code, message string) ErrorResponse {
 
 // AbortWithError 中断请求并返回JSON错误
 func AbortWithError(c *gin.Context, statusCode int, code, message string) {
+	errorprivacy.MarkRequestReason(c.Request, errorprivacy.ClientReason(code))
 	if _, protected := c.Request.Context().Value(publicErrorPrivacyKey{}).(*publicErrorPrivacyState); protected {
 		var errorType string
 		switch {
@@ -97,6 +99,7 @@ func AbortWithError(c *gin.Context, statusCode int, code, message string) {
 
 // abortWithOpenAIQuotaError writes the OpenAI-compatible insufficient quota response.
 func abortWithOpenAIQuotaError(c *gin.Context, statusCode int, message string) {
+	errorprivacy.MarkRequestReason(c.Request, errorprivacy.APIKeyQuotaExhausted)
 	c.JSON(statusCode, gin.H{
 		"error": gin.H{
 			"message": message,
@@ -169,6 +172,7 @@ func RequireGroupAssignment(settingService *service.SettingService, writeError G
 		}
 		service.MarkOpsClientBusinessLimited(c, service.OpsClientBusinessLimitedReasonAPIKeyGroupUnassigned)
 		MarkIngressRejected(c, IngressRejectGroupUnassigned)
+		errorprivacy.MarkRequestReason(c.Request, errorprivacy.GroupNotAllowed)
 		writeError(c, http.StatusForbidden, "API Key is not assigned to any group and cannot be used. Please contact the administrator to assign it to a group.")
 		c.Abort()
 	}

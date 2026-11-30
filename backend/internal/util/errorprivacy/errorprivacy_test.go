@@ -3,10 +3,27 @@ package errorprivacy
 import (
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"unicode/utf8"
 )
+
+func TestModelFailureShowsOnlyASafeRequestedName(t *testing.T) {
+	for _, model := range []string{"grok-4.3", "https://private-supplier.example/path", "sk-private-credential", "sharellm/route"} {
+		marker := &ClientReasonMarker{}
+		req := httptest.NewRequest(http.MethodPost, "/v1/responses", nil)
+		req = req.WithContext(WithClientReasonMarker(req.Context(), marker))
+		MarkModelNotFound(req, model)
+		out, _ := JSONWithReason([]byte(`{"error":{"type":"not_found_error","message":"supplier diagnostics"}}`), true, marker.Load())
+		if !strings.Contains(string(out), `"reason":"model_not_found"`) || strings.Contains(string(out), "supplier diagnostics") {
+			t.Fatal(string(out))
+		}
+		if strings.Contains(string(out), model) != (model == "grok-4.3") {
+			t.Fatal(string(out))
+		}
+	}
+}
 
 func TestErrorProjectionPreservesProtocolAndHidesSupplier(t *testing.T) {
 	cases := []string{

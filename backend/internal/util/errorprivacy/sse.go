@@ -17,6 +17,10 @@ func SSEWithUpstream(event []byte, upstream bool) []byte {
 }
 
 func SSEWithProjector(event []byte, upstream bool, projector *Projector) []byte {
+	return SSEWithReason(event, upstream, projector, ClientFailure{})
+}
+
+func SSEWithReason(event []byte, upstream bool, projector *Projector, failure ClientFailure) []byte {
 	lines := bytes.Split(event, []byte("\n"))
 	var data [][]byte
 	for _, line := range lines {
@@ -33,7 +37,7 @@ func SSEWithProjector(event []byte, upstream bool, projector *Projector) []byte 
 	}
 	payload := bytes.Join(data, []byte("\n"))
 	errorEvent := SSEType(event) == "error" || SSEType(event) == "response.failed"
-	updated, errorEnvelope := JSON(payload, upstream)
+	updated, errorEnvelope := JSONWithReason(payload, upstream, failure)
 	changed := errorEnvelope
 	if errorEnvelope {
 		updated, _ = ScrubJSON(updated)
@@ -73,7 +77,7 @@ func SSEWithProjector(event []byte, upstream bool, projector *Projector) []byte 
 			switch {
 			case bytes.HasPrefix(trimmed, []byte("event:")):
 				typ := strings.TrimSpace(string(trimmed[6:]))
-				if typ != "error" && typ != "response.failed" && typ != "message" {
+				if typ != "error" && typ != "response.failed" && typ != "response.incomplete" && typ != "response.cancelled" && typ != "message" {
 					line = []byte("event: error")
 				}
 			case bytes.HasPrefix(trimmed, []byte("id:")):

@@ -341,7 +341,7 @@ func TestGatewayRoutesNonGrokVideosAreRejectedAtPlatformGate(t *testing.T) {
 
 		router.ServeHTTP(w, req)
 		require.Equal(t, http.StatusNotFound, w.Code, "method=%s path=%s", tc.method, tc.path)
-		require.Contains(t, w.Body.String(), "Videos API is not supported for this platform")
+		require.Contains(t, w.Body.String(), `"reason":"endpoint_not_supported"`)
 	}
 }
 
@@ -452,7 +452,7 @@ func TestGatewayRoutesResponsesSubpathRejectsNonConformingSubpaths(t *testing.T)
 
 		router.ServeHTTP(w, req)
 		require.Equal(t, http.StatusNotFound, w.Code, "path=%s must be rejected at the edge", path)
-		require.Contains(t, w.Body.String(), "Unsupported responses subpath", "path=%s", path)
+		require.Contains(t, w.Body.String(), `"reason":"endpoint_not_supported"`, "path=%s", path)
 	}
 }
 

@@ -21,6 +21,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
 	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/service"
+	"github.com/Wei-Shaw/sub2api/internal/util/errorprivacy"
 	"github.com/google/uuid"
 
 	"github.com/gin-gonic/gin"
@@ -381,6 +382,7 @@ func (h *GatewayHandler) GeminiV1BetaModels(c *gin.Context) {
 		return
 	}
 	if len(body) == 0 {
+		errorprivacy.MarkRequestReason(c.Request, errorprivacy.RequestBodyEmpty)
 		googleError(c, http.StatusBadRequest, "Request body is empty")
 		return
 	}
@@ -439,7 +441,7 @@ func (h *GatewayHandler) GeminiV1BetaModels(c *gin.Context) {
 	// 2) billing eligibility check (after wait)
 	if err := h.billingCacheService.CheckBillingEligibility(c.Request.Context(), apiKey.User, apiKey, apiKey.Group, subscription, service.QuotaPlatform(c.Request.Context(), apiKey)); err != nil {
 		reqLog.Info("gemini.billing_eligibility_check_failed", zap.Error(err))
-		status, code, message, retryAfter := billingErrorDetails(err)
+		status, code, message, retryAfter := gatewayBillingErrorDetails(c, err)
 		if retryAfter > 0 {
 			c.Header("Retry-After", strconv.Itoa(retryAfter))
 		}
@@ -451,7 +453,7 @@ func (h *GatewayHandler) GeminiV1BetaModels(c *gin.Context) {
 	inflightRelease, err := reserveInflightBalance(c, h.billingCacheService, h.gatewayService, apiKey, subscription, tokenInflightEstimate(modelName, body))
 	if err != nil {
 		reqLog.Info("gemini.inflight_reservation_rejected", zap.Error(err))
-		status, code, message, retryAfter := billingErrorDetails(err)
+		status, code, message, retryAfter := gatewayBillingErrorDetails(c, err)
 		if retryAfter > 0 {
 			c.Header("Retry-After", strconv.Itoa(retryAfter))
 		}
@@ -620,6 +622,7 @@ func (h *GatewayHandler) GeminiV1BetaModels(c *gin.Context) {
 				if !cls.ModelNotFound {
 					message = "No available Gemini accounts: " + err.Error()
 				}
+				cls.markClientReason(c)
 				googleError(c, cls.Status, message)
 				return
 			}
@@ -884,6 +887,7 @@ func (h *GatewayHandler) handleGeminiFailoverExhausted(c *gin.Context, failoverE
 		service.MarkAccountFinalFallbackUpstreamFailure(c.Request.Context(), failoverErr)
 	}
 	if failoverErr == nil {
+		errorprivacy.MarkRequestReason(c.Request, errorprivacy.ModelServiceUnavailable)
 		googleError(c, http.StatusBadGateway, "Upstream request failed")
 		return
 	}
@@ -922,6 +926,7 @@ func (h *GatewayHandler) handleGeminiFailoverExhausted(c *gin.Context, failoverE
 
 	// 使用默认的错误映射
 	status, message := mapGeminiUpstreamError(statusCode)
+	errorprivacy.MarkRequestReason(c.Request, exhaustedUpstreamReason(statusCode, failoverErr))
 	googleError(c, status, message)
 }
 

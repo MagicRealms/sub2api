@@ -69,6 +69,7 @@ func (s *GatewayService) handleUpstreamTransportError(ctx context.Context, c *gi
 	return &UpstreamFailoverError{
 		StatusCode:   http.StatusBadGateway,
 		ResponseBody: gatewayTransportFailoverBody,
+		ClientReason: upstreamTransportClientReason(err),
 	}
 }
 

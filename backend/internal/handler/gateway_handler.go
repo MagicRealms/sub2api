@@ -29,6 +29,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/securityaudit"
 	middleware2 "github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/service"
+	"github.com/Wei-Shaw/sub2api/internal/util/errorprivacy"
 
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"
@@ -156,6 +157,7 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 	}
 
 	if len(body) == 0 {
+		errorprivacy.MarkRequestReason(c.Request, errorprivacy.RequestBodyEmpty)
 		h.errorResponse(c, http.StatusBadRequest, "invalid_request_error", "Request body is empty")
 		return
 	}
@@ -166,6 +168,7 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 	parsedReq, err := service.ParseGatewayRequest(bodyRef, domain.PlatformAnthropic)
 	if err != nil {
 		logRequestBodyParseFailure(reqLog, body, err)
+		markGatewayParseFailure(c, body, err)
 		h.errorResponse(c, http.StatusBadRequest, "invalid_request_error", "Failed to parse request body")
 		return
 	}
@@ -218,10 +221,12 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 
 	// 验证 model 必填
 	if reqModel == "" {
+		errorprivacy.MarkRequestReason(c.Request, errorprivacy.ModelRequired)
 		h.errorResponse(c, http.StatusBadRequest, "invalid_request_error", "model is required")
 		return
 	}
 	if !compositeTargetPlatformResolved(c, apiKey, reqModel) {
+		errorprivacy.MarkRequestReason(c.Request, errorprivacy.EndpointNotSupported)
 		h.errorResponse(c, http.StatusBadRequest, "invalid_request_error", "Model is not supported by composite groups")
 		return
 	}
@@ -265,7 +270,7 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 	// 2. 【新增】Wait后二次检查余额/订阅
 	if err := h.billingCacheService.CheckBillingEligibility(c.Request.Context(), apiKey.User, apiKey, apiKey.Group, subscription, service.QuotaPlatform(c.Request.Context(), apiKey)); err != nil {
 		reqLog.Info("gateway.billing_eligibility_check_failed", zap.Error(err))
-		status, code, message, retryAfter := billingErrorDetails(err)
+		status, code, message, retryAfter := gatewayBillingErrorDetails(c, err)
 		if retryAfter > 0 {
 			c.Header("Retry-After", strconv.Itoa(retryAfter))
 		}
@@ -277,7 +282,7 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 	inflightRelease, err := reserveInflightBalance(c, h.billingCacheService, h.gatewayService, apiKey, subscription, tokenInflightEstimate(reqModel, body))
 	if err != nil {
 		reqLog.Info("gateway.inflight_reservation_rejected", zap.Error(err))
-		status, code, message, retryAfter := billingErrorDetails(err)
+		status, code, message, retryAfter := gatewayBillingErrorDetails(c, err)
 		if retryAfter > 0 {
 			c.Header("Retry-After", strconv.Itoa(retryAfter))
 		}
@@ -370,6 +375,7 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 					if !cls.ModelNotFound {
 						message = "No available accounts: " + err.Error()
 					}
+					cls.markClientReason(c)
 					h.handleStreamingAwareError(c, cls.Status, cls.ErrType, message, streamStarted)
 					return
 				}
@@ -420,6 +426,7 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 						zap.String("model", reqModel),
 						zap.String("platform", platform),
 					)
+					errorprivacy.MarkRequestReason(c.Request, errorprivacy.NoAvailableRoute)
 					h.handleStreamingAwareError(c, http.StatusServiceUnavailable, "api_error", "No available accounts", streamStarted)
 					return
 				}
@@ -432,6 +439,7 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 						zap.Int64("account_id", account.ID),
 						zap.Int("max_waiting", selection.WaitPlan.MaxWaiting),
 					)
+					errorprivacy.MarkRequestReason(c.Request, errorprivacy.QueueFull)
 					h.handleStreamingAwareErrorWithCode(c, http.StatusTooManyRequests, "rate_limit_error", gatewayQueueFullCode, "Too many pending requests, please retry later", streamStarted)
 					return
 				}
@@ -672,6 +680,7 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 		for {
 			attemptParsedReq, err := parsedReq.CloneForBody(body)
 			if err != nil {
+				markGatewayParseFailure(c, body, err)
 				h.errorResponse(c, http.StatusBadRequest, "invalid_request_error", "Failed to parse request body")
 				return
 			}
@@ -706,6 +715,7 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 					if !cls.ModelNotFound {
 						message = "No available accounts: " + err.Error()
 					}
+					cls.markClientReason(c)
 					h.handleStreamingAwareError(c, cls.Status, cls.ErrType, message, streamStarted)
 					return
 				}
@@ -766,6 +776,7 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 						zap.String("model", reqModel),
 						zap.String("platform", platform),
 					)
+					errorprivacy.MarkRequestReason(c.Request, errorprivacy.NoAvailableRoute)
 					h.handleStreamingAwareError(c, http.StatusServiceUnavailable, "api_error", "No available accounts", streamStarted)
 					return
 				}
@@ -778,6 +789,7 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 						zap.Int64("account_id", account.ID),
 						zap.Int("max_waiting", selection.WaitPlan.MaxWaiting),
 					)
+					errorprivacy.MarkRequestReason(c.Request, errorprivacy.QueueFull)
 					h.handleStreamingAwareErrorWithCode(c, http.StatusTooManyRequests, "rate_limit_error", gatewayQueueFullCode, "Too many pending requests, please retry later", streamStarted)
 					return
 				}
@@ -1055,7 +1067,7 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 							}
 						}
 						if err := h.billingCacheService.CheckBillingEligibility(c.Request.Context(), fallbackAPIKey.User, fallbackAPIKey, fallbackGroup, nil, service.PlatformFromAPIKey(fallbackAPIKey)); err != nil {
-							status, code, message, retryAfter := billingErrorDetails(err)
+							status, code, message, retryAfter := gatewayBillingErrorDetails(c, err)
 							if retryAfter > 0 {
 								c.Header("Retry-After", strconv.Itoa(retryAfter))
 							}
@@ -1981,6 +1993,7 @@ func (h *GatewayHandler) handleFailoverExhausted(c *gin.Context, failoverErr *se
 	responseBody := failoverErr.ResponseBody
 	if service.IsOpenAISilentRefusalErrorBody(responseBody) {
 		service.SetOpsUpstreamError(c, statusCode, service.OpenAISilentRefusalClientMessage(), "")
+		errorprivacy.MarkRequestReason(c.Request, errorprivacy.InvalidModelResponse)
 		h.handleStreamingAwareError(c, http.StatusBadGateway, "upstream_error", service.OpenAISilentRefusalClientMessage(), streamStarted)
 		return
 	}
@@ -2015,6 +2028,7 @@ func (h *GatewayHandler) handleFailoverExhausted(c *gin.Context, failoverErr *se
 
 	// 使用默认的错误映射
 	status, errType, errMsg := h.mapUpstreamError(statusCode)
+	errorprivacy.MarkRequestReason(c.Request, exhaustedUpstreamReason(statusCode, failoverErr))
 	h.handleStreamingAwareError(c, status, errType, errMsg, streamStarted)
 }
 
@@ -2022,6 +2036,7 @@ func (h *GatewayHandler) handleFailoverExhausted(c *gin.Context, failoverErr *se
 func (h *GatewayHandler) handleFailoverExhaustedSimple(c *gin.Context, statusCode int, streamStarted bool) {
 	status, errType, errMsg := h.mapUpstreamError(statusCode)
 	service.SetOpsUpstreamError(c, statusCode, errMsg, "")
+	errorprivacy.MarkRequestReason(c.Request, exhaustedUpstreamReason(statusCode, nil))
 	h.handleStreamingAwareError(c, status, errType, errMsg, streamStarted)
 }
 
@@ -2058,7 +2073,7 @@ func (h *GatewayHandler) handleStreamingAwareErrorWithCode(c *gin.Context, statu
 		// response.completed/failed/incomplete/cancelled 集合。
 		// Anthropic-backed Responses 路径同样会因为通用 error 帧被拒。
 		if inboundIsResponses(c) {
-			if writeResponsesFailedSSE(c, errType, code, message) {
+			if WriteResponsesFailedSSE(c, errType, code, message) {
 				return
 			}
 		}
@@ -2227,6 +2242,7 @@ func (h *GatewayHandler) CountTokens(c *gin.Context) {
 	}
 
 	if len(body) == 0 {
+		errorprivacy.MarkRequestReason(c.Request, errorprivacy.RequestBodyEmpty)
 		h.errorResponse(c, http.StatusBadRequest, "invalid_request_error", "Request body is empty")
 		return
 	}
@@ -2237,6 +2253,7 @@ func (h *GatewayHandler) CountTokens(c *gin.Context) {
 	parsedReq, err := service.ParseGatewayRequest(bodyRef, domain.PlatformAnthropic)
 	if err != nil {
 		logRequestBodyParseFailure(reqLog, body, err)
+		markGatewayParseFailure(c, body, err)
 		h.errorResponse(c, http.StatusBadRequest, "invalid_request_error", "Failed to parse request body")
 		return
 	}
@@ -2250,10 +2267,12 @@ func (h *GatewayHandler) CountTokens(c *gin.Context) {
 
 	// 验证 model 必填
 	if parsedReq.Model == "" {
+		errorprivacy.MarkRequestReason(c.Request, errorprivacy.ModelRequired)
 		h.errorResponse(c, http.StatusBadRequest, "invalid_request_error", "model is required")
 		return
 	}
 	if !compositeTargetPlatformResolved(c, apiKey, parsedReq.Model) {
+		errorprivacy.MarkRequestReason(c.Request, errorprivacy.EndpointNotSupported)
 		h.errorResponse(c, http.StatusBadRequest, "invalid_request_error", "Model is not supported by composite groups")
 		return
 	}
@@ -2270,7 +2289,7 @@ func (h *GatewayHandler) CountTokens(c *gin.Context) {
 	// 校验 billing eligibility（订阅/余额）
 	// 【注意】不计算并发，但需要校验订阅/余额
 	if err := h.billingCacheService.CheckBillingEligibility(c.Request.Context(), apiKey.User, apiKey, apiKey.Group, subscription, service.QuotaPlatform(c.Request.Context(), apiKey)); err != nil {
-		status, code, message, retryAfter := billingErrorDetails(err)
+		status, code, message, retryAfter := gatewayBillingErrorDetails(c, err)
 		if retryAfter > 0 {
 			c.Header("Retry-After", strconv.Itoa(retryAfter))
 		}
@@ -2294,6 +2313,7 @@ func (h *GatewayHandler) CountTokens(c *gin.Context) {
 		if !cls.ModelNotFound {
 			markOpsRoutingCapacityLimitedIfNoAvailable(c, err)
 		}
+		cls.markClientReason(c)
 		h.errorResponse(c, cls.Status, cls.ErrType, cls.Message)
 		return
 	}
@@ -2552,6 +2572,9 @@ func extractQuotaResetSeconds(err error) int {
 }
 
 func billingErrorDetails(err error) (status int, code, message string, retryAfter int) {
+	if errors.Is(err, errInflightPricingUnavailable) {
+		return http.StatusForbidden, "billing_error", "Model pricing is unavailable. Please contact the administrator.", 0
+	}
 	if errors.Is(err, service.ErrModelPricingUnavailable) {
 		return http.StatusServiceUnavailable, "model_pricing_unavailable", "Model pricing is unavailable. Please contact the administrator.", 0
 	}

@@ -16,6 +16,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/service"
+	"github.com/Wei-Shaw/sub2api/internal/util/errorprivacy"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 )
@@ -327,8 +328,64 @@ func TestOrderedGroupResponsePreservesAlreadyProducedContent(t *testing.T) {
 			_, _ = w.Write([]byte("data: " + event + "\n\n"))
 			_, _ = w.Write([]byte("data: {\"type\":\"response.failed\"}\n\n"))
 			require.False(t, w.canRetry(), "never discard generated text or reasoning")
-			w.finish()
+			w.finish(nil)
 			require.Contains(t, target.Body.String(), event)
+		})
+	}
+}
+
+func TestOrderedGroupRoutesProjectOnlyTheCommittedError(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		heartbeat bool
+		balance   bool
+		status    int
+	}{
+		{"untrusted final error", false, false, http.StatusBadGateway},
+		{"local final error", false, true, http.StatusForbidden},
+		{"local final error after heartbeat", true, true, http.StatusOK},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			calls := 0
+			engine := orderedTestEngine(t, orderedTestGroups(), func(c *gin.Context) {
+				calls++
+				if calls == 1 {
+					errorprivacy.MarkUpstream(c.Request.Context())
+					errorprivacy.MarkRequestReason(c.Request, errorprivacy.FirstOutputTimeout)
+					if tc.heartbeat {
+						c.Header("Content-Type", "text/event-stream")
+						c.Writer.Flush()
+						_, _ = c.Writer.WriteString("data: {\"type\":\"response.failed\",\"response\":{\"error\":{\"code\":\"server_error\",\"message\":\"timeout\"}}}\n\n")
+						return
+					}
+					c.JSON(http.StatusServiceUnavailable, gin.H{"error": gin.H{"message": "timeout"}})
+					return
+				}
+				if tc.balance {
+					middleware.AbortWithError(c, http.StatusForbidden, "INSUFFICIENT_BALANCE", "Insufficient account balance")
+					return
+				}
+				c.JSON(http.StatusBadGateway, gin.H{"error": gin.H{
+					"code": "INSUFFICIENT_BALANCE", "reason": "INSUFFICIENT_BALANCE", "message": "private-supplier balance exhausted",
+				}})
+			})
+			response := orderedTestRequest(engine)
+			require.Equal(t, 2, calls)
+			require.Equal(t, tc.status, response.Code)
+			body := response.Body.String()
+			require.NotContains(t, body, "first_output_timeout")
+			require.NotContains(t, body, "private-supplier")
+			if !tc.balance {
+				require.NotContains(t, body, `"reason":"INSUFFICIENT_BALANCE"`)
+				require.NotContains(t, body, "充值")
+				return
+			}
+			require.Contains(t, body, `"reason":"INSUFFICIENT_BALANCE"`)
+			require.Contains(t, body, "账户余额不足")
+			if tc.heartbeat {
+				require.Contains(t, body, "event: response.failed")
+				require.Contains(t, body, `"output":[]`)
+			}
 		})
 	}
 }
@@ -568,7 +625,7 @@ func TestOrderedGroupResponsesImagePermission(t *testing.T) {
 			if tc.wantGroup == 0 {
 				require.Empty(t, reached)
 				require.Empty(t, catalogGroups)
-				require.Contains(t, response.Body.String(), service.ImageGenerationPermissionMessage())
+				require.Contains(t, response.Body.String(), `"reason":"image_generation_not_allowed"`)
 				return
 			}
 			require.Equal(t, []int64{tc.wantGroup}, catalogGroups)

@@ -46,7 +46,11 @@ func withPublicResponsePrivacy(c *gin.Context, identityOnly bool, upstreamOnly [
 	if !nested {
 		state = &publicErrorPrivacyState{}
 		ctx := context.WithValue(c.Request.Context(), publicErrorPrivacyKey{}, state)
-		c.Request = c.Request.WithContext(errorprivacy.WithUpstreamMarker(ctx, &state.upstream))
+		ctx = errorprivacy.WithUpstreamMarker(ctx, &state.upstream)
+		if !identityOnly {
+			ctx = errorprivacy.WithClientReasonMarker(ctx, &errorprivacy.ClientReasonMarker{})
+		}
+		c.Request = c.Request.WithContext(ctx)
 	}
 	if len(upstreamOnly) > 0 && upstreamOnly[0] {
 		state.upstream.Store(true)
@@ -62,7 +66,10 @@ func withPublicResponsePrivacy(c *gin.Context, identityOnly bool, upstreamOnly [
 		return
 	}
 	original := c.Writer
-	writer := &publicErrorWriter{ResponseWriter: original, status: original.Status(), size: -1, state: state, identityOnly: identityOnly}
+	writer := &publicErrorWriter{
+		ResponseWriter: original, status: original.Status(), size: -1, state: state, identityOnly: identityOnly,
+		reason: errorprivacy.ClientReasonMarkerFromContext(c.Request.Context()),
+	}
 	c.Writer = writer
 	defer func() {
 		observe()
@@ -80,6 +87,7 @@ type publicErrorWriter struct {
 	gin.ResponseWriter
 	mu                            sync.Mutex
 	state                         *publicErrorPrivacyState
+	reason                        *errorprivacy.ClientReasonMarker
 	status, size                  int
 	committed, finished, hijacked bool
 	pending                       []byte
@@ -174,7 +182,7 @@ func (w *publicErrorWriter) Write(body []byte) (int, error) {
 		if w.identityOnly {
 			projected, changed = errorprivacy.ScrubJSON(body)
 		} else {
-			projected, changed = errorprivacy.PublicJSON(body, w.state.upstream.Load())
+			projected, changed = errorprivacy.PublicJSONWithReason(body, w.state.upstream.Load(), w.reason.Load())
 		}
 	} else if strings.HasPrefix(contentType, "text/") {
 		projected = errorprivacy.ScrubBytes(body)
@@ -236,7 +244,7 @@ func (w *publicErrorWriter) writeSSE(body []byte) {
 				w.rawWrite(w.normalScrubber.Finish())
 			}
 			if len(w.pending) > 0 {
-				w.rawWrite(errorprivacy.SSEWithProjector(w.pending, w.state.upstream.Load(), &w.projector))
+				w.rawWrite(errorprivacy.SSEWithReason(w.pending, w.state.upstream.Load(), &w.projector, w.reason.Load()))
 			}
 			w.pending = w.pending[:0]
 			w.streamNormal, w.streamDiscard = false, false
@@ -272,7 +280,7 @@ func (w *publicErrorWriter) flushError() {
 			} else {
 				body = errorprivacy.ScrubBytes(w.pending)
 			}
-		} else if projected, changed := errorprivacy.JSON(w.pending, w.state.upstream.Load()); changed {
+		} else if projected, changed := errorprivacy.JSONWithReason(w.pending, w.state.upstream.Load(), w.reason.Load()); changed {
 			body, _ = errorprivacy.ScrubJSON(projected)
 		}
 	}
@@ -329,7 +337,7 @@ func (w *publicErrorWriter) finish() {
 	}
 	if w.streaming() && len(w.pending) > 0 {
 		w.commit(true)
-		w.rawWrite(errorprivacy.SSEWithProjector(w.pending, w.state.upstream.Load(), &w.projector))
+		w.rawWrite(errorprivacy.SSEWithReason(w.pending, w.state.upstream.Load(), &w.projector, w.reason.Load()))
 	}
 	if w.streamNormal {
 		w.rawWrite(w.normalScrubber.Finish())

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
+	"github.com/Wei-Shaw/sub2api/internal/util/errorprivacy"
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"
 )
@@ -156,9 +157,18 @@ func (s *OpenAIGatewayService) handleOpenAIUpstreamTransportError(ctx context.Co
 	return &UpstreamFailoverError{
 		StatusCode:             http.StatusBadGateway,
 		ResponseBody:           openAITransportFailoverBody,
+		ClientReason:           upstreamTransportClientReason(err),
 		RetryableOnSameAccount: retryable,
 		SameAccountRetryMax:    retryMax,
 	}
+}
+
+func upstreamTransportClientReason(err error) errorprivacy.ClientReason {
+	var timeout net.Error
+	if errors.As(err, &timeout) && timeout.Timeout() {
+		return errorprivacy.ServiceTimeout
+	}
+	return errorprivacy.ServiceConnectionFailed
 }
 
 // tempUnscheduleOpenAITransportError marks an account temporarily unschedulable

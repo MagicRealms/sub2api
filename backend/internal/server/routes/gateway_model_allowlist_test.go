@@ -177,7 +177,7 @@ func TestGatewayRoutesGroupModelAllowlistCoversRootAliasRoutes(t *testing.T) {
 		router.ServeHTTP(w, req)
 
 		require.Equal(t, http.StatusNotFound, w.Code, "%s %s should be denied by the allowlist, got body: %s", tc.method, tc.path, w.Body.String())
-		require.Contains(t, w.Body.String(), "not available for this group", "%s %s", tc.method, tc.path)
+		require.Contains(t, w.Body.String(), `"reason":"model_not_found"`, "%s %s", tc.method, tc.path)
 	}
 }
 
@@ -207,7 +207,7 @@ func TestGatewayRoutesGroupModelAllowlistModelFreeRoutesUnaffected(t *testing.T)
 		req := httptest.NewRequest(http.MethodGet, path, nil)
 		w := httptest.NewRecorder()
 		router.ServeHTTP(w, req)
-		require.NotContains(t, w.Body.String(), "not available for this group",
+		require.NotContains(t, w.Body.String(), `"reason":"model_not_found"`,
 			"%s should not be blocked by the allowlist middleware, got: %s", path, w.Body.String())
 	}
 }

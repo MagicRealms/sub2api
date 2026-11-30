@@ -3,6 +3,7 @@ package middleware
 import (
 	"github.com/Wei-Shaw/sub2api/internal/pkg/httputil"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
+	"github.com/Wei-Shaw/sub2api/internal/util/errorprivacy"
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"
 )
@@ -14,7 +15,9 @@ import (
 // middleware fails exactly as it would in the handler.
 func AbortWithRequestBodyReadFailure(c *gin.Context, component string, err error) {
 	failure := httputil.DescribeRequestBodyReadFailure(c.Request, err)
-	if failure.Kind != httputil.RequestBodyReadErrorMaxBytes {
+	if failure.Kind == httputil.RequestBodyReadErrorMaxBytes {
+		errorprivacy.MarkRequestTooLarge(c.Request, failure.MaxBytesLimit)
+	} else {
 		logRequestBodyReadFailure(c, component, failure)
 	}
 	writeGatewayInvalidRequest(c, failure.Status, failure.ClientMessage())

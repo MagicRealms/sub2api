@@ -3,10 +3,11 @@
     <div class="studio-shell" data-testid="inspiration-studio">
 
       <div v-if="keysError" role="alert" class="test-error">{{ keysError }}</div>
-      <div v-if="modelsError" role="alert" class="test-error">
-        {{ modelsError.message }}
-        <button v-if="modelsError.retryable" type="button" class="font-semibold underline" :disabled="busy" @click="loadModels">{{ t('testCenter.retry') }}</button>
-      </div>
+      <StudioRequestError v-if="modelsError" :error="modelsError">
+        <template v-if="modelsError.retryable" #actions>
+          <button type="button" class="underline" :disabled="busy" @click="loadModels">{{ t('testCenter.reloadModels') }}</button>
+        </template>
+      </StudioRequestError>
 
       <div class="studio-workspace">
         <div class="studio-modebar">
@@ -39,7 +40,7 @@
                   <div class="studio-message-name">{{ message.role === 'user' ? t('testCenter.you') : message.model }}<span v-if="message.status === 'pending'" class="studio-typing"><i /><i /><i /></span></div>
                   <StudioReply v-if="message.status === 'success'" :content="message.content" />
                   <div v-else class="studio-message-text">{{ message.content || (message.status === 'pending' ? t('testCenter.waitingReply') : '') }}</div>
-                  <div v-if="message.error" role="alert" class="mt-2 break-words text-xs text-red-600 dark:text-red-300">{{ message.error }}</div>
+                  <StudioRequestError v-if="message.error" :error="message.error" class="mt-2" />
                   <p v-if="message.status === 'stopped'" class="studio-message-note">{{ t('testCenter.stopped') }}</p>
                   <p v-if="message.result?.finishReason === 'length'" class="studio-message-note">{{ t('testCenter.lengthLimit') }}</p>
                   <div v-if="message.result" class="studio-message-metrics"><span><Icon name="clock" size="xs" />{{ t('testCenter.elapsed', { seconds: seconds(message.result.durationMs) }) }}</span><span v-if="message.result.firstTokenMs !== undefined">{{ t('testCenter.firstToken', { seconds: seconds(message.result.firstTokenMs) }) }}</span><span v-if="message.result.usage">{{ t('testCenter.tokens', { input: message.result.usage.inputTokens, output: message.result.usage.outputTokens }) }}</span></div>
@@ -58,7 +59,7 @@
             <details v-if="imageResult.requestId" class="studio-request-id"><summary>{{ t('testCenter.requestId') }}</summary>{{ imageResult.requestId }}</details>
           </div>
           <div v-else class="studio-welcome"><div class="studio-mascot studio-mascot-image"><span class="studio-orbit" /><StudioBot /><span class="studio-mascot-dot" /></div><span class="studio-eyebrow">{{ t('testCenter.imageEyebrow') }}</span><h2>{{ t('testCenter.imageWelcome') }}</h2><p>{{ t('testCenter.imageWelcomeHint') }}</p><div class="studio-starters"><button v-for="idea in imageIdeas" :key="idea.id" type="button" @click="useIdea(idea.prompt)"><span class="studio-idea-icon" :class="`idea-${idea.id}`"><Icon :name="idea.icon" size="sm" /></span><span><strong>{{ t(idea.title) }}</strong><small>{{ t(idea.hint) }}</small></span><Icon name="arrowRight" size="sm" class="studio-idea-arrow" /></button></div></div>
-          <div v-if="imageError" role="alert" class="test-error">{{ imageError }}<details v-if="imageRequestId" class="studio-request-id"><summary>{{ t('testCenter.requestId') }}</summary>{{ imageRequestId }}</details></div>
+          <StudioRequestError v-if="imageError" :error="imageError" />
           <p v-if="imageStopped" class="studio-message-note">{{ t('testCenter.stopped') }}</p>
         </div>
 
@@ -98,12 +99,14 @@ import Icon from '@/components/icons/Icon.vue'
 import WorkspaceIcon from '@/components/workspace/WorkspaceIcon.vue'
 import StudioBot from '@/components/studio/StudioBot.vue'
 import StudioReply from '@/components/studio/StudioReply.vue'
+import StudioRequestError from '@/components/studio/StudioRequestError.vue'
 import { keysAPI } from '@/api/keys'
 import {
   isTestChatModel, isTestImageModel, keyUnavailableReason, listTestModels,
-  runChatTest, runImageTest, supportsTestImages, TestCenterError,
+  runChatTest, runImageTest, supportsTestImages,
   type ChatMessage, type ChatTestResult, type ImageTestResult,
 } from '@/api/testCenter'
+import { asTestCenterError, type TestCenterError } from '@/api/testCenterErrors'
 import { extractApiErrorMessage } from '@/utils/apiError'
 import type { ApiKey, Group } from '@/types'
 
@@ -111,7 +114,7 @@ interface DisplayMessage extends ChatMessage {
   id: number
   model?: string
   status?: 'pending' | 'success' | 'error' | 'stopped'
-  error?: string
+  error?: TestCenterError
   requestId?: string
   result?: ChatTestResult
 }
@@ -147,7 +150,7 @@ const usableKeys = computed(() => keys.value.filter(key => !keyReason(key)))
 const loadingKeys = ref(false)
 const keysError = ref('')
 const loadingModels = ref(false)
-const modelsError = ref<{ message: string; retryable: boolean } | null>(null)
+const modelsError = ref<TestCenterError | null>(null)
 const models = ref<string[]>([])
 const chatModel = ref('')
 const imageModel = ref('')
@@ -168,8 +171,7 @@ const imagePrompt = ref('')
 const imageResult = ref<ImageTestResult | null>(null)
 const imageResultModel = ref('')
 const imageResultPrompt = ref('')
-const imageError = ref('')
-const imageRequestId = ref('')
+const imageError = ref<TestCenterError | null>(null)
 const imageStopped = ref(false)
 const imagePreviewError = ref(false)
 let keysController: AbortController | undefined
@@ -178,13 +180,9 @@ let requestController: AbortController | undefined
 let modelSequence = 0
 
 const seconds = (milliseconds: number) => (milliseconds / 1000).toFixed(2)
-function errorMessage(error: unknown): string {
-  if (error instanceof TestCenterError) return error.message || t(`testCenter.errors.${error.code}`)
-  return extractApiErrorMessage(error, t('testCenter.errors.requestFailed'))
-}
 function clearChat() { messages.value = []; history = [] }
 function clearImages() {
-  imageResult.value = null; imageError.value = ''; imageRequestId.value = ''; imageStopped.value = false; imagePreviewError.value = false
+  imageResult.value = null; imageError.value = null; imageStopped.value = false; imagePreviewError.value = false
 }
 function stopRequest() { requestController?.abort() }
 function dispose() { keysController?.abort(); modelsController?.abort(); stopRequest() }
@@ -234,10 +232,7 @@ async function loadModels() {
     imageModel.value = imageModels.value[0] ?? ''
   } catch (error) {
     if (sequence === modelSequence && !controller.signal.aborted) {
-      modelsError.value = {
-        message: errorMessage(error),
-        retryable: !(error instanceof TestCenterError && error.code === 'insufficientBalance'),
-      }
+      modelsError.value = asTestCenterError(error)
     }
   } finally {
     if (sequence === modelSequence) loadingModels.value = false
@@ -276,8 +271,8 @@ async function sendChat() {
   } catch (error) {
     reply.value.status = controller.signal.aborted ? 'stopped' : 'error'
     if (!controller.signal.aborted) {
-      reply.value.error = errorMessage(error)
-      if (error instanceof TestCenterError) reply.value.requestId = error.requestId
+      reply.value.error = asTestCenterError(error)
+      chatPrompt.value = prompt
     }
   } finally {
     busy.value = false
@@ -310,8 +305,7 @@ async function generateImage() {
   } catch (error) {
     imageStopped.value = controller.signal.aborted
     if (!controller.signal.aborted) {
-      imageError.value = errorMessage(error)
-      if (error instanceof TestCenterError) imageRequestId.value = error.requestId
+      imageError.value = asTestCenterError(error)
     }
   } finally {
     busy.value = false

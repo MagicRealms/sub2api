@@ -4,6 +4,7 @@ import (
 	"net/http"
 
 	pkghttputil "github.com/Wei-Shaw/sub2api/internal/pkg/httputil"
+	"github.com/Wei-Shaw/sub2api/internal/util/errorprivacy"
 	"go.uber.org/zap"
 )
 
@@ -16,7 +17,9 @@ import (
 // logging request content.
 func requestBodyReadFailure(reqLog *zap.Logger, req *http.Request, err error) (int, string) {
 	failure := pkghttputil.DescribeRequestBodyReadFailure(req, err)
-	if failure.Kind != pkghttputil.RequestBodyReadErrorMaxBytes {
+	if failure.Kind == pkghttputil.RequestBodyReadErrorMaxBytes {
+		errorprivacy.MarkRequestTooLarge(req, failure.MaxBytesLimit)
+	} else {
 		logRequestBodyReadFailure(reqLog, failure)
 	}
 	return failure.Status, failure.ClientMessage()

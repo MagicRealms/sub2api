@@ -105,7 +105,7 @@ func TestGatewayRoutesRejectConflictingFieldsKeepsAllowlistResponse(t *testing.T
 
 	blocked := send(`{"model":"gpt-5.4","input":"hi","model":"gpt-4.1"}`)
 	require.Equal(t, http.StatusNotFound, blocked.Code, blocked.Body.String())
-	require.Contains(t, blocked.Body.String(), "not available for this group")
+	require.Contains(t, blocked.Body.String(), `"reason":"model_not_found"`)
 
 	bothAllowed := send(`{"model":"gpt-5.4-nano","input":"hi","model":"gpt-5.4"}`)
 	require.Equal(t, http.StatusBadRequest, bothAllowed.Code, bothAllowed.Body.String())
@@ -143,7 +143,7 @@ func TestGatewayRoutesMultipartLabelDoesNotBypassChecks(t *testing.T) {
 
 		w = send(allowlistGroup(service.PlatformAnthropic, true, "claude-3-5-haiku-20241022"), contentType, `{"model":"claude-opus-4-8","messages":[]}`)
 		require.Equal(t, http.StatusNotFound, w.Code, w.Body.String())
-		require.Contains(t, w.Body.String(), "not available for this group")
+		require.Contains(t, w.Body.String(), `"reason":"model_not_found"`)
 	}
 }
 
@@ -155,7 +155,7 @@ func TestGatewayRoutesBOMDoesNotBypassAllowlist(t *testing.T) {
 	w := httptest.NewRecorder()
 	router.ServeHTTP(w, req)
 	require.Equal(t, http.StatusNotFound, w.Code, w.Body.String())
-	require.Contains(t, w.Body.String(), "not available for this group")
+	require.Contains(t, w.Body.String(), `"reason":"model_not_found"`)
 }
 
 // 回归：纯文本入口的上限必须在分组中间件读体之前生效，否则中间件会先按通用
@@ -181,7 +181,7 @@ func TestGatewayRoutesTextBodyLimitAppliesBeforeGroupMiddleware(t *testing.T) {
 		w := httptest.NewRecorder()
 		router.ServeHTTP(w, req)
 		require.Equal(t, http.StatusRequestEntityTooLarge, w.Code, "POST %s: %s", path, w.Body.String())
-		require.Contains(t, w.Body.String(), "limit is 256B", "POST %s", path)
+		require.Contains(t, w.Body.String(), "请求体上限为 256B", "POST %s", path)
 	}
 }
 

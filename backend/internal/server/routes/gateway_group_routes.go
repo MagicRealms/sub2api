@@ -17,6 +17,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/pkg/requestmodel"
 	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/service"
+	"github.com/Wei-Shaw/sub2api/internal/util/errorprivacy"
 	"github.com/gin-gonic/gin"
 	"github.com/tidwall/gjson"
 )
@@ -57,6 +58,7 @@ func orderedKeyGroupRoutingWithSupport(engine *gin.Engine, keys *service.APIKeyS
 			if errors.Is(err, service.ErrAPIKeyNotFound) {
 				c.Next()
 			} else {
+				errorprivacy.MarkRequestReason(c.Request, errorprivacy.APIKeyAuthOverloaded)
 				c.AbortWithStatusJSON(http.StatusServiceUnavailable, gin.H{"error": gin.H{"type": "api_error", "message": "API key authentication is temporarily unavailable"}})
 			}
 			return
@@ -82,6 +84,7 @@ func orderedKeyGroupRoutingWithSupport(engine *gin.Engine, keys *service.APIKeyS
 		}
 		groups, err := keys.OrderedRouteGroups(c.Request.Context(), key)
 		if err != nil {
+			errorprivacy.MarkRequestReason(c.Request, errorprivacy.ServiceBusy)
 			c.AbortWithStatusJSON(http.StatusServiceUnavailable, gin.H{"error": gin.H{"type": "api_error", "message": "Group route policy is temporarily unavailable"}})
 			return
 		}
@@ -100,6 +103,7 @@ func orderedKeyGroupRoutingWithSupport(engine *gin.Engine, keys *service.APIKeyS
 			groups = selected
 		}
 		if len(groups) == 0 {
+			errorprivacy.MarkRequestReason(c.Request, errorprivacy.GroupNotAllowed)
 			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": gin.H{"type": "group_not_allowed", "message": "No selected group is available to this key"}})
 			return
 		}
@@ -138,6 +142,7 @@ func orderedKeyGroupRoutingWithSupport(engine *gin.Engine, keys *service.APIKeyS
 				return !service.GroupAllowsImageGeneration(group)
 			})
 			if len(groups) == 0 {
+				errorprivacy.MarkRequestReason(c.Request, errorprivacy.ImageGenerationNotAllowed)
 				c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": gin.H{"type": "permission_error", "message": service.ImageGenerationPermissionMessage()}})
 				return
 			}
@@ -164,9 +169,12 @@ func orderedKeyGroupRoutingWithSupport(engine *gin.Engine, keys *service.APIKeyS
 					pending.Header().Set("Content-Type", "application/json")
 					pending.WriteHeader(http.StatusServiceUnavailable)
 					message := "Group model catalog is temporarily unavailable"
+					reason := errorprivacy.ServiceBusy
 					if errors.Is(catalogErr, service.ErrModelPricingUnavailable) {
 						message = "Model pricing is unavailable for the selected group route"
+						reason = errorprivacy.ModelPricingUnavailable
 					}
+					errorprivacy.MarkClientReason(pending.withClientReason(c.Request.Context()), reason)
 					body, _ := json.Marshal(gin.H{"error": gin.H{"type": "api_error", "message": message}})
 					_, _ = pending.Write(body)
 					break
@@ -185,6 +193,7 @@ func orderedKeyGroupRoutingWithSupport(engine *gin.Engine, keys *service.APIKeyS
 				pending = newOrderedRouteResponse(c.Writer)
 				pending.Header().Set("Content-Type", "application/json")
 				pending.WriteHeader(http.StatusServiceUnavailable)
+				errorprivacy.MarkClientReason(pending.withClientReason(c.Request.Context()), errorprivacy.ServiceBusy)
 				_, _ = pending.Write([]byte(`{"error":{"type":"api_error","message":"Request body memory budget is temporarily exhausted"}}`))
 				break
 			}
@@ -195,10 +204,10 @@ func orderedKeyGroupRoutingWithSupport(engine *gin.Engine, keys *service.APIKeyS
 			if isModels {
 				ctx = service.WithAPIKeyRouteDiscovery(ctx, groups)
 			}
-			req := c.Request.Clone(ctx)
+			response := newOrderedRouteResponse(c.Writer)
+			req := c.Request.Clone(response.withClientReason(ctx))
 			req.Body = pkghttputil.NewPrereadBody(bytes.Clone(body))
 			req.ContentLength = int64(len(body))
-			response := newOrderedRouteResponse(c.Writer)
 			engine.ServeHTTP(response, req)
 			release()
 			pending = response
@@ -239,10 +248,10 @@ func orderedKeyGroupRoutingWithSupport(engine *gin.Engine, keys *service.APIKeyS
 				}
 				ctx = service.WithAPIKeyGroupRoute(ctx, key.ID, group, floor, model)
 				ctx = service.WithAccountFinalFallbackAttempt(ctx, fallbackState, group, true)
-				req := c.Request.Clone(ctx)
+				response := newOrderedRouteResponse(c.Writer)
+				req := c.Request.Clone(response.withClientReason(ctx))
 				req.Body = pkghttputil.NewPrereadBody(bytes.Clone(body))
 				req.ContentLength = int64(len(body))
-				response := newOrderedRouteResponse(c.Writer)
 				before := fallbackState.Attempts()
 				engine.ServeHTTP(response, req)
 				release()
@@ -260,8 +269,9 @@ func orderedKeyGroupRoutingWithSupport(engine *gin.Engine, keys *service.APIKeyS
 			}
 		}
 		if pending != nil {
-			pending.finish()
+			pending.finish(c)
 		} else if c.Request.Context().Err() == nil {
+			errorprivacy.MarkModelNotFound(c.Request, model)
 			c.AbortWithStatusJSON(http.StatusNotFound, gin.H{"error": gin.H{"type": "invalid_request_error", "code": "model_not_found", "message": "No selected group supports the requested model"}})
 		}
 		c.Abort()
@@ -352,10 +362,17 @@ type orderedRouteResponse struct {
 	eventData      []byte
 	eventName      string
 	permanentError bool
+	clientReason   errorprivacy.ClientReasonMarker
+	targetReason   *errorprivacy.ClientReasonMarker
 }
 
 func newOrderedRouteResponse(target http.ResponseWriter) *orderedRouteResponse {
 	return &orderedRouteResponse{target: target, header: make(http.Header)}
+}
+
+func (w *orderedRouteResponse) withClientReason(ctx context.Context) context.Context {
+	w.targetReason = errorprivacy.ClientReasonMarkerFromContext(ctx)
+	return errorprivacy.WithClientReasonMarker(ctx, &w.clientReason)
 }
 
 func (w *orderedRouteResponse) Header() http.Header         { return w.header }
@@ -376,6 +393,7 @@ func (w *orderedRouteResponse) Write(data []byte) (int, error) {
 		w.status = http.StatusOK
 	}
 	if w.semantic {
+		w.targetReason.CopyFrom(&w.clientReason)
 		return w.target.Write(data)
 	}
 	if w.status >= 400 {
@@ -494,6 +512,7 @@ func (w *orderedRouteResponse) copyHeaders() {
 func (w *orderedRouteResponse) commit() {
 	w.semantic = true
 	w.copyHeaders()
+	w.targetReason.CopyFrom(&w.clientReason)
 	if w.status == 0 {
 		w.status = http.StatusOK
 	}
@@ -539,7 +558,7 @@ func (w *orderedRouteResponse) canRetry() bool {
 	return false
 }
 
-func (w *orderedRouteResponse) finish() {
+func (w *orderedRouteResponse) finish(c *gin.Context) {
 	if w.semantic {
 		return
 	}
@@ -549,6 +568,19 @@ func (w *orderedRouteResponse) finish() {
 		body := w.buffer.Bytes()
 		if !json.Valid(body) {
 			body = []byte(`{"error":{"type":"api_error","message":"All selected group routes failed"}}`)
+		}
+		w.targetReason.CopyFrom(&w.clientReason)
+		if c != nil {
+			path := strings.TrimRight(c.Request.URL.Path, "/")
+			if strings.HasSuffix(path, "/responses") || strings.Contains(path, "/responses/") {
+				detail := gjson.GetBytes(body, "error")
+				if !detail.IsObject() {
+					detail = gjson.ParseBytes(body)
+				}
+				if handler.WriteResponsesFailedSSE(c, detail.Get("type").String(), detail.Get("code").String(), detail.Get("message").String()) {
+					return
+				}
+			}
 		}
 		_, _ = w.target.Write(append(append([]byte("event: error\ndata: "), body...), []byte("\n\n")...))
 		return

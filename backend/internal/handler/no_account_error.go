@@ -13,6 +13,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/Wei-Shaw/sub2api/internal/service"
+	"github.com/Wei-Shaw/sub2api/internal/util/errorprivacy"
 )
 
 // noAccountErrorClassification describes the HTTP response to emit when
@@ -35,6 +36,16 @@ type noAccountErrorClassification struct {
 	Message           string
 	ModelNotFound     bool // true when this is a 404 model_not_found classification
 	RetryAfterSeconds int
+	ClientReason      errorprivacy.ClientReason
+	DisplayModel      string
+}
+
+func (result noAccountErrorClassification) markClientReason(c *gin.Context) {
+	if result.ClientReason == errorprivacy.ModelNotFound {
+		errorprivacy.MarkModelNotFound(c.Request, result.DisplayModel)
+		return
+	}
+	errorprivacy.MarkRequestReason(c.Request, result.ClientReason)
 }
 
 var selectionModelRateLimitedPattern = regexp.MustCompile(`(?:model_rate_limited|rate_limited)=(\d+)`)
@@ -72,6 +83,7 @@ func classifySelectionFailureError(err error, fallback noAccountErrorClassificat
 			if delay > 0 && delay <= time.Minute {
 				fallback.RetryAfterSeconds = int((delay + time.Second - 1) / time.Second)
 				fallback.Message = "Upstream model capacity is temporarily cooling down. Please retry later."
+				fallback.ClientReason = errorprivacy.ServiceBusy
 			}
 		}
 		return fallback
@@ -81,9 +93,10 @@ func classifySelectionFailureError(err error, fallback noAccountErrorClassificat
 		return fallback
 	}
 	return noAccountErrorClassification{
-		Status:  http.StatusTooManyRequests,
-		ErrType: "rate_limit_error",
-		Message: "All available accounts are currently rate-limited. Please retry later.",
+		Status:       http.StatusTooManyRequests,
+		ErrType:      "rate_limit_error",
+		Message:      "All available accounts are currently rate-limited. Please retry later.",
+		ClientReason: errorprivacy.RateLimited,
 	}
 }
 
@@ -128,9 +141,10 @@ func classifyNoAccountError(
 	platform string,
 ) noAccountErrorClassification {
 	fallback := noAccountErrorClassification{
-		Status:  http.StatusServiceUnavailable,
-		ErrType: "api_error",
-		Message: "Service temporarily unavailable",
+		Status:       http.StatusServiceUnavailable,
+		ErrType:      "api_error",
+		Message:      "Service temporarily unavailable",
+		ClientReason: errorprivacy.NoAvailableRoute,
 	}
 
 	routingModel = strings.TrimSpace(routingModel)
@@ -145,14 +159,18 @@ func classifyNoAccountError(
 	result := diag.DiagnoseModelAvailabilityForPlatform(ctx, apiKey.GroupID, routingModel, platform)
 	if result.HasAccountsInPool && !result.HasModelSupport {
 		message := fmt.Sprintf("Model %q is not supported by any configured account in this group", displayModel)
+		reason := errorprivacy.ModelNotFound
 		if result.HasRetiredSubscriptionModel {
 			message = fmt.Sprintf("Model %q targets GPT-5.5, which retired from Codex with ChatGPT sign-in on October 14, 2026. Select an available replacement such as GPT-6.1 Sol or GPT-6 Luna, or configure an API-key upstream that supports GPT-5.5.", displayModel)
+			reason = ""
 		}
 		return noAccountErrorClassification{
 			Status:        http.StatusNotFound,
 			ErrType:       "model_not_found",
 			Message:       message,
 			ModelNotFound: true,
+			ClientReason:  reason,
+			DisplayModel:  displayModel,
 		}
 	}
 	return fallback

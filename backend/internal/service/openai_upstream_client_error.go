@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/Wei-Shaw/sub2api/internal/util/errorprivacy"
 	"github.com/gin-gonic/gin"
 	"github.com/tidwall/gjson"
 )
@@ -38,10 +39,12 @@ func isOpenAIDeterministicClientError(statusCode int) bool {
 // message，避免绕开那两道脱敏。
 func writeOpenAIUpstreamClientError(c *gin.Context, statusCode int, body []byte, upstreamMsg string) {
 	errorPayload := gin.H{"type": openAIUpstreamClientErrorFallbackType}
-	if errType := strings.TrimSpace(gjson.GetBytes(body, "error.type").String()); errType != "" {
+	errType := strings.TrimSpace(gjson.GetBytes(body, "error.type").String())
+	if errType != "" {
 		errorPayload["type"] = errType
 	}
-	if code := strings.TrimSpace(extractUpstreamErrorCode(body)); code != "" {
+	code := strings.TrimSpace(extractUpstreamErrorCode(body))
+	if code != "" {
 		errorPayload["code"] = code
 	}
 	if param := strings.TrimSpace(gjson.GetBytes(body, "error.param").String()); param != "" {
@@ -52,6 +55,9 @@ func writeOpenAIUpstreamClientError(c *gin.Context, statusCode int, body []byte,
 		message = openAIUpstreamClientErrorFallbackMessage
 	}
 	errorPayload["message"] = message
+	if statusCode == http.StatusBadRequest {
+		errorprivacy.MarkRequestReason(c.Request, errorprivacy.RejectedRequestReason(message, code, errType))
+	}
 
 	c.JSON(statusCode, gin.H{"error": errorPayload})
 }
