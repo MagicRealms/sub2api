@@ -1,15 +1,11 @@
 # Runtime for the exact binary tested/built by build-fork.sh.
-FROM postgres:18-alpine AS pg-client
-FROM alpine:3.21
+FROM alpine:3.24
 ARG VERSION
 ARG COMMIT
 LABEL org.opencontainers.image.source="https://github.com/MagicRealms/sub2api" \
       org.opencontainers.image.version="$VERSION" \
       org.opencontainers.image.revision="$COMMIT"
-RUN apk add --no-cache ca-certificates tzdata su-exec curl libpq zstd-libs lz4-libs krb5-libs libldap libedit
-COPY --from=pg-client /usr/local/bin/pg_dump /usr/local/bin/pg_dump
-COPY --from=pg-client /usr/local/bin/psql /usr/local/bin/psql
-COPY --from=pg-client /usr/local/lib/libpq.so.5* /usr/local/lib/
+RUN apk upgrade --no-cache && apk add --no-cache ca-certificates tzdata su-exec curl postgresql18-client
 RUN addgroup -g 1000 sub2api && adduser -u 1000 -G sub2api -s /bin/sh -D sub2api
 WORKDIR /app
 COPY --chown=sub2api:sub2api sub2api /app/sub2api

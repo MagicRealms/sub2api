@@ -172,7 +172,8 @@ func TestSecurityAuditAppliesProtectedGroupAndMarksRejection(t *testing.T) {
 	c.Request = req.WithContext(service.WithAPIKeyGroupRoute(req.Context(), key.ID, group, group))
 	subject := middleware2.AuthSubject{UserID: 7}
 	body := []byte(`{"input":"benign test input"}`)
-	request := buildSecurityAuditRequest(c, key, subject, "openai_responses", "gpt-test", body, "http")
+	legacy := buildContentModerationInput(c, key, subject, "openai_responses", "gpt-test", body)
+	request := buildSecurityAuditRequestFromLegacy(key, legacy, body, "http")
 	require.True(t, request.GroupPromptAuditEnabled)
 	require.False(t, request.GroupContentAuditEnabled)
 

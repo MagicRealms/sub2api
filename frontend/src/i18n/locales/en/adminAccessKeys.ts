@@ -45,6 +45,7 @@ export default {
   "ungroupedSummary": ", including ungrouped accounts",
   "noAccountTypes": "No account types selected (no account access)",
   "anyPlatform": "Any platform",
+  "routeRelay": "Route relay",
   "operationFailed": "Operation failed. Please retry.",
   "nameRequired": "Enter a key name",
   "expirationInvalid": "Enter a valid expiration",

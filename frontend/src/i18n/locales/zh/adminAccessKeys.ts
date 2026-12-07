@@ -45,6 +45,7 @@ export default {
   "ungroupedSummary": "，含未分组",
   "noAccountTypes": "未选择类型（无账户权限）",
   "anyPlatform": "不限平台",
+  "routeRelay": "路由中转",
   "operationFailed": "操作失败，请重试",
   "nameRequired": "请输入密钥名称",
   "expirationInvalid": "请输入有效的到期时间",

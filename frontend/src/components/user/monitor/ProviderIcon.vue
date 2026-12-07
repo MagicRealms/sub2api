@@ -28,7 +28,7 @@ const props = withDefaults(defineProps<{
 })
 
 const hasIcon = computed(() => Boolean(getPlatformLogo(props.provider)) ||
-  props.provider === 'antigravity' || props.provider === 'opencode_go')
+  ['antigravity', 'opencode_go', 'ollama_cloud'].includes(props.provider))
 const dimensions = computed(() => ({ width: `${props.size}px`, height: `${props.size}px` }))
 const fallbackText = computed(() => (props.provider || '?').charAt(0).toUpperCase())
 </script>

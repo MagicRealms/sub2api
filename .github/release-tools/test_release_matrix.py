@@ -121,8 +121,24 @@ class ReleaseMatrixTest(unittest.TestCase):
             self.assertEqual(binary.read_bytes(), b'fixture')
             self.assertEqual(binary.stat().st_mode & 0o777, 0o755)
 
+    def test_tag_push_requires_committed_version_to_match_tag(self):
+        release.VERSION_FILE.write_text('9.8.6\n')
+        args = argparse.Namespace(ref='v9.8.7', dry_run=False, simple=False, allow_version_mismatch=False)
+        with patch.object(subprocess, 'check_output', return_value='a' * 40 + '\n'):
+            with self.assertRaisesRegex(ValueError, "is '9.8.6', expected '9.8.7'"):
+                release.plan(args)
+
+    def test_manual_release_of_older_tag_warns_and_uses_tag_version(self):
+        release.VERSION_FILE.write_text('9.8.6\n')
+        args = argparse.Namespace(ref='v9.8.7', dry_run=False, simple=False, allow_version_mismatch=True)
+        with patch.dict(os.environ, {'GITHUB_OUTPUT': 'outputs'}), patch.object(subprocess, 'check_output', return_value='a' * 40 + '\n'):
+            release.plan(args)
+        output = dict(line.split('=', 1) for line in Path('outputs').read_text().splitlines())
+        self.assertEqual(output['version'], '9.8.7')
+        self.assertEqual(release.VERSION_FILE.read_text(), '9.8.7\n')
+
     def test_plan_requires_a_tag_for_publication(self):
-        args = argparse.Namespace(ref='main', dry_run=False, simple=False)
+        args = argparse.Namespace(ref='main', dry_run=False, simple=False, allow_version_mismatch=False)
         with patch.object(subprocess, 'check_output', return_value='a' * 40 + '\n'):
             with self.assertRaisesRegex(ValueError, 'version tag'):
                 release.plan(args)
@@ -138,6 +154,51 @@ class ReleaseMatrixTest(unittest.TestCase):
         self.assertEqual(output['dry_run'], 'true')
         self.assertEqual(output['owner_lower'], 'exampleowner')
         self.assertEqual(len(json.loads(output['matrix'])['include']), 5)
+
+    def test_magicrealms_plan_keeps_canonical_image_and_binary_version(self):
+        tag = 'v9.8.7-mr-261208w01'
+        release.VERSION_FILE.write_text(f'{tag}\n')
+        release.VERSION_FILE.with_name('UPSTREAM_VERSION').write_text('9.8.7\n')
+        Path('deploy').mkdir()
+        shutil.copyfile(ROOT / 'deploy/validate-fork-version.py', 'deploy/validate-fork-version.py')
+        Path('deploy/releases.json').write_text(json.dumps([
+            {'version': tag, 'upstream': '9.8.7', 'sequence': 1, 'date': '2026-12-08'}
+        ]))
+        for dry_run in (False, True):
+            with self.subTest(dry_run=dry_run):
+                args = argparse.Namespace(ref='candidate' if dry_run else tag, dry_run=dry_run, simple=False)
+                with patch.dict(os.environ, {'GITHUB_OUTPUT': 'outputs'}), patch.object(subprocess, 'check_output', return_value='a' * 40 + '\n'):
+                    release.plan(args)
+                output = dict(line.split('=', 1) for line in Path('outputs').read_text().splitlines())
+                self.assertEqual(output['tag'], tag)
+                self.assertEqual(output['version'], tag[1:])
+                self.assertEqual(output['image_version'], tag)
+                self.assertEqual(release.VERSION_FILE.read_text(), f'{tag}\n')
+
+    def test_magicrealms_image_pipeline_checks_both_manifests_before_latest(self):
+        fake_bin = Path('bin')
+        fake_bin.mkdir()
+        docker = fake_bin / 'docker'
+        docker.write_text(
+            '#!/bin/sh\nprintf "%s\n" "$*" >> "$DOCKER_LOG"\n'
+            'if [ "$2" = imagetools ] && [ "$3" = inspect ]; then\n'
+            '  if grep -Fq -- "imagetools create --tag $4 " "$DOCKER_LOG"; then '
+            'printf "Name: %s\nDigest: %s\n" "$4" "$IMAGE_DIGEST"; '
+            'else echo "manifest unknown" >&2; exit 1; fi\nfi\n'
+        )
+        docker.chmod(0o755)
+        tag = 'v9.8.7-mr-261208w01'
+        env = {**os.environ, 'PATH': str(fake_bin.resolve()) + os.pathsep + os.environ['PATH'],
+               'DOCKER_LOG': str(Path('docker.log').resolve()), 'RUNNER_TEMP': self.temp.name,
+               'RELEASE_VERSION': tag[1:], 'RELEASE_IMAGE_VERSION': tag, 'RELEASE_SHA': 'a' * 40,
+               'IMAGE_DIGEST': 'sha256:' + 'b' * 64, 'GITHUB_REPOSITORY': 'MagicRealms/sub2api',
+               'DRY_RUN': 'false', 'SIMPLE_RELEASE': 'false', 'DOCKERHUB_USERNAME': 'fixturehub'}
+        subprocess.run(['bash', str(ROOT / '.github/release-tools/release-images.sh')], env=env, check=True)
+        log = Path('docker.log').read_text()
+        self.assertIn(f'org.opencontainers.image.version={tag}', log)
+        for registry in ('ghcr.io/magicrealms/sub2api', 'fixturehub/sub2api'):
+            self.assertLess(log.index(f'create --tag {registry}:{tag}'), log.index('create --tag ghcr.io/magicrealms/sub2api:latest'))
+            self.assertIn(f'create --tag {registry}:latest {registry}@{env["IMAGE_DIGEST"]}', log)
 
     def test_docker_commands_do_not_publish_during_dry_run(self):
         fake_bin = Path('bin')

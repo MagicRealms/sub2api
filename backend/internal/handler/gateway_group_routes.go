@@ -58,7 +58,7 @@ func (h *GatewayHandler) OrderedGroupModels(c *gin.Context, groups []*service.Gr
 			}
 		}
 	}
-	if c.Query("client_version") == "" {
+	if c.Query("format") != "codex" && c.Query("client_version") == "" {
 		writeModelsList(c, service.PlatformComposite, models)
 		return
 	}

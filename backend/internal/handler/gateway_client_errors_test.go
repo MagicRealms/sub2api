@@ -55,7 +55,7 @@ func TestGatewayPublicServiceFailureReasons(t *testing.T) {
 		{"connection failed", &service.UpstreamFailoverError{StatusCode: 502, ClientReason: errorprivacy.ServiceConnectionFailed}, nil, 502, errorprivacy.ServiceConnectionFailed, ""},
 		{"first response timeout", &service.UpstreamFailoverError{StatusCode: 504, ClientReason: errorprivacy.FirstOutputTimeout}, nil, 502, errorprivacy.FirstOutputTimeout, ""},
 		{"service access failed", &service.UpstreamFailoverError{StatusCode: 403}, nil, 502, errorprivacy.ServiceAccessFailed, ""},
-		{"overloaded", &service.UpstreamFailoverError{StatusCode: 529, ResponseHeaders: http.Header{"Retry-After": []string{"17"}}}, nil, 503, errorprivacy.ServiceBusy, "17"},
+		{"overloaded", &service.UpstreamFailoverError{StatusCode: 529, ResponseHeaders: http.Header{"Retry-After": []string{"17"}}}, nil, 503, errorprivacy.ServiceBusy, ""},
 		{"no routes", nil, nil, 503, errorprivacy.NoAvailableRoute, ""},
 		{"missing model pricing", nil, service.ErrModelPricingUnavailable, 503, errorprivacy.ModelPricingUnavailable, ""},
 		{"unpriced reservation", nil, errInflightPricingUnavailable, 403, errorprivacy.ModelPricingUnavailable, ""},

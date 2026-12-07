@@ -191,11 +191,11 @@ release:
     ```bash
     {{ if ne .Env.DOCKERHUB_USERNAME "skip" -}}
     # Docker Hub
-    docker pull {{ .Env.DOCKERHUB_USERNAME }}/sub2api:{{ .Version }}
+    docker pull {{ .Env.DOCKERHUB_USERNAME }}/sub2api:{{ if .Env.RELEASE_IMAGE_VERSION }}{{ .Env.RELEASE_IMAGE_VERSION }}{{ else }}{{ .Version }}{{ end }}
 
     {{ end -}}
     # GitHub Container Registry
-    docker pull ghcr.io/{{ .Env.GITHUB_REPO_OWNER_LOWER }}/sub2api:{{ .Version }}
+    docker pull ghcr.io/{{ .Env.GITHUB_REPO_OWNER_LOWER }}/sub2api:{{ if .Env.RELEASE_IMAGE_VERSION }}{{ .Env.RELEASE_IMAGE_VERSION }}{{ else }}{{ .Version }}{{ end }}
     ```
 
     **One-line install (Linux):**

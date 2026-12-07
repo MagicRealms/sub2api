@@ -70,6 +70,28 @@ func TestCreateAccountFinalFallbackAcceptsAPIKeyAndValidatesGroupPlatform(t *tes
 	require.ErrorContains(t, err, "same platform")
 }
 
+func TestCompositeFinalFallbackUsesActualPlatformAndOriginalGroup(t *testing.T) {
+	group := &Group{ID: 71, Platform: PlatformComposite}
+	ctx := WithCompositeCandidatePlatforms(context.Background(), []string{PlatformOpenAI, PlatformMiMo})
+	state := NewAccountFinalFallbackState()
+	primary := WithAccountFinalFallbackAttempt(ctx, state, group, false)
+	reserve := Account{ID: 75, Platform: PlatformMiMo, GroupIDs: []int64{group.ID}, Extra: map[string]any{
+		AccountFinalFallbackEnabledKey: true,
+		AccountFinalFallbackGroupsKey:  []int64{group.ID},
+	}}
+	final := WithAccountFinalFallbackAttempt(ctx, state, group, true)
+	RecordAccountFallbackPlatform(primary, &group.ID, PlatformOpenAI)
+	require.False(t, AccountAllowedForSchedulingPhase(primary, &reserve, &group.ID))
+	require.False(t, AccountAllowedForSchedulingPhase(final, &reserve, &group.ID))
+	RecordAccountFallbackAttempt(primary, 74, PlatformMiMo)
+	require.True(t, AccountAllowedForSchedulingPhase(final, &reserve, &group.ID))
+	otherPlatform := reserve
+	otherPlatform.Platform = PlatformOpenAI
+	require.False(t, AccountAllowedForSchedulingPhase(final, &otherPlatform, &group.ID))
+	otherGroup := group.ID + 1
+	require.False(t, AccountAllowedForSchedulingPhase(final, &reserve, &otherGroup))
+}
+
 func TestFinalFallbackAccountSkippedByStrictSchedulerUntilFinalPhase(t *testing.T) {
 	svc, accounts := strictPriorityTestService()
 	group := &Group{ID: strictPriorityTestGroup, Platform: PlatformOpenAI}

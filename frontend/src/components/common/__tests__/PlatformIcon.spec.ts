@@ -15,8 +15,9 @@ describe('provider logos', () => {
     expect(icon.find('img').exists()).toBe(false)
     expect(icon.get('svg path').attributes('d')).toMatch(/^M19\.35 10\.04/)
     await icon.setProps({ platform: 'route_relay' })
-    expect(icon.find('img').exists()).toBe(false)
-    expect(icon.get('svg path').attributes('d')).toMatch(/^M12 2C6\.48/)
+    expect(icon.get('img').attributes('src')).toContain('/platform-logos/composite.png')
+    await icon.setProps({ platform: 'ollama_cloud' })
+    expect(icon.get('svg path').attributes('d')).toMatch(/^M7\.905/)
   })
 
   it('uses the Anthropic mark for the group and a sunburst for the Claude model', async () => {

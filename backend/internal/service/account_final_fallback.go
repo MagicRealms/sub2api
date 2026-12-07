@@ -17,10 +17,11 @@ import (
 )
 
 const (
-	AccountFinalFallbackEnabledKey  = "account_final_fallback_enabled"
-	AccountFinalFallbackGroupsKey   = "account_final_fallback_group_ids"
-	MaxAccountFinalFallbackAttempts = 3
-	maxAccountFinalFallbackGroups   = 64
+	AccountFinalFallbackEnabledKey    = "account_final_fallback_enabled"
+	AccountFinalFallbackGroupsKey     = "account_final_fallback_group_ids"
+	MaxAccountFinalFallbackAttempts   = 3
+	maxAccountFinalFallbackGroups     = 64
+	accountFinalFallbackSessionPrefix = "final-fallback:"
 )
 
 func accountFinalFallbackGroupIDs(extra map[string]any) ([]int64, error) {
@@ -201,6 +202,17 @@ func RecordAccountFallbackPlatform(ctx context.Context, groupID *int64, platform
 	if attempt == nil || attempt.final || groupID == nil || *groupID != attempt.group.ID || platform == "" {
 		return
 	}
+	if resolved, ok := ResolvedTargetPlatformFromContext(ctx); ok {
+		platform = resolved
+	} else if candidates := CompositeCandidatePlatformsFromContext(ctx); len(candidates) > 0 {
+		if len(candidates) != 1 {
+			return
+		}
+		platform = candidates[0]
+	}
+	if platform == PlatformComposite {
+		return
+	}
 	attempt.state.mu.Lock()
 	defer attempt.state.mu.Unlock()
 	if attempt.state.platforms[*groupID] == "" {
@@ -237,7 +249,7 @@ func AccountAllowedForSchedulingPhase(ctx context.Context, account *Account, gro
 	if attempt == nil || !attempt.final {
 		return !reserve
 	}
-	if groupID == nil || *groupID != attempt.group.ID || !reserve || !openAIStickyAccountMatchesGroup(account, groupID) {
+	if groupID == nil || *groupID != attempt.group.ID || !reserve || !account.matchesSchedulingGroup(groupID) {
 		return false
 	}
 	if (attempt.group.RequireOAuthOnly && account.Type == AccountTypeAPIKey) ||
@@ -312,7 +324,7 @@ func MarkAccountFinalFallbackUpstreamFailure(ctx context.Context, failoverErr *U
 
 func FinalFallbackSessionHash(ctx context.Context, hash string) string {
 	if hash != "" && IsAccountFinalFallbackAttempt(ctx) {
-		return "final-fallback:" + hash
+		return accountFinalFallbackSessionPrefix + hash
 	}
 	return hash
 }

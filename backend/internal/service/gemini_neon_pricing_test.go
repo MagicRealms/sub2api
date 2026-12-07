@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
+	"github.com/Wei-Shaw/sub2api/internal/domain"
 	"github.com/stretchr/testify/require"
 )
 
@@ -17,7 +18,9 @@ func TestGeminiNeonPricing(t *testing.T) {
 	catalog := &PricingService{}
 	catalog.pricingData, err = catalog.parsePricingData(data)
 	require.NoError(t, err)
-	require.Contains(t, catalog.ListModelNamesByProvider("gemini"), model)
+	platform, ok := domain.LookupPlatform(domain.PlatformGemini)
+	require.True(t, ok)
+	require.Contains(t, catalog.ListModelNamesForPlatform(platform), model)
 
 	for _, source := range []struct {
 		name    string
