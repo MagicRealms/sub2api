@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"sort"
 	"strings"
 	"time"
@@ -529,6 +530,9 @@ func (s *adminServiceImpl) BatchUpdateLimits(ctx context.Context, userIDs []int6
 }
 
 func (s *adminServiceImpl) UpdateUserBalance(ctx context.Context, userID int64, balance float64, operation string, notes string) (*User, error) {
+	if operation == "recharge" {
+		return s.rechargeUserBalance(ctx, userID, balance, notes)
+	}
 	// 余额调整必须走原子接口：先读后整行写回会把并发的计费扣款覆盖掉。
 	var (
 		change BalanceChange
@@ -560,8 +564,6 @@ func (s *adminServiceImpl) UpdateUserBalance(ctx context.Context, userID int64, 
 	if s.authCacheInvalidator != nil && balanceDiff != 0 {
 		s.authCacheInvalidator.InvalidateAuthCacheByUserID(ctx, userID)
 	}
-	s.tryAccrueAffiliateRebateForAdminRecharge(ctx, userID, operation, balance)
-
 	if s.billingCacheService != nil {
 		go func() {
 			cacheCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -598,22 +600,66 @@ func (s *adminServiceImpl) UpdateUserBalance(ctx context.Context, userID int64, 
 	return user, nil
 }
 
-func (s *adminServiceImpl) tryAccrueAffiliateRebateForAdminRecharge(ctx context.Context, userID int64, operation string, amount float64) {
-	if operation != "add" || amount <= 0 || s.settingService == nil || s.affiliateService == nil {
-		return
+func (s *adminServiceImpl) rechargeUserBalance(ctx context.Context, userID int64, amount float64, notes string) (*User, error) {
+	if amount <= 0 || math.IsNaN(amount) || math.IsInf(amount, 0) {
+		return nil, infraerrors.BadRequest("INVALID_RECHARGE_AMOUNT", "invalid recharge amount")
 	}
-	if !s.settingService.IsAffiliateAdminRechargeEnabled(ctx) {
-		return
+	if s.entClient == nil {
+		return nil, errors.New("manual recharge requires a database transaction")
 	}
-
-	rebate, err := s.affiliateService.AccrueInviteRebate(ctx, userID, amount)
+	code, err := GenerateRedeemCode()
 	if err != nil {
-		logger.LegacyPrintf("service.admin", "affiliate rebate failed for admin recharge: user_id=%d amount=%.8f err=%v", userID, amount, err)
-		return
+		return nil, err
 	}
-	if rebate > 0 {
-		logger.LegacyPrintf("service.admin", "affiliate rebate accrued for admin recharge: user_id=%d amount=%.8f rebate=%.8f", userID, amount, rebate)
+	tx, err := s.entClient.Tx(ctx)
+	if err != nil {
+		return nil, err
 	}
+	defer func() { _ = tx.Rollback() }()
+	txCtx := dbent.NewTxContext(ctx, tx)
+	if _, err := s.userRepo.GetByID(txCtx, userID); err != nil {
+		return nil, err
+	}
+	now := time.Now()
+	record := &RedeemCode{
+		Code: code, Type: AdjustmentTypeAdminBalance, Value: amount,
+		Status: StatusUsed, UsedBy: &userID, UsedAt: &now, Notes: notes,
+	}
+	if err := s.redeemCodeRepo.Create(txCtx, record); err != nil {
+		return nil, err
+	}
+	if s.settingService != nil && s.affiliateService != nil {
+		enabled, err := s.settingService.settingRepo.GetValue(txCtx, SettingKeyAffiliateAdminRechargeEnabled)
+		if err != nil && !errors.Is(err, ErrSettingNotFound) {
+			return nil, fmt.Errorf("read manual recharge rebate setting: %w", err)
+		}
+		if enabled == "true" {
+			if _, err := s.affiliateService.AccrueInviteRebateForAdminRecharge(txCtx, userID, amount, record.ID); err != nil {
+				return nil, fmt.Errorf("accrue manual recharge rebate: %w", err)
+			}
+		}
+	}
+	if err := s.userRepo.UpdateBalance(txCtx, userID, amount); err != nil {
+		return nil, err
+	}
+	user, err := s.userRepo.GetByID(txCtx, userID)
+	if err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	if s.authCacheInvalidator != nil {
+		s.authCacheInvalidator.InvalidateAuthCacheByUserID(ctx, userID)
+	}
+	if s.billingCacheService != nil {
+		cacheCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := s.billingCacheService.InvalidateUserBalance(cacheCtx, userID); err != nil {
+			logger.LegacyPrintf("service.admin", "invalidate user balance cache failed: user_id=%d err=%v", userID, err)
+		}
+	}
+	return user, nil
 }
 
 func (s *adminServiceImpl) GetUserAPIKeys(ctx context.Context, userID int64, page, pageSize int, sortBy, sortOrder string) ([]APIKey, int64, error) {

@@ -590,9 +590,6 @@ func (s *PaymentService) doSub(ctx context.Context, o *dbent.PaymentOrder, lease
 	if err := s.ensurePaymentSubscriptionAssigned(ctx, o, gid, days); err != nil {
 		return err
 	}
-	if err := s.applyAffiliateRebateForOrder(ctx, o); err != nil {
-		return err
-	}
 	return s.markCompleted(ctx, o, lease, "SUBSCRIPTION_SUCCESS")
 }
 
@@ -780,18 +777,10 @@ func (s *PaymentService) applyAffiliateRebateForOrder(ctx context.Context, o *db
 }
 
 func affiliateRebateBaseAmount(o *dbent.PaymentOrder) float64 {
-	if o == nil {
+	if o == nil || o.OrderType != payment.OrderTypeBalance {
 		return 0
 	}
-	switch o.OrderType {
-	case payment.OrderTypeBalance:
-		// 返利只按实充部分计算，赠送额度不参与
-		return paymentOrderAmountWithoutBonus(o)
-	case payment.OrderTypeSubscription:
-		return o.Amount
-	default:
-		return 0
-	}
+	return paymentOrderAmountWithoutBonus(o)
 }
 
 func (s *PaymentService) tryClaimAffiliateRebateAudit(ctx context.Context, client *dbent.Client, orderID int64, baseAmount float64) (bool, error) {

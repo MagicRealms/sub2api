@@ -56,4 +56,7 @@ func TestAdminFulfillmentBypassesLimitAndKeepsRedeemAffiliate(t *testing.T) {
 	require.Equal(t, userID, affiliateRepo.accrueCalls[0].inviteeUserID)
 	require.InDelta(t, 2, affiliateRepo.accrueCalls[0].amount, 1e-8)
 	require.Nil(t, affiliateRepo.accrueCalls[0].sourceOrderID)
+	require.Equal(t, affiliateSourceBalanceRedeem, affiliateRepo.accrueCalls[0].source.Kind)
+	require.Equal(t, code.ID, *affiliateRepo.accrueCalls[0].source.RedeemCodeID)
+	require.Equal(t, 20.0, affiliateRepo.accrueCalls[0].source.BaseAmount)
 }

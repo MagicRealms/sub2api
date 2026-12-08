@@ -21,6 +21,7 @@ export interface ListAffiliateUsersParams {
   page?: number
   page_size?: number
   search?: string
+  transfer_frozen_only?: boolean
 }
 
 export interface ListAffiliateRecordsParams {
@@ -63,6 +64,9 @@ export interface AffiliateRebateRecord {
   order_amount: number | null
   pay_amount: number | null
   rebate_amount: number
+  rebate_source?: string
+  rebate_base_amount?: number | null
+  source_redeem_code_id?: number | null
   payment_type: string
   order_status: string
   created_at: string
@@ -149,6 +153,7 @@ export async function listUsers(
         page: params.page ?? 1,
         page_size: params.page_size ?? 20,
         search: params.search ?? '',
+        transfer_frozen_only: params.transfer_frozen_only || undefined,
       },
     },
   )
@@ -161,6 +166,10 @@ export async function lookupUsers(q: string): Promise<SimpleUser[]> {
     { params: { q } },
   )
   return data
+}
+
+export async function setUserTransferFrozen(userId: number, frozen: boolean): Promise<void> {
+  await apiClient.put(`/admin/affiliates/users/${userId}/transfer-freeze`, { frozen })
 }
 
 export async function updateUserSettings(
@@ -269,6 +278,7 @@ export async function withdrawUserQuota(
 export const affiliatesAPI = {
   listUsers,
   lookupUsers,
+  setUserTransferFrozen,
   updateUserSettings,
   clearUserSettings,
   batchSetRate,

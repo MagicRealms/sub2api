@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 	"time"
 
@@ -114,50 +115,61 @@ func (r *affiliateRepository) BindInviter(ctx context.Context, userID, inviterID
 	return bound, nil
 }
 
-func (r *affiliateRepository) AccrueQuota(ctx context.Context, inviterID, inviteeUserID int64, amount float64, freezeHours int, sourceOrderID *int64) (bool, error) {
+func (r *affiliateRepository) AccrueQuota(ctx context.Context, inviterID, inviteeUserID int64, amount float64, freezeHours int, source service.AffiliateAccrualSource) (float64, error) {
 	if amount <= 0 {
-		return false, nil
+		return 0, nil
 	}
 
-	var applied bool
+	var applied float64
 	err := r.withTx(ctx, func(txCtx context.Context, txClient *dbent.Client) error {
-		// freezeHours > 0: add to frozen quota; == 0: add to available quota directly
+		lockedID, err := scanInt64(txCtx, txClient, "SELECT user_id FROM user_affiliates WHERE user_id = $1 FOR NO KEY UPDATE", inviterID)
+		if err != nil {
+			return err
+		}
+		if lockedID == 0 {
+			return service.ErrAffiliateProfileNotFound
+		}
+		if source.PerInviteeCap > 0 {
+			accrued, err := r.GetAccruedRebateFromInvitee(txCtx, inviterID, inviteeUserID)
+			if err != nil {
+				return err
+			}
+			amount = math.Min(amount, math.Round((source.PerInviteeCap-accrued)*1e8)/1e8)
+			if amount <= 0 {
+				return nil
+			}
+		}
+		res, err := txClient.ExecContext(txCtx, `
+INSERT INTO user_affiliate_ledger (
+    user_id, action, amount, source_user_id, source_order_id,
+    rebate_source, rebate_base_amount, source_redeem_code_id, frozen_until, created_at, updated_at
+)
+VALUES ($1, 'accrue', $2, $3, $4, NULLIF($5, ''), NULLIF($6::numeric, 0), $7,
+        CASE WHEN $8::int > 0 THEN NOW() + make_interval(hours => $8::int) END, NOW(), NOW())
+ON CONFLICT (source_redeem_code_id) WHERE action = 'accrue' AND source_redeem_code_id IS NOT NULL DO NOTHING`,
+			inviterID, amount, inviteeUserID, nullableInt64Arg(source.OrderID), source.Kind, source.BaseAmount,
+			nullableInt64Arg(source.RedeemCodeID), freezeHours)
+		if err != nil {
+			return fmt.Errorf("insert affiliate accrue ledger: %w", err)
+		}
+		inserted, err := res.RowsAffected()
+		if err != nil || inserted == 0 {
+			return err
+		}
 		var updateSQL string
 		if freezeHours > 0 {
 			updateSQL = "UPDATE user_affiliates SET aff_frozen_quota = aff_frozen_quota + $1, aff_history_quota = aff_history_quota + $1, updated_at = NOW() WHERE user_id = $2"
 		} else {
 			updateSQL = "UPDATE user_affiliates SET aff_quota = aff_quota + $1, aff_history_quota = aff_history_quota + $1, updated_at = NOW() WHERE user_id = $2"
 		}
-		res, err := txClient.ExecContext(txCtx, updateSQL, amount, inviterID)
-		if err != nil {
+		if _, err := txClient.ExecContext(txCtx, updateSQL, amount, inviterID); err != nil {
 			return err
 		}
-		affected, _ := res.RowsAffected()
-		if affected == 0 {
-			applied = false
-			return nil
-		}
-
-		if freezeHours > 0 {
-			if _, err = txClient.ExecContext(txCtx, `
-INSERT INTO user_affiliate_ledger (user_id, action, amount, source_user_id, source_order_id, frozen_until, created_at, updated_at)
-VALUES ($1, 'accrue', $2, $3, $4, NOW() + make_interval(hours => $5), NOW(), NOW())`,
-				inviterID, amount, inviteeUserID, nullableInt64Arg(sourceOrderID), freezeHours); err != nil {
-				return fmt.Errorf("insert affiliate accrue ledger: %w", err)
-			}
-		} else {
-			if _, err = txClient.ExecContext(txCtx, `
-INSERT INTO user_affiliate_ledger (user_id, action, amount, source_user_id, source_order_id, created_at, updated_at)
-VALUES ($1, 'accrue', $2, $3, $4, NOW(), NOW())`, inviterID, amount, inviteeUserID, nullableInt64Arg(sourceOrderID)); err != nil {
-				return fmt.Errorf("insert affiliate accrue ledger: %w", err)
-			}
-		}
-
-		applied = true
+		applied = amount
 		return nil
 	})
 	if err != nil {
-		return false, err
+		return 0, err
 	}
 	return applied, nil
 }
@@ -176,6 +188,9 @@ func (r *affiliateRepository) GetAccruedRebateFromInvitee(ctx context.Context, i
 		if err := rows.Scan(&total); err != nil {
 			return 0, err
 		}
+	}
+	if err := rows.Err(); err != nil {
+		return 0, err
 	}
 	return total, rows.Close()
 }
@@ -244,6 +259,13 @@ func (r *affiliateRepository) TransferQuotaToBalance(ctx context.Context, userID
 		// Thaw any matured frozen quota before transfer.
 		if _, err := thawFrozenQuotaTx(txCtx, txClient, userID); err != nil {
 			return fmt.Errorf("thaw before transfer: %w", err)
+		}
+		frozen, err := lockAffiliateTransferStatus(txCtx, txClient, userID)
+		if err != nil {
+			return fmt.Errorf("check affiliate transfer freeze: %w", err)
+		}
+		if frozen {
+			return service.ErrAffiliateTransferFrozen
 		}
 
 		rows, err := txClient.QueryContext(txCtx, `
@@ -339,6 +361,28 @@ VALUES ($1, 'transfer', $2, NULL, $3, $4, $5, $6, NOW(), NOW())`,
 	}
 
 	return transferred, newBalance, nil
+}
+
+func lockAffiliateTransferStatus(ctx context.Context, client affiliateQueryExecer, userID int64) (bool, error) {
+	rows, err := client.QueryContext(ctx, `
+SELECT COALESCE((SELECT value <> 'false' FROM settings WHERE key = $1 FOR SHARE), false)
+    OR (SELECT transfer_frozen FROM user_affiliates WHERE user_id = $2 FOR NO KEY UPDATE)`,
+		service.SettingKeyAffiliateTransferFrozen, userID)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = rows.Close() }()
+	if !rows.Next() {
+		if err := rows.Err(); err != nil {
+			return false, err
+		}
+		return false, sql.ErrNoRows
+	}
+	var frozen bool
+	if err := rows.Scan(&frozen); err != nil {
+		return false, err
+	}
+	return frozen, rows.Close()
 }
 
 // WithdrawQuota 登记一笔线下提现。operationID 标识一次登记：同一事务内先以
@@ -630,6 +674,7 @@ func (r *affiliateRepository) ListAffiliateRebateRecords(ctx context.Context, fi
 	where, args := buildAffiliateRecordWhere(filter, "ual.created_at", []string{
 		"inviter.email", "inviter.username", "invitee.email", "invitee.username",
 		"po.id::text", "po.out_trade_no", "po.payment_type", "po.status",
+		"ual.source_redeem_code_id::text", "ual.rebate_source",
 	})
 	// 返利记录列出全部 accrue 流水：非订单来源的流水没有订单，被邀请人账号
 	// 删除后 source_user_id 为 NULL，这两类行都保留。
@@ -672,6 +717,9 @@ SELECT po.id,
        po.amount::double precision,
        po.pay_amount::double precision,
        ual.amount::double precision,
+       COALESCE(ual.rebate_source, CASE po.order_type WHEN 'balance' THEN 'balance_recharge' WHEN 'subscription' THEN 'subscription_legacy' ELSE 'legacy' END),
+       ual.rebate_base_amount::double precision,
+       ual.source_redeem_code_id,
        COALESCE(po.payment_type, ''),
        COALESCE(po.status, ''),
        ual.created_at
@@ -690,6 +738,8 @@ LIMIT $`+fmt.Sprint(len(args)-1)+` OFFSET $`+fmt.Sprint(len(args)), args...)
 		var inviteeID sql.NullInt64
 		var orderAmount sql.NullFloat64
 		var payAmount sql.NullFloat64
+		var baseAmount sql.NullFloat64
+		var redeemCodeID sql.NullInt64
 		if err := rows.Scan(
 			&orderID,
 			&item.OutTradeNo,
@@ -702,6 +752,9 @@ LIMIT $`+fmt.Sprint(len(args)-1)+` OFFSET $`+fmt.Sprint(len(args)), args...)
 			&orderAmount,
 			&payAmount,
 			&item.RebateAmount,
+			&item.RebateSource,
+			&baseAmount,
+			&redeemCodeID,
 			&item.PaymentType,
 			&item.OrderStatus,
 			&item.CreatedAt,
@@ -712,6 +765,8 @@ LIMIT $`+fmt.Sprint(len(args)-1)+` OFFSET $`+fmt.Sprint(len(args)), args...)
 		item.InviteeID = nullableInt64Ptr(inviteeID)
 		item.OrderAmount = nullableFloat64Ptr(orderAmount)
 		item.PayAmount = nullableFloat64Ptr(payAmount)
+		item.RebateBaseAmount = nullableFloat64Ptr(baseAmount)
+		item.SourceRedeemCodeID = nullableInt64Ptr(redeemCodeID)
 		items = append(items, item)
 	}
 	if err := rows.Err(); err != nil {
@@ -966,6 +1021,7 @@ SELECT user_id,
        aff_quota::double precision,
        aff_frozen_quota::double precision,
        aff_history_quota::double precision,
+       transfer_frozen,
        created_at,
        updated_at
 FROM user_affiliates
@@ -994,6 +1050,7 @@ WHERE user_id = $1`, userID)
 		&out.AffQuota,
 		&out.AffFrozenQuota,
 		&out.AffHistoryQuota,
+		&out.TransferFrozen,
 		&out.CreatedAt,
 		&out.UpdatedAt,
 	); err != nil {
@@ -1020,6 +1077,7 @@ SELECT user_id,
        aff_quota::double precision,
        aff_frozen_quota::double precision,
        aff_history_quota::double precision,
+       transfer_frozen,
        created_at,
        updated_at
 FROM user_affiliates
@@ -1050,6 +1108,7 @@ LIMIT 1`, strings.ToUpper(strings.TrimSpace(code)))
 		&out.AffQuota,
 		&out.AffFrozenQuota,
 		&out.AffHistoryQuota,
+		&out.TransferFrozen,
 		&out.CreatedAt,
 		&out.UpdatedAt,
 	); err != nil {
@@ -1265,6 +1324,17 @@ WHERE user_id = $2`, nullableArg(ratePercent), userID)
 	})
 }
 
+func (r *affiliateRepository) SetUserTransferFrozen(ctx context.Context, userID int64, frozen bool) error {
+	return r.withTx(ctx, func(txCtx context.Context, txClient *dbent.Client) error {
+		if _, err := ensureUserAffiliateWithClient(txCtx, txClient, userID); err != nil {
+			return err
+		}
+		_, err := txClient.ExecContext(txCtx, `
+UPDATE user_affiliates SET transfer_frozen = $1, updated_at = NOW() WHERE user_id = $2`, frozen, userID)
+		return err
+	})
+}
+
 // BatchSetUserRebateRate 批量为多个用户设置专属比例（nil 清除）。
 func (r *affiliateRepository) BatchSetUserRebateRate(ctx context.Context, userIDs []int64, ratePercent *float64) error {
 	if len(userIDs) == 0 {
@@ -1324,10 +1394,14 @@ func (r *affiliateRepository) ListUsersWithCustomSettings(ctx context.Context, f
 	offset := (page - 1) * pageSize
 	likePattern := "%" + strings.TrimSpace(filter.Search) + "%"
 
-	const baseFrom = `
+	condition := "(ua.aff_code_custom = true OR ua.aff_rebate_rate_percent IS NOT NULL)"
+	if filter.TransferFrozenOnly {
+		condition = "ua.transfer_frozen"
+	}
+	baseFrom := `
 FROM user_affiliates ua
 JOIN users u ON u.id = ua.user_id
-WHERE (ua.aff_code_custom = true OR ua.aff_rebate_rate_percent IS NOT NULL)
+WHERE ` + condition + `
   AND (u.email ILIKE $1 OR u.username ILIKE $1)`
 
 	client := clientFromContext(ctx, r.client)
@@ -1345,7 +1419,7 @@ SELECT ua.user_id,
        ua.aff_code_custom,
        ua.aff_rebate_rate_percent,
        ua.aff_count` + baseFrom + `
-ORDER BY ua.updated_at DESC
+ORDER BY ua.updated_at DESC, ua.user_id DESC
 LIMIT $2 OFFSET $3`
 
 	rows, err := client.QueryContext(ctx, listQuery, likePattern, pageSize, offset)

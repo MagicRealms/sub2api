@@ -3,15 +3,16 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import AffiliateView from '../AffiliateView.vue'
 
-const { copyToClipboard, getAffiliateDetail } = vi.hoisted(() => ({
+const { copyToClipboard, getAffiliateDetail, transferAffiliateQuota } = vi.hoisted(() => ({
   copyToClipboard: vi.fn(),
   getAffiliateDetail: vi.fn(),
+  transferAffiliateQuota: vi.fn(),
 }))
 
 vi.mock('@/api/user', () => ({
   default: {
     getAffiliateDetail,
-    transferAffiliateQuota: vi.fn(),
+    transferAffiliateQuota,
   },
 }))
 
@@ -56,6 +57,7 @@ describe('AffiliateView', () => {
       aff_quota: 0,
       aff_frozen_quota: 0,
       aff_history_quota: 0,
+      transfer_frozen: false,
       effective_rebate_rate_percent: 10,
       invitees: [],
     })
@@ -112,5 +114,30 @@ describe('AffiliateView', () => {
       `${window.location.origin}/register?aff=${encodeURIComponent(affiliateCode)}`,
       'affiliate.linkCopied',
     )
+  })
+
+  it('keeps accrued quota visible and blocks transfer when frozen', async () => {
+    getAffiliateDetail.mockResolvedValueOnce({
+      user_id: 1,
+      aff_code: affiliateCode,
+      aff_count: 0,
+      aff_quota: 20,
+      aff_frozen_quota: 0,
+      aff_history_quota: 20,
+      transfer_frozen: true,
+      effective_rebate_rate_percent: 20,
+      invitees: [],
+    })
+    const wrapper = mount(AffiliateView, {
+      global: { stubs: { AppLayout: { template: '<main><slot /></main>' }, Icon: true } },
+    })
+    await flushPromises()
+    expect(wrapper.text()).toContain('20.00')
+    expect(wrapper.get('[role="status"]').text()).toBe('affiliate.transfer.frozen')
+    const transferButton = wrapper.findAll('button').find((button) => button.text() === 'affiliate.transfer.button')!
+    expect(transferButton.attributes('disabled')).toBeDefined()
+    await transferButton.trigger('click')
+    expect(transferAffiliateQuota).not.toHaveBeenCalled()
+    wrapper.unmount()
   })
 })

@@ -224,7 +224,7 @@ export async function deleteUser(id: number): Promise<{ message: string }> {
 export async function updateBalance(
   id: number,
   balance: number,
-  operation: 'set' | 'add' | 'subtract' = 'set',
+  operation: 'set' | 'add' | 'subtract' | 'recharge' = 'set',
   notes?: string
 ): Promise<AdminUser> {
   const { data } = await apiClient.post<AdminUser>(`/admin/users/${id}/balance`, {

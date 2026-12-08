@@ -100,6 +100,14 @@ func (s *SettingService) IsAffiliateAdminRechargeEnabled(ctx context.Context) bo
 	return value == "true"
 }
 
+func (s *SettingService) IsAffiliateTransferFrozen(ctx context.Context) bool {
+	value, err := s.settingRepo.GetValue(ctx, SettingKeyAffiliateTransferFrozen)
+	if errors.Is(err, ErrSettingNotFound) {
+		return false
+	}
+	return err != nil || value != "false"
+}
+
 // GetAffiliateRebateRatePercent 读取并 clamp 全局返利比例。
 // 解析失败、缺失或越界都回退到 AffiliateRebateRateDefault — 该比例从不抛错，
 // 调用方只关心一个可用的数值。

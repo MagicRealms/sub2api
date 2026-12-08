@@ -859,7 +859,7 @@ export default {
     transferFailed: '转入余额失败',
     stats: {
       rebateRate: '我的返利比例',
-      rebateRateHint: '被邀请用户每次充值后你可获得的返利比例',
+      rebateRateHint: '被邀请用户实充余额或兑换余额码时你可获得的返利比例',
       invitedUsers: '邀请人数',
       availableQuota: '可转返利额度',
       frozenQuota: '冻结中',
@@ -872,6 +872,7 @@ export default {
       button: '转入余额',
       transferring: '转入中...',
       empty: '当前没有可转入额度',
+      frozen: '返利转余额已冻结，返利仍正常累计。解除冻结后可转入余额。',
       success: '已转入余额：{amount}'
     },
     invitees: {
@@ -887,8 +888,8 @@ export default {
     tips: {
       title: '使用说明',
       line1: '将邀请码或邀请链接分享给新用户。',
-      line2: '被邀请用户充值后，你可获得 {rate} 的返利额度。',
-      line3: '返利额度可随时转入账户余额。',
+      line2: '被邀请用户实充余额或兑换余额码，可获得 {rate} 的返利；订阅、赠送额度及领取的返利不计入。',
+      line3: '返利额度在冻结期结束且转余额未被冻结时，可以转入账户余额。',
       line4: '新产生的返利需要经过冻结期后才能提现。'
     }
   },

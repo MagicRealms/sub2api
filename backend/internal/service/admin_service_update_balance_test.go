@@ -73,7 +73,7 @@ type adminRechargeAffiliateAccrual struct {
 	amount float64
 }
 
-func (s *adminRechargeAffiliateAccruerStub) AccrueInviteRebate(_ context.Context, userID int64, amount float64) (float64, error) {
+func (s *adminRechargeAffiliateAccruerStub) AccrueInviteRebateForAdminRecharge(_ context.Context, userID int64, amount float64, _ int64) (float64, error) {
 	s.calls = append(s.calls, adminRechargeAffiliateAccrual{userID: userID, amount: amount})
 	return s.rebate, s.err
 }
@@ -203,11 +203,10 @@ func TestAdminService_UpdateUserBalance_AdminRechargeAffiliateRebate(t *testing.
 			amount:    5,
 		},
 		{
-			name:      "enabled add",
+			name:      "enabled gift is excluded",
 			enabled:   true,
 			operation: "add",
 			amount:    0.1,
-			wantCalls: []adminRechargeAffiliateAccrual{{userID: 7, amount: 0.1}},
 		},
 		{
 			name:      "enabled set increase",
@@ -243,7 +242,7 @@ func TestAdminService_UpdateUserBalance_AdminRechargeAffiliateRebate(t *testing.
 	}
 }
 
-func TestAdminService_UpdateUserBalance_AffiliateFailureDoesNotRollbackRecharge(t *testing.T) {
+func TestAdminService_UpdateUserBalance_GiftNeverAttemptsAffiliateAccrual(t *testing.T) {
 	baseRepo := &userRepoStub{user: &User{ID: 7, Balance: 10}}
 	repo := &balanceUserRepoStub{userRepoStub: baseRepo}
 	redeemRepo := &balanceRedeemRepoStub{redeemRepoStub: &redeemRepoStub{}}
@@ -258,6 +257,6 @@ func TestAdminService_UpdateUserBalance_AffiliateFailureDoesNotRollbackRecharge(
 	user, err := svc.UpdateUserBalance(context.Background(), 7, 5, "add", "")
 	require.NoError(t, err)
 	require.Equal(t, 15.0, user.Balance)
-	require.Equal(t, []adminRechargeAffiliateAccrual{{userID: 7, amount: 5}}, affiliate.calls)
+	require.Empty(t, affiliate.calls)
 	require.Len(t, redeemRepo.created, 1)
 }

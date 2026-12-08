@@ -24,4 +24,19 @@ describe('balance operation error feedback', () => {
     expect(w.emitted('success')).toBeUndefined(); expect(w.emitted('close')).toBeUndefined()
     expect(w.get('button[type="submit"]').attributes('disabled')).toBeUndefined()
   })
+
+  it.each([[false, 'add'], [true, 'recharge']] as const)('only marks checked deposits as paid (%s)', async (paid, operation) => {
+    mocks.updateBalance.mockResolvedValueOnce({})
+    const wrapper = mount(UserBalanceModal, {
+      props: { show: true, operation: 'add', user: { id: 1, email: 'a@example.com', balance: 5 } as AdminUser },
+      global: { stubs: { BaseDialog: { template: '<div><slot /><slot name="footer" /></div>' } } },
+    })
+    await wrapper.get('input[type="number"]').setValue('10')
+    const paidCheckbox = wrapper.get<HTMLInputElement>('input[type="checkbox"]')
+    expect(paidCheckbox.element.checked).toBe(false)
+    if (paid) await paidCheckbox.setValue(true)
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(mocks.updateBalance).toHaveBeenCalledWith(1, 10, operation, '')
+  })
 })

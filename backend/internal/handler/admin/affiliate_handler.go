@@ -36,15 +36,36 @@ func (h *AffiliateHandler) ListUsers(c *gin.Context) {
 	search := c.Query("search")
 
 	entries, total, err := h.affiliateService.AdminListCustomUsers(c.Request.Context(), service.AffiliateAdminFilter{
-		Search:   search,
-		Page:     page,
-		PageSize: pageSize,
+		Search:             search,
+		Page:               page,
+		PageSize:           pageSize,
+		TransferFrozenOnly: c.Query("transfer_frozen_only") == "true",
 	})
 	if err != nil {
 		response.ErrorFrom(c, err)
 		return
 	}
 	response.Paginated(c, entries, total, page, pageSize)
+}
+
+func (h *AffiliateHandler) SetUserTransferFrozen(c *gin.Context) {
+	userID, err := strconv.ParseInt(c.Param("user_id"), 10, 64)
+	if err != nil || userID <= 0 {
+		response.BadRequest(c, "Invalid user_id")
+		return
+	}
+	var req struct {
+		Frozen *bool `json:"frozen" binding:"required"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil || req.Frozen == nil {
+		response.BadRequest(c, "A frozen boolean is required")
+		return
+	}
+	if err := h.affiliateService.AdminSetUserTransferFrozen(c.Request.Context(), userID, *req.Frozen); err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, gin.H{"user_id": userID, "transfer_frozen": *req.Frozen})
 }
 
 // UpdateUserSettings updates a user's affiliate settings.

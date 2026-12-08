@@ -93,6 +93,7 @@ type paymentFulfillmentAffiliateAccrueCall struct {
 	amount        float64
 	freezeHours   int
 	sourceOrderID *int64
+	source        AffiliateAccrualSource
 }
 
 type paymentFulfillmentAffiliateRepoStub struct {
@@ -122,10 +123,10 @@ func (r *paymentFulfillmentAffiliateRepoStub) BindInviter(context.Context, int64
 	panic("unexpected BindInviter call")
 }
 
-func (r *paymentFulfillmentAffiliateRepoStub) AccrueQuota(_ context.Context, inviterID, inviteeUserID int64, amount float64, freezeHours int, sourceOrderID *int64) (bool, error) {
+func (r *paymentFulfillmentAffiliateRepoStub) AccrueQuota(_ context.Context, inviterID, inviteeUserID int64, amount float64, freezeHours int, source AffiliateAccrualSource) (float64, error) {
 	var sourceCopy *int64
-	if sourceOrderID != nil {
-		v := *sourceOrderID
+	if source.OrderID != nil {
+		v := *source.OrderID
 		sourceCopy = &v
 	}
 	r.accrueCalls = append(r.accrueCalls, paymentFulfillmentAffiliateAccrueCall{
@@ -134,8 +135,13 @@ func (r *paymentFulfillmentAffiliateRepoStub) AccrueQuota(_ context.Context, inv
 		amount:        amount,
 		freezeHours:   freezeHours,
 		sourceOrderID: sourceCopy,
+		source:        source,
 	})
-	return true, nil
+	return amount, nil
+}
+
+func (r *paymentFulfillmentAffiliateRepoStub) SetUserTransferFrozen(context.Context, int64, bool) error {
+	panic("unexpected SetUserTransferFrozen call")
 }
 
 func (r *paymentFulfillmentAffiliateRepoStub) GetAccruedRebateFromInvitee(context.Context, int64, int64) (float64, error) {
@@ -1118,7 +1124,7 @@ func assertPaymentSubscriptionExpiry(t *testing.T, repo *subscriptionUserSubRepo
 	require.True(t, sub.ExpiresAt.Equal(expected), "subscription expiry changed from %s to %s", expected, sub.ExpiresAt)
 }
 
-func TestExecuteSubscriptionFulfillmentAppliesAffiliateRebate(t *testing.T) {
+func TestExecuteSubscriptionFulfillmentDoesNotApplyAffiliateRebate(t *testing.T) {
 	ctx := context.Background()
 	client := newPaymentConfigServiceTestClient(t)
 	ensurePaymentAuditOrderActionUniqueIndex(t, ctx, client)
@@ -1188,20 +1194,61 @@ func TestExecuteSubscriptionFulfillmentAppliesAffiliateRebate(t *testing.T) {
 	reloaded, err := client.PaymentOrder.Get(ctx, order.ID)
 	require.NoError(t, err)
 	require.Equal(t, OrderStatusCompleted, reloaded.Status)
-	require.Len(t, affiliateRepo.accrueCalls, 1)
-	require.Equal(t, inviterID, affiliateRepo.accrueCalls[0].inviterID)
-	require.Equal(t, user.ID, affiliateRepo.accrueCalls[0].inviteeUserID)
-	require.InDelta(t, 1.4985, affiliateRepo.accrueCalls[0].amount, 0.00000001)
-	require.NotNil(t, affiliateRepo.accrueCalls[0].sourceOrderID)
-	require.Equal(t, order.ID, *affiliateRepo.accrueCalls[0].sourceOrderID)
+	require.Empty(t, affiliateRepo.accrueCalls)
 	require.Equal(t, 1, subRepo.createCalls)
 
 	applied, err := client.PaymentAuditLog.Query().
 		Where(paymentauditlog.OrderIDEQ(strconv.FormatInt(order.ID, 10)), paymentauditlog.ActionEQ("AFFILIATE_REBATE_APPLIED")).
-		Only(ctx)
+		Count(ctx)
 	require.NoError(t, err)
-	require.Contains(t, applied.Detail, `"baseAmount":9.99`)
-	require.Contains(t, applied.Detail, `"rebateAmount":1.4985`)
+	require.Zero(t, applied)
+}
+
+func TestBalancePaymentAffiliateRebateExcludesBonusAndDoesNotDuplicate(t *testing.T) {
+	ctx := context.Background()
+	client := newPaymentConfigServiceTestClient(t)
+	ensurePaymentAuditOrderActionUniqueIndex(t, ctx, client)
+	order := createPaymentFulfillmentSubscriptionOrder(t, ctx, client, OrderStatusPaid, time.Now())
+	var err error
+	order, err = client.PaymentOrder.UpdateOneID(order.ID).
+		SetOrderType(payment.OrderTypeBalance).SetAmount(130).SetBonusAmount(30).
+		ClearPlanID().ClearSubscriptionGroupID().ClearSubscriptionDays().Save(ctx)
+	require.NoError(t, err)
+	inviterID := int64(9001)
+	affiliateRepo := &paymentFulfillmentAffiliateRepoStub{
+		inviteeSummary: &AffiliateSummary{UserID: order.UserID, InviterID: &inviterID, CreatedAt: time.Now()},
+		inviterSummary: &AffiliateSummary{UserID: inviterID},
+	}
+	settings := NewSettingService(&paymentFulfillmentSettingRepoStub{values: map[string]string{
+		SettingKeyAffiliateEnabled: "true", SettingKeyAffiliateRebateRate: "20", SettingKeyAffiliateTransferFrozen: "true",
+	}}, nil)
+	affiliate := NewAffiliateService(affiliateRepo, settings, nil, nil)
+	credited := 0.0
+	userRepo := &mockUserRepo{getByIDUser: &User{ID: order.UserID}}
+	userRepo.updateBalanceFn = func(_ context.Context, _ int64, amount float64) error {
+		credited += amount
+		return nil
+	}
+	redeemRepo := &paymentFulfillmentRedeemRepo{}
+	redeem := NewRedeemService(redeemRepo, userRepo, nil, &paymentFulfillmentRedeemCacheStub{}, nil, client, nil, affiliate)
+	require.NoError(t, redeem.CreateCode(ctx, &RedeemCode{Code: order.RechargeCode, Type: RedeemTypeBalance, Value: order.Amount, Status: StatusUnused}))
+	_, err = redeem.Redeem(ctx, order.UserID, order.RechargeCode)
+	require.ErrorIs(t, err, ErrRedeemCodeNotFound)
+	_, err = redeem.RedeemForAdminFulfillment(ctx, order.UserID, order.RechargeCode)
+	require.ErrorIs(t, err, ErrRedeemCodeNotFound)
+	require.Zero(t, credited)
+	require.Empty(t, affiliateRepo.accrueCalls)
+	svc := &PaymentService{entClient: client, redeemService: redeem, userRepo: userRepo, affiliateService: affiliate}
+	require.NoError(t, svc.ExecuteBalanceFulfillment(ctx, order.ID))
+	require.Equal(t, 130.0, credited)
+	require.NoError(t, svc.applyAffiliateRebateForOrder(ctx, order))
+	require.Len(t, affiliateRepo.accrueCalls, 1)
+	call := affiliateRepo.accrueCalls[0]
+	require.Equal(t, 20.0, call.amount)
+	require.Equal(t, 100.0, call.source.BaseAmount)
+	require.Equal(t, affiliateSourceBalanceRecharge, call.source.Kind)
+	require.Equal(t, order.ID, *call.source.OrderID)
+	require.Nil(t, call.source.RedeemCodeID)
 }
 
 func TestExecuteSubscriptionFulfillmentDoesNotDuplicateWorkAfterLegacySuccessAudit(t *testing.T) {

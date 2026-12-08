@@ -745,7 +745,7 @@ type ChannelCacheInvalidator interface {
 }
 
 type adminRechargeAffiliateAccruer interface {
-	AccrueInviteRebate(ctx context.Context, inviteeUserID int64, baseRechargeAmount float64) (float64, error)
+	AccrueInviteRebateForAdminRecharge(ctx context.Context, inviteeUserID int64, amount float64, recordID int64) (float64, error)
 }
 
 type userGroupRateBatchReader interface {

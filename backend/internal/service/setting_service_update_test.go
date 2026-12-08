@@ -217,6 +217,26 @@ func TestSettingService_AffiliateAdminRechargeSetting(t *testing.T) {
 	})
 }
 
+func TestSettingService_AffiliateTransferFreeze(t *testing.T) {
+	ctx := context.Background()
+	settingsRepo := &settingGetAllRepoStub{values: map[string]string{}}
+	settingsService := NewSettingService(settingsRepo, &config.Config{})
+	settings, err := settingsService.GetAllSettings(ctx)
+	require.NoError(t, err)
+	require.False(t, settings.AffiliateTransferFrozen)
+	settingsRepo.values[SettingKeyAffiliateEnabled] = "true"
+	settingsRepo.values[SettingKeyAffiliateTransferFrozen] = "true"
+	settings, err = settingsService.GetAllSettings(ctx)
+	require.NoError(t, err)
+	require.True(t, settings.AffiliateEnabled)
+	require.True(t, settings.AffiliateTransferFrozen)
+	updateRepo := &settingUpdateRepoStub{}
+	settingsService = NewSettingService(updateRepo, &config.Config{})
+	require.NoError(t, settingsService.UpdateSettings(ctx, settings))
+	require.Equal(t, "true", updateRepo.updates[SettingKeyAffiliateTransferFrozen])
+	require.Equal(t, "true", updateRepo.updates[SettingKeyAffiliateEnabled])
+}
+
 func (s *defaultSubGroupReaderStub) GetByID(ctx context.Context, id int64) (*Group, error) {
 	s.calls = append(s.calls, id)
 	if err, ok := s.errBy[id]; ok {
