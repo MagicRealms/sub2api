@@ -363,8 +363,16 @@ func (s *SettingService) buildSystemSettingsUpdates(ctx context.Context, setting
 	// 默认配置
 	updates[SettingKeyDefaultConcurrency] = strconv.Itoa(settings.DefaultConcurrency)
 	updates[SettingKeyDefaultBalance] = strconv.FormatFloat(settings.DefaultBalance, 'f', 8, 64)
-	settings.AffiliateRebateRate = clampAffiliateRebateRate(settings.AffiliateRebateRate)
+	settings.AffiliateRebateRate = roundTo(clampAffiliateRebateRate(settings.AffiliateRebateRate), 8)
 	updates[SettingKeyAffiliateRebateRate] = strconv.FormatFloat(settings.AffiliateRebateRate, 'f', 8, 64)
+	if err := settings.AffiliateConsumptionPolicy.Validate(settings.AffiliateRebateRate); err != nil {
+		return nil, err
+	}
+	affiliatePolicy, err := json.Marshal(settings.AffiliateConsumptionPolicy)
+	if err != nil {
+		return nil, err
+	}
+	updates[SettingKeyAffiliateConsumptionPolicy] = string(affiliatePolicy)
 	if settings.AffiliateRebateFreezeHours < 0 {
 		settings.AffiliateRebateFreezeHours = AffiliateRebateFreezeHoursDefault
 	}

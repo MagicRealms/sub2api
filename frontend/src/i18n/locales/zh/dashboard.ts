@@ -862,8 +862,10 @@ export default {
       rebateRateHint: '被邀请用户实充余额或兑换余额码时你可获得的返利比例',
       invitedUsers: '邀请人数',
       availableQuota: '可转返利额度',
-      frozenQuota: '冻结中',
-      frozenQuotaHint: '新产生的返利正在冻结期中',
+      frozenQuota: '冻结返利余额',
+      frozenQuotaHint: '消费尚未达标或旧冷却尚未到期',
+      qualifiedPrincipal: '已达标本金：{amount}',
+      nextTier: '再达标 {amount}，后续返利升至 {rate}%',
       totalQuota: '历史返利额度'
     },
     transfer: {
@@ -889,8 +891,9 @@ export default {
       title: '使用说明',
       line1: '将邀请码或邀请链接分享给新用户。',
       line2: '被邀请用户实充余额或兑换余额码，可获得 {rate} 的返利；订阅、赠送额度及领取的返利不计入。',
-      line3: '返利额度在冻结期结束且转余额未被冻结时，可以转入账户余额。',
-      line4: '新产生的返利需要经过冻结期后才能提现。'
+      line3: '已解锁的返利在转余额未被冻结时，可以转入账户余额。',
+      line4: '按时间冻结的返利到原定时间后解锁。',
+      consumptionUnlock: '每笔合格入账的实际消耗达标后解锁整笔返利；赠送和订阅消费不计入。'
     }
   },
 

@@ -432,11 +432,10 @@ func (s *PaymentService) doBalance(ctx context.Context, o *dbent.PaymentOrder, l
 	case redeemActionRedeem:
 		// Code exists but unused — skip creation, proceed to redeem
 	}
-	if _, err := s.redeemService.redeemForPaymentFulfillment(ctx, o.UserID, o.RechargeCode); err != nil {
+	if _, err := s.redeemService.redeemForPaymentFulfillment(ctx, o.UserID, o.RechargeCode, func(txCtx context.Context) error {
+		return s.recordAffiliateForOrder(txCtx, dbent.TxFromContext(txCtx).Client(), o, o.Amount)
+	}); err != nil {
 		return fmt.Errorf("redeem balance: %w", err)
-	}
-	if err := s.applyAffiliateRebateForOrder(ctx, o); err != nil {
-		return err
 	}
 	return s.markCompleted(ctx, o, lease, "RECHARGE_SUCCESS")
 }
@@ -700,11 +699,7 @@ func (s *PaymentService) hasAuditLog(ctx context.Context, orderID int64, action 
 }
 
 func (s *PaymentService) applyAffiliateRebateForOrder(ctx context.Context, o *dbent.PaymentOrder) error {
-	baseAmount := affiliateRebateBaseAmount(o)
-	if o == nil || baseAmount <= 0 {
-		return nil
-	}
-	if s.affiliateService == nil {
+	if s.affiliateService == nil || affiliateRebateBaseAmount(o) <= 0 {
 		return nil
 	}
 
@@ -717,56 +712,12 @@ func (s *PaymentService) applyAffiliateRebateForOrder(ctx context.Context, o *db
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	txCtx := dbent.NewTxContext(ctx, tx)
-	claimed, err := s.tryClaimAffiliateRebateAudit(txCtx, tx.Client(), o.ID, baseAmount)
-	if err != nil {
+	if err := s.recordAffiliateForOrder(dbent.NewTxContext(ctx, tx), tx.Client(), o, 0); err != nil {
 		s.writeAuditLog(ctx, o.ID, "AFFILIATE_REBATE_FAILED", "system", map[string]any{
 			"error": err.Error(),
 		})
-		return fmt.Errorf("claim affiliate rebate audit: %w", err)
+		return err
 	}
-	if !claimed {
-		return nil
-	}
-
-	sourceOrderID := o.ID
-	rebateAmount, err := s.affiliateService.AccrueInviteRebateForOrder(txCtx, o.UserID, baseAmount, &sourceOrderID)
-	if err != nil {
-		s.writeAuditLog(ctx, o.ID, "AFFILIATE_REBATE_FAILED", "system", map[string]any{
-			"error": err.Error(),
-		})
-		return fmt.Errorf("accrue affiliate rebate: %w", err)
-	}
-
-	if rebateAmount <= 0 {
-		if err := s.updateClaimedAffiliateRebateAudit(txCtx, tx.Client(), o.ID, "AFFILIATE_REBATE_SKIPPED", map[string]any{
-			"baseAmount": baseAmount,
-			"reason":     "no inviter bound or rebate amount <= 0",
-		}); err != nil {
-			s.writeAuditLog(ctx, o.ID, "AFFILIATE_REBATE_FAILED", "system", map[string]any{
-				"error": err.Error(),
-			})
-			return fmt.Errorf("update affiliate rebate skipped audit: %w", err)
-		}
-		if err := tx.Commit(); err != nil {
-			s.writeAuditLog(ctx, o.ID, "AFFILIATE_REBATE_FAILED", "system", map[string]any{
-				"error": fmt.Sprintf("commit affiliate rebate tx: %v", err),
-			})
-			return fmt.Errorf("commit affiliate rebate tx: %w", err)
-		}
-		return nil
-	}
-
-	if err := s.updateClaimedAffiliateRebateAudit(txCtx, tx.Client(), o.ID, "AFFILIATE_REBATE_APPLIED", map[string]any{
-		"baseAmount":   baseAmount,
-		"rebateAmount": rebateAmount,
-	}); err != nil {
-		s.writeAuditLog(ctx, o.ID, "AFFILIATE_REBATE_FAILED", "system", map[string]any{
-			"error": err.Error(),
-		})
-		return fmt.Errorf("update affiliate rebate applied audit: %w", err)
-	}
-
 	if err := tx.Commit(); err != nil {
 		s.writeAuditLog(ctx, o.ID, "AFFILIATE_REBATE_FAILED", "system", map[string]any{
 			"error": fmt.Sprintf("commit affiliate rebate tx: %v", err),
@@ -774,6 +725,36 @@ func (s *PaymentService) applyAffiliateRebateForOrder(ctx context.Context, o *db
 		return fmt.Errorf("commit affiliate rebate tx: %w", err)
 	}
 	return nil
+}
+
+func (s *PaymentService) recordAffiliateForOrder(ctx context.Context, client *dbent.Client, o *dbent.PaymentOrder, creditedAmount float64) error {
+	baseAmount := affiliateRebateBaseAmount(o)
+	if s.affiliateService == nil || baseAmount <= 0 {
+		return nil
+	}
+	claimed, err := s.tryClaimAffiliateRebateAudit(ctx, client, o.ID, baseAmount)
+	if err != nil {
+		return fmt.Errorf("claim affiliate rebate audit: %w", err)
+	}
+	if !claimed {
+		return nil
+	}
+
+	sourceOrderID := o.ID
+	rebateAmount, err := s.affiliateService.AccrueInviteRebateForOrder(ctx, o.UserID, baseAmount, creditedAmount, &sourceOrderID)
+	if err != nil {
+		return fmt.Errorf("accrue affiliate rebate: %w", err)
+	}
+	if rebateAmount <= 0 {
+		return s.updateClaimedAffiliateRebateAudit(ctx, client, o.ID, "AFFILIATE_REBATE_SKIPPED", map[string]any{
+			"baseAmount": baseAmount,
+			"reason":     "no rebate credited",
+		})
+	}
+	return s.updateClaimedAffiliateRebateAudit(ctx, client, o.ID, "AFFILIATE_REBATE_APPLIED", map[string]any{
+		"baseAmount":   baseAmount,
+		"rebateAmount": rebateAmount,
+	})
 }
 
 func affiliateRebateBaseAmount(o *dbent.PaymentOrder) float64 {

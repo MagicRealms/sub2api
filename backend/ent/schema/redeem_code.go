@@ -45,6 +45,7 @@ func (RedeemCode) Fields() []ent.Field {
 		field.Float("value").
 			SchemaType(map[string]string{dialect.Postgres: "decimal(20,8)"}).
 			Default(0),
+		field.Bool("exclude_from_affiliate").Default(false).Immutable(),
 		field.String("status").
 			MaxLen(20).
 			Default(domain.StatusUnused),

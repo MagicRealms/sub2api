@@ -70,6 +70,11 @@ func Value(v float64) predicate.RedeemCode {
 	return predicate.RedeemCode(sql.FieldEQ(FieldValue, v))
 }
 
+// ExcludeFromAffiliate applies equality check predicate on the "exclude_from_affiliate" field. It's identical to ExcludeFromAffiliateEQ.
+func ExcludeFromAffiliate(v bool) predicate.RedeemCode {
+	return predicate.RedeemCode(sql.FieldEQ(FieldExcludeFromAffiliate, v))
+}
+
 // Status applies equality check predicate on the "status" field. It's identical to StatusEQ.
 func Status(v string) predicate.RedeemCode {
 	return predicate.RedeemCode(sql.FieldEQ(FieldStatus, v))
@@ -278,6 +283,16 @@ func ValueLT(v float64) predicate.RedeemCode {
 // ValueLTE applies the LTE predicate on the "value" field.
 func ValueLTE(v float64) predicate.RedeemCode {
 	return predicate.RedeemCode(sql.FieldLTE(FieldValue, v))
+}
+
+// ExcludeFromAffiliateEQ applies the EQ predicate on the "exclude_from_affiliate" field.
+func ExcludeFromAffiliateEQ(v bool) predicate.RedeemCode {
+	return predicate.RedeemCode(sql.FieldEQ(FieldExcludeFromAffiliate, v))
+}
+
+// ExcludeFromAffiliateNEQ applies the NEQ predicate on the "exclude_from_affiliate" field.
+func ExcludeFromAffiliateNEQ(v bool) predicate.RedeemCode {
+	return predicate.RedeemCode(sql.FieldNEQ(FieldExcludeFromAffiliate, v))
 }
 
 // StatusEQ applies the EQ predicate on the "status" field.

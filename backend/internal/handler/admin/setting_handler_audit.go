@@ -2,6 +2,7 @@ package admin
 
 import (
 	"log/slog"
+	"reflect"
 
 	"github.com/Wei-Shaw/sub2api/internal/handler/dto"
 	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
@@ -355,6 +356,9 @@ func diffSettings(before *service.SystemSettings, after *service.SystemSettings,
 	}
 	if before.AffiliateRebateFreezeHours != after.AffiliateRebateFreezeHours {
 		changed = append(changed, "affiliate_rebate_freeze_hours")
+	}
+	if !reflect.DeepEqual(before.AffiliateConsumptionPolicy, after.AffiliateConsumptionPolicy) {
+		changed = append(changed, "affiliate_consumption_policy")
 	}
 	if before.AffiliateRebateDurationDays != after.AffiliateRebateDurationDays {
 		changed = append(changed, "affiliate_rebate_duration_days")

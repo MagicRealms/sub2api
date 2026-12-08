@@ -858,8 +858,10 @@ export default {
       rebateRateHint: 'What you earn on paid balance top-ups and balance code redemptions',
       invitedUsers: 'Invited Users',
       availableQuota: 'Available Rebate Quota',
-      frozenQuota: 'Frozen',
-      frozenQuotaHint: 'Recently earned rebates pending release',
+      frozenQuota: 'Frozen Rebate Balance',
+      frozenQuotaHint: 'Pending qualifying spend or expiry of a legacy hold',
+      qualifiedPrincipal: 'Qualified principal: {amount}',
+      nextTier: 'Qualify another {amount} to earn {rate}% on new credits',
       totalQuota: 'Historical Rebate Quota'
     },
     transfer: {
@@ -886,7 +888,8 @@ export default {
       line1: 'Share your affiliate code or invite link with new users.',
       line2: 'Earn {rate} on invitees’ paid balance top-ups and balance code redemptions. Subscriptions, gifted credit and claimed rebates are excluded.',
       line3: 'Transfer matured rebate quota to balance when transfers are not frozen.',
-      line4: 'Newly earned rebates may have a waiting period before they can be transferred.'
+      line4: 'Time-based holds unlock on their original schedule.',
+      consumptionUnlock: 'Each rebate unlocks in full when the qualifying spend for that credit reaches its target. Gift credit and subscription usage do not count.'
     }
   },
 

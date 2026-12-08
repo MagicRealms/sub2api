@@ -414,6 +414,12 @@ func (s *SettingService) parseSettings(settings map[string]string) *SystemSettin
 		}
 		result.AffiliateRebateFreezeHours = freezeHours
 	}
+	if raw := settings[SettingKeyAffiliateConsumptionPolicy]; raw != "" {
+		var policy AffiliateConsumptionPolicy
+		if json.Unmarshal([]byte(raw), &policy) == nil {
+			result.AffiliateConsumptionPolicy = policy
+		}
+	}
 	if durationDays, err := strconv.Atoi(settings[SettingKeyAffiliateRebateDurationDays]); err == nil && durationDays >= 0 {
 		if durationDays > AffiliateRebateDurationDaysMax {
 			durationDays = AffiliateRebateDurationDaysMax

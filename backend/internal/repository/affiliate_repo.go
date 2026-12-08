@@ -32,20 +32,24 @@ SELECT ua.user_id,
        (ua.aff_rebate_rate_percent IS NOT NULL) AS has_custom_rate,
        ua.aff_count,
        COALESCE(rebated.rebated_invitee_count, 0),
-       (ua.aff_quota + COALESCE(matured.matured_frozen_quota, 0))::double precision,
-       ua.aff_history_quota::double precision
+       GREATEST(ua.aff_quota + COALESCE(matured.matured_frozen_quota, 0) - ua.aff_rebate_debt, 0)::double precision,
+       ua.aff_history_quota::double precision,
+       ua.aff_qualified_principal::double precision
 FROM user_affiliates ua
 JOIN users u ON u.id = ua.user_id
 LEFT JOIN (
-    SELECT user_id, COUNT(DISTINCT source_user_id)::integer AS rebated_invitee_count
-    FROM user_affiliate_ledger
-    WHERE action = 'accrue' AND source_user_id IS NOT NULL
+    SELECT user_id, COUNT(*)::integer AS rebated_invitee_count
+    FROM (
+        SELECT user_id, source_user_id FROM user_affiliate_ledger
+        WHERE user_id = $1 AND action IN ('accrue', 'rebate_reversal') AND source_user_id IS NOT NULL
+        GROUP BY user_id, source_user_id HAVING SUM(amount) > 0
+    ) net_rebates
     GROUP BY user_id
 ) rebated ON rebated.user_id = ua.user_id
 LEFT JOIN (
-    SELECT user_id, COALESCE(SUM(amount), 0)::double precision AS matured_frozen_quota
+    SELECT user_id, SUM(amount) AS matured_frozen_quota
     FROM user_affiliate_ledger
-    WHERE action = 'accrue' AND frozen_until IS NOT NULL AND frozen_until <= NOW()
+    WHERE user_id = $1 AND action = 'accrue' AND frozen_until IS NOT NULL AND frozen_until <= NOW()
     GROUP BY user_id
 ) matured ON matured.user_id = ua.user_id
 WHERE ua.user_id = $1
@@ -116,6 +120,9 @@ func (r *affiliateRepository) BindInviter(ctx context.Context, userID, inviterID
 }
 
 func (r *affiliateRepository) AccrueQuota(ctx context.Context, inviterID, inviteeUserID int64, amount float64, freezeHours int, source service.AffiliateAccrualSource) (float64, error) {
+	if source.Consumption.UnlockPercent != nil {
+		return r.accrueConsumptionQuota(ctx, inviterID, inviteeUserID, source)
+	}
 	if amount <= 0 {
 		return 0, nil
 	}
@@ -160,7 +167,7 @@ ON CONFLICT (source_redeem_code_id) WHERE action = 'accrue' AND source_redeem_co
 		if freezeHours > 0 {
 			updateSQL = "UPDATE user_affiliates SET aff_frozen_quota = aff_frozen_quota + $1, aff_history_quota = aff_history_quota + $1, updated_at = NOW() WHERE user_id = $2"
 		} else {
-			updateSQL = "UPDATE user_affiliates SET aff_quota = aff_quota + $1, aff_history_quota = aff_history_quota + $1, updated_at = NOW() WHERE user_id = $2"
+			updateSQL = "SELECT affiliate_adjust_award($2, $1, 0, $1, 0)"
 		}
 		if _, err := txClient.ExecContext(txCtx, updateSQL, amount, inviterID); err != nil {
 			return err
@@ -177,7 +184,7 @@ ON CONFLICT (source_redeem_code_id) WHERE action = 'accrue' AND source_redeem_co
 func (r *affiliateRepository) GetAccruedRebateFromInvitee(ctx context.Context, inviterID, inviteeUserID int64) (float64, error) {
 	client := clientFromContext(ctx, r.client)
 	rows, err := client.QueryContext(ctx,
-		`SELECT COALESCE(SUM(amount), 0)::double precision FROM user_affiliate_ledger WHERE user_id = $1 AND source_user_id = $2 AND action = 'accrue'`,
+		`SELECT COALESCE(SUM(amount), 0)::double precision FROM user_affiliate_ledger WHERE user_id = $1 AND source_user_id = $2 AND action IN ('accrue', 'rebate_reversal')`,
 		inviterID, inviteeUserID)
 	if err != nil {
 		return 0, fmt.Errorf("query accrued rebate from invitee: %w", err)
@@ -235,12 +242,7 @@ SELECT COALESCE(SUM(amount), 0) FROM matured`, userID)
 		return 0, nil
 	}
 
-	_, err = txClient.ExecContext(txCtx, `
-UPDATE user_affiliates
-SET aff_quota = aff_quota + $1,
-    aff_frozen_quota = GREATEST(aff_frozen_quota - $1, 0),
-    updated_at = NOW()
-WHERE user_id = $2`, thawed, userID)
+	_, err = txClient.ExecContext(txCtx, `SELECT affiliate_adjust_award($2, $1::numeric, -$1::numeric, 0, 0)`, thawed, userID)
 	if err != nil {
 		return 0, fmt.Errorf("move thawed quota: %w", err)
 	}
@@ -252,6 +254,9 @@ func (r *affiliateRepository) TransferQuotaToBalance(ctx context.Context, userID
 	var newBalance float64
 
 	err := r.withTx(ctx, func(txCtx context.Context, txClient *dbent.Client) error {
+		if err := lockAffiliateWallet(txCtx, txClient, userID); err != nil {
+			return err
+		}
 		if _, err := ensureUserAffiliateWithClient(txCtx, txClient, userID); err != nil {
 			return err
 		}
@@ -274,7 +279,7 @@ WITH claimed AS (
 	FROM user_affiliates
 	WHERE user_id = $1
 	  AND aff_quota > 0
-	FOR UPDATE
+	FOR NO KEY UPDATE
 ),
 cleared AS (
 	UPDATE user_affiliates ua
@@ -566,7 +571,7 @@ LEFT JOIN users u ON u.id = ua.user_id
 LEFT JOIN user_affiliate_ledger ual
        ON ual.user_id = $1
       AND ual.source_user_id = ua.user_id
-      AND ual.action = 'accrue'
+      AND ual.action IN ('accrue', 'rebate_reversal')
 WHERE ua.inviter_id = $1
 GROUP BY ua.user_id, u.email, u.username, ua.created_at
 ORDER BY ua.created_at DESC
@@ -635,7 +640,7 @@ JOIN user_affiliates inviter_aff ON inviter_aff.user_id = ua.inviter_id
 LEFT JOIN user_affiliate_ledger ual
        ON ual.user_id = ua.inviter_id
       AND ual.source_user_id = ua.user_id
-      AND ual.action = 'accrue'
+      AND ual.action IN ('accrue', 'rebate_reversal')
 `+where+`
 GROUP BY ua.inviter_id, inviter.email, inviter.username, ua.user_id, invitee.email, invitee.username, inviter_aff.aff_code, ua.created_at
 `+orderBy+`
@@ -683,7 +688,7 @@ FROM user_affiliate_ledger ual
 JOIN users inviter ON inviter.id = ual.user_id
 LEFT JOIN users invitee ON invitee.id = ual.source_user_id
 LEFT JOIN payment_orders po ON po.id = ual.source_order_id
-WHERE ual.action = 'accrue'`
+WHERE ual.action IN ('accrue', 'rebate_reversal')`
 	if where != "" {
 		where = strings.Replace(where, "WHERE ", " AND ", 1)
 	}
@@ -894,6 +899,7 @@ func (r *affiliateRepository) GetAffiliateUserOverview(ctx context.Context, user
 		&overview.RebatedInviteeCount,
 		&overview.AvailableQuota,
 		&overview.HistoryQuota,
+		&overview.QualifiedPrincipal,
 	); err != nil {
 		return nil, err
 	}
@@ -1022,6 +1028,7 @@ SELECT user_id,
        aff_frozen_quota::double precision,
        aff_history_quota::double precision,
        transfer_frozen,
+       aff_qualified_principal,
        created_at,
        updated_at
 FROM user_affiliates
@@ -1051,6 +1058,7 @@ WHERE user_id = $1`, userID)
 		&out.AffFrozenQuota,
 		&out.AffHistoryQuota,
 		&out.TransferFrozen,
+		&out.QualifiedPrincipal,
 		&out.CreatedAt,
 		&out.UpdatedAt,
 	); err != nil {
@@ -1078,6 +1086,7 @@ SELECT user_id,
        aff_frozen_quota::double precision,
        aff_history_quota::double precision,
        transfer_frozen,
+       aff_qualified_principal,
        created_at,
        updated_at
 FROM user_affiliates
@@ -1109,6 +1118,7 @@ LIMIT 1`, strings.ToUpper(strings.TrimSpace(code)))
 		&out.AffFrozenQuota,
 		&out.AffHistoryQuota,
 		&out.TransferFrozen,
+		&out.QualifiedPrincipal,
 		&out.CreatedAt,
 		&out.UpdatedAt,
 	); err != nil {

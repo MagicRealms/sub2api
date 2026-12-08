@@ -38,6 +38,8 @@ const (
 
 type ctxKeySkipRedeemAffiliate struct{}
 
+var ErrInvalidAffiliateGiftCode = infraerrors.BadRequest("INVALID_AFFILIATE_GIFT_CODE", "only positive balance codes may be marked as affiliate-excluded gifts")
+
 // ContextSkipRedeemAffiliate returns a context that suppresses the redeem-level
 // affiliate rebate. Used by payment fulfillment which handles rebate separately
 // via applyAffiliateRebateForOrder (with audit-log deduplication).
@@ -250,6 +252,9 @@ func (s *RedeemService) GenerateCodes(ctx context.Context, req GenerateCodesRequ
 // It is primarily used by admin integrations that require an external order ID
 // to be mapped to a deterministic redeem code.
 func (s *RedeemService) CreateCode(ctx context.Context, code *RedeemCode) error {
+	if code.ExcludeFromAffiliate && (code.Type != RedeemTypeBalance || code.Value <= 0) {
+		return ErrInvalidAffiliateGiftCode
+	}
 	if code == nil {
 		return errors.New("redeem code is required")
 	}
@@ -392,15 +397,15 @@ func unsupportedRedeemTypeError(codeType string) error {
 
 // Redeem 使用兑换码
 func (s *RedeemService) Redeem(ctx context.Context, userID int64, code string) (*RedeemCode, error) {
-	return s.redeem(ctx, userID, code, enforceRedeemRateLimit)
+	return s.redeem(ctx, userID, code, enforceRedeemRateLimit, nil)
 }
 
 // redeemForPaymentFulfillment is restricted to trusted payment fulfillment.
 // Payment retries must not be blocked by, or contribute to, a user's public
 // redeem failure counter. All code validation and transactional updates remain
 // identical to the public redemption path.
-func (s *RedeemService) redeemForPaymentFulfillment(ctx context.Context, userID int64, code string) (*RedeemCode, error) {
-	return s.redeem(ContextSkipRedeemAffiliate(ctx), userID, code, bypassRedeemRateLimit)
+func (s *RedeemService) redeemForPaymentFulfillment(ctx context.Context, userID int64, code string, settle func(context.Context) error) (*RedeemCode, error) {
+	return s.redeem(ContextSkipRedeemAffiliate(ctx), userID, code, bypassRedeemRateLimit, settle)
 }
 
 // RedeemForAdminFulfillment is restricted to trusted admin fulfillment.
@@ -408,10 +413,10 @@ func (s *RedeemService) redeemForPaymentFulfillment(ctx context.Context, userID 
 // redeem failure counter. Unlike payment fulfillment, the normal redeem-level
 // affiliate rebate remains enabled.
 func (s *RedeemService) RedeemForAdminFulfillment(ctx context.Context, userID int64, code string) (*RedeemCode, error) {
-	return s.redeem(ctx, userID, code, bypassRedeemRateLimit)
+	return s.redeem(ctx, userID, code, bypassRedeemRateLimit, nil)
 }
 
-func (s *RedeemService) redeem(ctx context.Context, userID int64, code string, rateLimitPolicy redeemRateLimitPolicy) (*RedeemCode, error) {
+func (s *RedeemService) redeem(ctx context.Context, userID int64, code string, rateLimitPolicy redeemRateLimitPolicy, settle func(context.Context) error) (*RedeemCode, error) {
 	if rateLimitPolicy == enforceRedeemRateLimit {
 		if err := s.checkRedeemRateLimit(ctx, userID); err != nil {
 			return nil, err
@@ -502,11 +507,6 @@ func (s *RedeemService) redeem(ctx context.Context, userID int64, code string, r
 	switch redeemCode.Type {
 	case RedeemTypeBalance:
 		amount := redeemCode.Value
-		if amount > 0 && ctx.Value(ctxKeySkipRedeemAffiliate{}) == nil && s.affiliateService != nil {
-			if _, err := s.affiliateService.AccrueInviteRebateForRedeem(txCtx, userID, redeemCode); err != nil {
-				return nil, fmt.Errorf("accrue balance redeem rebate: %w", err)
-			}
-		}
 		if amount < 0 {
 			if s.redeemUserRepo == nil {
 				return nil, errors.New("user repository does not support atomic redeem balance adjustments")
@@ -516,6 +516,15 @@ func (s *RedeemService) redeem(ctx context.Context, userID int64, code string, r
 			}
 		} else if err := s.userRepo.UpdateBalance(txCtx, userID, amount); err != nil {
 			return nil, fmt.Errorf("update user balance: %w", err)
+		}
+		if settle != nil {
+			if err := settle(txCtx); err != nil {
+				return nil, err
+			}
+		} else if amount > 0 && ctx.Value(ctxKeySkipRedeemAffiliate{}) == nil && s.affiliateService != nil {
+			if _, err := s.affiliateService.AccrueInviteRebateForRedeem(txCtx, userID, redeemCode); err != nil {
+				return nil, fmt.Errorf("accrue balance redeem rebate: %w", err)
+			}
 		}
 
 	case RedeemTypeConcurrency:

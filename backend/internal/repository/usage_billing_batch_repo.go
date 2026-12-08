@@ -363,6 +363,9 @@ func applyUsageBillingBatchBalance(ctx context.Context, tx *sql.Tx, userID int64
 		return err
 	}
 
+	if err := applyAffiliateWalletDebit(ctx, tx, userID, group.sum, "usage", ""); err != nil {
+		return err
+	}
 	running := newBalance.Add(group.sum)
 	for _, i := range group.indexes {
 		cost := usageBillingAmount(cmds[i].BalanceCost)

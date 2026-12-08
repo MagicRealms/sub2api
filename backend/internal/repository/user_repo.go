@@ -929,52 +929,39 @@ func (r *userRepository) UpdateBalance(ctx context.Context, id int64, amount flo
 
 func (r *userRepository) ApplyRedeemBalanceAdjustment(ctx context.Context, id int64, delta float64) error {
 	const updateSQL = `
-		UPDATE users
-		SET balance = GREATEST(balance + $1, 0), updated_at = NOW()
-		WHERE id = $2 AND deleted_at IS NULL
+		UPDATE users AS u
+		SET balance = GREATEST(u.balance + $1, 0), updated_at = NOW()
+		FROM (SELECT id, balance FROM users WHERE id = $2 AND deleted_at IS NULL FOR NO KEY UPDATE) AS prev
+		WHERE u.id = prev.id
+		RETURNING prev.balance, u.balance
 	`
-	client := clientFromContext(ctx, r.client)
-	result, err := client.ExecContext(ctx, updateSQL, delta, id)
-	if err != nil {
-		return err
-	}
-	affected, err := result.RowsAffected()
-	if err != nil {
-		return err
-	}
-	if affected == 0 {
-		return service.ErrUserNotFound
-	}
-	return nil
+	return withAffiliateWalletTx(ctx, r.client, func(ctx context.Context, client *dbent.Client) error {
+		change, ok, err := scanBalanceChange(ctx, client, updateSQL, delta, id)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return service.ErrUserNotFound
+		}
+		return recordAffiliateBalanceAdjustment(ctx, client, id, change)
+	})
 }
 
 // DeductBalance 扣除用户余额
 // 透支策略：允许余额变为负数，确保当前请求能够完成
 // 中间件会阻止余额 <= 0 的用户发起后续请求
 func (r *userRepository) DeductBalance(ctx context.Context, id int64, amount float64) error {
-	client := clientFromContext(ctx, r.client)
-	n, err := client.User.Update().
-		Where(dbuser.IDEQ(id), dbuser.BalanceGTE(amount)).
-		AddBalance(-amount).
-		Save(ctx)
-	if err != nil {
-		return err
-	}
-	if n > 0 {
-		return nil
-	}
-
-	n, err = client.User.Update().
-		Where(dbuser.IDEQ(id)).
-		AddBalance(-amount).
-		Save(ctx)
-	if err != nil {
-		return err
-	}
-	if n == 0 {
-		return service.ErrUserNotFound
-	}
-	return nil
+	amount = service.QuantizeUsageBillingAmount(amount)
+	return withAffiliateWalletTx(ctx, r.client, func(ctx context.Context, client *dbent.Client) error {
+		affected, err := client.User.Update().Where(dbuser.IDEQ(id)).AddBalance(-amount).Save(ctx)
+		if err != nil {
+			return err
+		}
+		if affected == 0 {
+			return service.ErrUserNotFound
+		}
+		return applyAffiliateWalletDebit(ctx, client, id, amount, "usage", "")
+	})
 }
 
 // DeductAvailableBalance atomically deducts min(amount, max(balance, 0)).
@@ -989,7 +976,7 @@ func (r *userRepository) DeductAvailableBalance(ctx context.Context, id int64, a
 			SELECT id, balance
 			FROM users
 			WHERE id = $2 AND deleted_at IS NULL
-			FOR UPDATE
+			FOR NO KEY UPDATE
 		), updated AS (
 			UPDATE users AS u
 			SET balance = target.balance - LEAST($1, GREATEST(target.balance, 0)), updated_at = NOW()
@@ -1030,7 +1017,7 @@ func (r *userRepository) AdjustBalance(ctx context.Context, id int64, delta floa
 		WHERE id = $2 AND deleted_at IS NULL AND balance + $1 >= 0
 		RETURNING balance - $1, balance
 	`
-	change, ok, err := scanBalanceChange(ctx, clientFromContext(ctx, r.client), updateSQL, delta, id)
+	change, ok, err := r.adjustAffiliateWallet(ctx, updateSQL, delta, id)
 	if err != nil {
 		return service.BalanceChange{}, err
 	}
@@ -1059,11 +1046,11 @@ func (r *userRepository) SetBalance(ctx context.Context, id int64, value float64
 	const updateSQL = `
 		UPDATE users AS u
 		SET balance = $1, updated_at = NOW()
-		FROM (SELECT id, balance FROM users WHERE id = $2 AND deleted_at IS NULL) AS prev
+		FROM (SELECT id, balance FROM users WHERE id = $2 AND deleted_at IS NULL FOR NO KEY UPDATE) AS prev
 		WHERE u.id = prev.id AND u.deleted_at IS NULL
 		RETURNING prev.balance, u.balance
 	`
-	change, ok, err := scanBalanceChange(ctx, clientFromContext(ctx, r.client), updateSQL, value, id)
+	change, ok, err := r.adjustAffiliateWallet(ctx, updateSQL, value, id)
 	if err != nil {
 		return service.BalanceChange{}, err
 	}
@@ -1071,6 +1058,25 @@ func (r *userRepository) SetBalance(ctx context.Context, id int64, value float64
 		return service.BalanceChange{}, service.ErrUserNotFound
 	}
 	return change, nil
+}
+
+func (r *userRepository) adjustAffiliateWallet(ctx context.Context, query string, amount float64, userID int64) (change service.BalanceChange, ok bool, err error) {
+	err = withAffiliateWalletTx(ctx, r.client, func(ctx context.Context, client *dbent.Client) error {
+		var queryErr error
+		change, ok, queryErr = scanBalanceChange(ctx, client, query, amount, userID)
+		if queryErr != nil || !ok {
+			return queryErr
+		}
+		return recordAffiliateBalanceAdjustment(ctx, client, userID, change)
+	})
+	return change, ok, err
+}
+
+func recordAffiliateBalanceAdjustment(ctx context.Context, client affiliateQueryExecer, userID int64, change service.BalanceChange) error {
+	if change.New >= change.Old {
+		return nil
+	}
+	return applyAffiliateWalletDebit(ctx, client, userID, change.Old-change.New, "adjustment", "")
 }
 
 // currentBalance 读取用户当前余额，用户不存在时返回 ErrUserNotFound。

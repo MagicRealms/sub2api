@@ -153,6 +153,16 @@ export interface AffiliateInvitee {
   total_rebate: number
 }
 
+export interface AffiliateRebateTier {
+  principal: number
+  rate: number
+}
+
+export interface AffiliateConsumptionPolicy {
+  unlock_percent: number | null
+  tiers: AffiliateRebateTier[] | null
+}
+
 export interface UserAffiliateDetail {
   user_id: number
   aff_code: string
@@ -162,8 +172,10 @@ export interface UserAffiliateDetail {
   aff_frozen_quota: number
   aff_history_quota: number
   transfer_frozen?: boolean
-  /** 当前用户作为邀请人时实际生效的返利比例（专属覆盖全局）。0-100。 */
   effective_rebate_rate_percent: number
+  qualified_principal?: number
+  next_tier?: AffiliateRebateTier
+  consumption_unlock?: boolean
   invitees: AffiliateInvitee[]
 }
 
@@ -1997,6 +2009,7 @@ export interface RedeemCode {
   code: string
   type: RedeemCodeType
   value: number
+  exclude_from_affiliate?: boolean
   status: 'active' | 'used' | 'expired' | 'unused' | 'disabled'
   used_by: number | null
   used_at: string | null
@@ -2014,6 +2027,7 @@ export interface GenerateRedeemCodesRequest {
   count: number
   type: RedeemCodeType
   value: number
+  exclude_from_affiliate?: boolean
   group_id?: number | null // 订阅类型专用
   validity_days?: number // 订阅类型专用
   expires_at?: string | null

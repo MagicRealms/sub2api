@@ -296,6 +296,63 @@ func (s *PaymentService) deductAvailableBalance(ctx context.Context, userID int6
 	return repo.DeductAvailableBalance(ctx, userID, amount)
 }
 
+func (s *PaymentService) affiliateRefundRepository() AffiliateFundingRefundRepository {
+	if s.affiliateService == nil {
+		return nil
+	}
+	repo, _ := s.affiliateService.repo.(AffiliateFundingRefundRepository)
+	return repo
+}
+
+func (s *PaymentService) deductRefundBalance(ctx context.Context, p *RefundPlan) (float64, error) {
+	repo := s.affiliateRefundRepository()
+	if repo == nil {
+		return s.deductAvailableBalance(ctx, p.Order.UserID, p.BalanceToDeduct)
+	}
+	var deducted float64
+	err := s.withRefundBalanceTx(ctx, func(txCtx context.Context) error {
+		var err error
+		deducted, err = s.deductAvailableBalance(txCtx, p.Order.UserID, p.BalanceToDeduct)
+		if err != nil || deducted <= 0 {
+			return err
+		}
+		principal := 0.0
+		if p.Order.Amount > 0 {
+			principal = roundTo(affiliateRebateBaseAmount(p.Order)*math.Min(1, p.RefundAmount/p.Order.Amount), 8)
+		}
+		return repo.ReserveAffiliateRefund(txCtx, p.Order.UserID, p.OrderID, deducted, principal)
+	})
+	return deducted, err
+}
+
+func (s *PaymentService) withRefundBalanceTx(ctx context.Context, fn func(context.Context) error) error {
+	if dbent.TxFromContext(ctx) != nil {
+		return fn(ctx)
+	}
+	tx, err := s.entClient.Tx(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err := fn(dbent.NewTxContext(ctx, tx)); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func (s *PaymentService) returnRefundBalance(ctx context.Context, p *RefundPlan) error {
+	repo := s.affiliateRefundRepository()
+	if repo == nil {
+		return s.userRepo.UpdateBalance(ctx, p.Order.UserID, p.BalanceToDeduct)
+	}
+	return s.withRefundBalanceTx(ctx, func(txCtx context.Context) error {
+		if err := s.userRepo.UpdateBalance(txCtx, p.Order.UserID, p.BalanceToDeduct); err != nil {
+			return err
+		}
+		return repo.ReleaseAffiliateRefund(txCtx, p.Order.UserID, p.OrderID)
+	})
+}
+
 // invalidateRefundBalanceCache 退款扣减或归还余额后失效计费缓存，否则网关在缓存 TTL 内仍按旧余额放行。
 func (s *PaymentService) invalidateRefundBalanceCache(ctx context.Context, userID int64) {
 	if s.redeemService == nil {
@@ -316,7 +373,7 @@ func (s *PaymentService) ExecuteRefund(ctx context.Context, p *RefundPlan) (*Ref
 		// Skip balance deduction on retry if previous attempt already deducted
 		// but failed to roll back (REFUND_ROLLBACK_FAILED in audit log).
 		if !s.hasAuditLog(ctx, p.OrderID, "REFUND_ROLLBACK_FAILED") {
-			deducted, err := s.deductAvailableBalance(ctx, p.Order.UserID, p.BalanceToDeduct)
+			deducted, err := s.deductRefundBalance(ctx, p)
 			if err != nil {
 				s.restoreStatus(ctx, p)
 				return nil, fmt.Errorf("deduction: %w", err)
@@ -493,11 +550,7 @@ func (s *PaymentService) finalizePendingRefundSuccess(ctx context.Context, p *Re
 	if err != nil {
 		return nil, fmt.Errorf("begin refund finalization: %w", err)
 	}
-	defer func() {
-		if err != nil {
-			_ = tx.Rollback()
-		}
-	}()
+	defer func() { _ = tx.Rollback() }()
 	txCtx := dbent.NewTxContext(ctx, tx)
 
 	claimed, err := tx.PaymentOrder.Update().
@@ -557,7 +610,7 @@ func (s *PaymentService) applyRefundFinalDeduction(ctx context.Context, p *Refun
 		return nil
 	}
 	if p.DeductionType == payment.DeductionTypeBalance && p.BalanceToDeduct > 0 {
-		deducted, err := s.deductAvailableBalance(ctx, p.Order.UserID, p.BalanceToDeduct)
+		deducted, err := s.deductRefundBalance(ctx, p)
 		if err != nil {
 			return fmt.Errorf("deduction: %w", err)
 		}
@@ -659,7 +712,7 @@ func (s *PaymentService) finalizeRefundFailedTx(ctx context.Context, p *RefundPl
 // returnHeldRefundDeduction 归还进入 REFUND_PENDING 时保留的扣减；ctx 携带事务时随事务提交或回滚。
 func (s *PaymentService) returnHeldRefundDeduction(ctx context.Context, p *RefundPlan) error {
 	if p.DeductionType == payment.DeductionTypeBalance && p.BalanceToDeduct > 0 {
-		if err := s.userRepo.UpdateBalance(ctx, p.Order.UserID, p.BalanceToDeduct); err != nil {
+		if err := s.returnRefundBalance(ctx, p); err != nil {
 			return fmt.Errorf("return held balance deduction: %w", err)
 		}
 	}
@@ -763,17 +816,13 @@ func (s *PaymentService) handleGwFail(ctx context.Context, p *RefundPlan, gErr e
 }
 
 func (s *PaymentService) markRefundOk(ctx context.Context, p *RefundPlan) (*RefundResult, error) {
-	fs := OrderStatusRefunded
-	if p.RefundAmount < p.Order.Amount {
-		fs = OrderStatusPartiallyRefunded
-	}
-	now := time.Now()
-	_, err := s.entClient.PaymentOrder.UpdateOneID(p.OrderID).SetStatus(fs).SetRefundAmount(p.RefundAmount).SetRefundReason(p.Reason).SetRefundAt(now).SetForceRefund(p.Force).Save(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("mark refund: %w", err)
-	}
-	s.writeAuditLog(ctx, p.OrderID, "REFUND_SUCCESS", "admin", map[string]any{"refundAmount": p.RefundAmount, "reason": p.Reason, "balanceDeducted": p.BalanceToDeduct, "force": p.Force})
-	return &RefundResult{Success: true, BalanceDeducted: p.BalanceToDeduct, SubDaysDeducted: p.SubDaysToDeduct}, nil
+	var result *RefundResult
+	err := s.withRefundBalanceTx(ctx, func(txCtx context.Context) error {
+		var err error
+		result, err = s.markRefundOkTx(txCtx, dbent.TxFromContext(txCtx).Client(), p)
+		return err
+	})
+	return result, err
 }
 
 func (s *PaymentService) markRefundOkTx(ctx context.Context, client *dbent.Client, p *RefundPlan) (*RefundResult, error) {
@@ -785,6 +834,11 @@ func (s *PaymentService) markRefundOkTx(ctx context.Context, client *dbent.Clien
 	_, err := client.PaymentOrder.UpdateOneID(p.OrderID).SetStatus(fs).SetRefundAmount(p.RefundAmount).SetRefundReason(p.Reason).SetRefundAt(now).SetForceRefund(p.Force).Save(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("mark refund: %w", err)
+	}
+	if repo := s.affiliateRefundRepository(); repo != nil && p.Order.OrderType == payment.OrderTypeBalance {
+		if err := repo.FinalizeAffiliateRefund(ctx, p.Order.UserID, p.OrderID, p.RefundAmount, p.Order.Amount); err != nil {
+			return nil, fmt.Errorf("finalize affiliate refund: %w", err)
+		}
 	}
 	detail, err := json.Marshal(map[string]any{"refundAmount": p.RefundAmount, "reason": p.Reason, "balanceDeducted": p.BalanceToDeduct, "force": p.Force})
 	if err != nil {
@@ -865,7 +919,7 @@ func refundResponseID(resp *payment.RefundResponse) string {
 
 func (s *PaymentService) RollbackRefund(ctx context.Context, p *RefundPlan, gErr error) bool {
 	if p.DeductionType == payment.DeductionTypeBalance && p.BalanceToDeduct > 0 {
-		if err := s.userRepo.UpdateBalance(ctx, p.Order.UserID, p.BalanceToDeduct); err != nil {
+		if err := s.returnRefundBalance(ctx, p); err != nil {
 			slog.Error("[CRITICAL] rollback failed", "orderID", p.OrderID, "amount", p.BalanceToDeduct, "error", err)
 			s.writeAuditLog(ctx, p.OrderID, "REFUND_ROLLBACK_FAILED", "admin", map[string]any{"gatewayError": psErrMsg(gErr), "rollbackError": psErrMsg(err), "balanceDeducted": p.BalanceToDeduct})
 			return false

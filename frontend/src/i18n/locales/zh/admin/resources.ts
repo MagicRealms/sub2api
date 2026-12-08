@@ -244,6 +244,9 @@ export default {
       title: '兑换码管理',
       description: '生成和管理兑换码',
       generateCodes: '生成兑换码',
+      affiliateGift: '活动赠送：不计入邀请返利',
+      affiliateGiftHint: '仍可正常兑换余额，但不产生返利，也不计入消费解锁或升档。',
+      affiliateGiftBadge: '赠送 · 不返利',
       columns: {
         code: '兑换码',
         type: '类型',

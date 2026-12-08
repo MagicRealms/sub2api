@@ -14,37 +14,54 @@ import (
 // TestResolveRebateRatePercent_PerUserOverride verifies that per-inviter
 // AffRebateRatePercent overrides the global rate, that NULL falls back to the
 // global rate, and that out-of-range exclusive rates are clamped silently.
-//
-// SettingService is left nil here so globalRebateRatePercent returns the
-// documented default (AffiliateRebateRateDefault = 20%) — this exercises the
-// fallback path without spinning up a settings stub.
 func TestResolveRebateRatePercent_PerUserOverride(t *testing.T) {
 	t.Parallel()
-	svc := &AffiliateService{}
 
 	// nil exclusive rate → falls back to global default (20%)
 	require.InDelta(t, AffiliateRebateRateDefault,
-		svc.resolveRebateRatePercent(context.Background(), &AffiliateSummary{}), 1e-9)
+		resolveRebateRatePercent(nil, AffiliateRebateRateDefault), 1e-9)
 
 	// exclusive rate set → overrides global
 	rate := 50.0
 	require.InDelta(t, 50.0,
-		svc.resolveRebateRatePercent(context.Background(), &AffiliateSummary{AffRebateRatePercent: &rate}), 1e-9)
+		resolveRebateRatePercent(&rate, AffiliateRebateRateDefault), 1e-9)
 
 	// exclusive rate 0 → returns 0 (no rebate, intentional)
 	zero := 0.0
 	require.InDelta(t, 0.0,
-		svc.resolveRebateRatePercent(context.Background(), &AffiliateSummary{AffRebateRatePercent: &zero}), 1e-9)
+		resolveRebateRatePercent(&zero, AffiliateRebateRateDefault), 1e-9)
 
 	// exclusive rate above max → clamped to Max
 	tooHigh := 250.0
 	require.InDelta(t, AffiliateRebateRateMax,
-		svc.resolveRebateRatePercent(context.Background(), &AffiliateSummary{AffRebateRatePercent: &tooHigh}), 1e-9)
+		resolveRebateRatePercent(&tooHigh, AffiliateRebateRateDefault), 1e-9)
 
 	// exclusive rate below min → clamped to Min
 	tooLow := -5.0
 	require.InDelta(t, AffiliateRebateRateMin,
-		svc.resolveRebateRatePercent(context.Background(), &AffiliateSummary{AffRebateRatePercent: &tooLow}), 1e-9)
+		resolveRebateRatePercent(&tooLow, AffiliateRebateRateDefault), 1e-9)
+}
+
+func TestAffiliateConsumptionPolicyValidation(t *testing.T) {
+	zero := 0.0
+	percent := 60.0
+	policy := AffiliateConsumptionPolicy{
+		UnlockPercent: &percent,
+		Tiers:         []AffiliateRebateTier{{Principal: 500, Rate: 6}, {Principal: 1000, Rate: 7}},
+	}
+	require.NoError(t, policy.Validate(5))
+	require.Equal(t, 5.0, policy.Rate(5, 499.99))
+	require.Equal(t, 6.0, policy.Rate(5, 500))
+	require.Equal(t, 7.0, policy.Rate(5, 1000))
+	require.Error(t, policy.Validate(5.999999999))
+	policy.UnlockPercent = &zero
+	require.NoError(t, policy.Validate(5))
+	policy.Tiers[1].Principal = 500
+	require.Error(t, policy.Validate(5))
+	policy.UnlockPercent = nil
+	require.Error(t, policy.Validate(5))
+	policy.Tiers = nil
+	require.NoError(t, policy.Validate(5))
 }
 
 // TestIsEnabled_NilSettingServiceReturnsDefault verifies that IsEnabled

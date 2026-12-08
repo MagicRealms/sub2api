@@ -58,6 +58,20 @@ func (_c *RedeemCodeCreate) SetNillableValue(v *float64) *RedeemCodeCreate {
 	return _c
 }
 
+// SetExcludeFromAffiliate sets the "exclude_from_affiliate" field.
+func (_c *RedeemCodeCreate) SetExcludeFromAffiliate(v bool) *RedeemCodeCreate {
+	_c.mutation.SetExcludeFromAffiliate(v)
+	return _c
+}
+
+// SetNillableExcludeFromAffiliate sets the "exclude_from_affiliate" field if the given value is not nil.
+func (_c *RedeemCodeCreate) SetNillableExcludeFromAffiliate(v *bool) *RedeemCodeCreate {
+	if v != nil {
+		_c.SetExcludeFromAffiliate(*v)
+	}
+	return _c
+}
+
 // SetStatus sets the "status" field.
 func (_c *RedeemCodeCreate) SetStatus(v string) *RedeemCodeCreate {
 	_c.mutation.SetStatus(v)
@@ -237,6 +251,10 @@ func (_c *RedeemCodeCreate) defaults() {
 		v := redeemcode.DefaultValue
 		_c.mutation.SetValue(v)
 	}
+	if _, ok := _c.mutation.ExcludeFromAffiliate(); !ok {
+		v := redeemcode.DefaultExcludeFromAffiliate
+		_c.mutation.SetExcludeFromAffiliate(v)
+	}
 	if _, ok := _c.mutation.Status(); !ok {
 		v := redeemcode.DefaultStatus
 		_c.mutation.SetStatus(v)
@@ -271,6 +289,9 @@ func (_c *RedeemCodeCreate) check() error {
 	}
 	if _, ok := _c.mutation.Value(); !ok {
 		return &ValidationError{Name: "value", err: errors.New(`ent: missing required field "RedeemCode.value"`)}
+	}
+	if _, ok := _c.mutation.ExcludeFromAffiliate(); !ok {
+		return &ValidationError{Name: "exclude_from_affiliate", err: errors.New(`ent: missing required field "RedeemCode.exclude_from_affiliate"`)}
 	}
 	if _, ok := _c.mutation.Status(); !ok {
 		return &ValidationError{Name: "status", err: errors.New(`ent: missing required field "RedeemCode.status"`)}
@@ -324,6 +345,10 @@ func (_c *RedeemCodeCreate) createSpec() (*RedeemCode, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.Value(); ok {
 		_spec.SetField(redeemcode.FieldValue, field.TypeFloat64, value)
 		_node.Value = value
+	}
+	if value, ok := _c.mutation.ExcludeFromAffiliate(); ok {
+		_spec.SetField(redeemcode.FieldExcludeFromAffiliate, field.TypeBool, value)
+		_node.ExcludeFromAffiliate = value
 	}
 	if value, ok := _c.mutation.Status(); ok {
 		_spec.SetField(redeemcode.FieldStatus, field.TypeString, value)
@@ -608,6 +633,9 @@ func (u *RedeemCodeUpsert) AddValidityDays(v int) *RedeemCodeUpsert {
 func (u *RedeemCodeUpsertOne) UpdateNewValues() *RedeemCodeUpsertOne {
 	u.create.conflict = append(u.create.conflict, sql.ResolveWithNewValues())
 	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(s *sql.UpdateSet) {
+		if _, exists := u.create.mutation.ExcludeFromAffiliate(); exists {
+			s.SetIgnore(redeemcode.FieldExcludeFromAffiliate)
+		}
 		if _, exists := u.create.mutation.CreatedAt(); exists {
 			s.SetIgnore(redeemcode.FieldCreatedAt)
 		}
@@ -1007,6 +1035,9 @@ func (u *RedeemCodeUpsertBulk) UpdateNewValues() *RedeemCodeUpsertBulk {
 	u.create.conflict = append(u.create.conflict, sql.ResolveWithNewValues())
 	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(s *sql.UpdateSet) {
 		for _, b := range u.create.builders {
+			if _, exists := b.mutation.ExcludeFromAffiliate(); exists {
+				s.SetIgnore(redeemcode.FieldExcludeFromAffiliate)
+			}
 			if _, exists := b.mutation.CreatedAt(); exists {
 				s.SetIgnore(redeemcode.FieldCreatedAt)
 			}

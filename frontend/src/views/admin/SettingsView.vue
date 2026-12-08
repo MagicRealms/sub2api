@@ -7546,21 +7546,49 @@
                 </p>
               </div>
 
-              <div>
-                <label class="input-label">
-                  {{ t('admin.settings.features.affiliate.freezeHours') }}
+              <div class="space-y-3">
+                <label class="input-label" for="affiliate-unlock-percent">
+                  {{ t('admin.settings.features.affiliate.unlockPercent') }}
                 </label>
                 <input
-                  v-model.number="form.affiliate_rebate_freeze_hours"
+                  id="affiliate-unlock-percent"
+                  :value="form.affiliate_consumption_policy?.unlock_percent ?? ''"
                   type="number"
-                  step="1"
+                  step="0.01"
                   min="0"
-                  max="720"
+                  max="100"
                   class="input"
+                  @input="updateAffiliateUnlockPercent"
                 />
-                <p class="mt-1 text-xs text-gray-400">
-                  {{ t('admin.settings.features.affiliate.freezeHoursDesc') }}
+                <p class="text-xs text-gray-500 dark:text-gray-400">
+                  {{ t('admin.settings.features.affiliate.unlockPercentHint') }}
                 </p>
+                <div v-if="form.affiliate_consumption_policy?.unlock_percent != null" class="space-y-2">
+                  <p class="input-label">{{ t('admin.settings.features.affiliate.tiers') }}</p>
+                  <div
+                    v-for="(tier, tierIndex) in form.affiliate_consumption_policy.tiers ?? []"
+                    :key="tierIndex"
+                    class="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-end gap-2"
+                  >
+                    <label class="text-xs text-gray-600 dark:text-gray-300">
+                      {{ t('admin.settings.features.affiliate.tierPrincipal') }}
+                      <input v-model.number="tier.principal" class="input mt-1" type="number" min="0.01" step="0.01" required />
+                    </label>
+                    <label class="text-xs text-gray-600 dark:text-gray-300">
+                      {{ t('admin.settings.features.affiliate.tierRate') }}
+                      <input v-model.number="tier.rate" class="input mt-1" type="number" min="0.01" max="100" step="0.01" required />
+                    </label>
+                    <button type="button" class="btn btn-secondary" @click="form.affiliate_consumption_policy.tiers?.splice(tierIndex, 1)">
+                      {{ t('common.delete') }}
+                    </button>
+                  </div>
+                  <button type="button" class="btn btn-secondary" :disabled="(form.affiliate_consumption_policy.tiers?.length ?? 0) >= 20" @click="addAffiliateTier">
+                    {{ t('admin.settings.features.affiliate.addTier') }}
+                  </button>
+                  <p class="text-xs text-gray-500 dark:text-gray-400">
+                    {{ t('admin.settings.features.affiliate.tiersHint') }}
+                  </p>
+                </div>
               </div>
 
               <div>
@@ -9807,6 +9835,7 @@ const form = reactive<SettingsForm>({
   account_scheduling_thresholds: normalizeAccountSchedulingThresholdsMap(),
   affiliate_rebate_rate: 20,
   affiliate_rebate_freeze_hours: 0,
+  affiliate_consumption_policy: { unlock_percent: null, tiers: [] },
   affiliate_rebate_duration_days: 0,
   affiliate_rebate_per_invitee_cap: 0,
   affiliate_admin_recharge_enabled: false,
@@ -11325,6 +11354,21 @@ const siteBillingModeHint = computed(() =>
   t(`admin.settings.features.siteBillingMode.hints.${SITE_BILLING_MODE_I18N_KEYS[siteBillingMode.value]}`),
 );
 
+function updateAffiliateUnlockPercent(event: Event) {
+  const input = event.target as HTMLInputElement;
+  form.affiliate_consumption_policy = {
+    unlock_percent: input.value === "" ? null : input.valueAsNumber,
+    tiers: form.affiliate_consumption_policy?.tiers ?? [],
+  };
+}
+
+function addAffiliateTier() {
+  const policy = form.affiliate_consumption_policy;
+  if (!policy || policy.unlock_percent === null) return;
+  policy.tiers ??= [];
+  policy.tiers.push({ principal: 0, rate: 0 });
+}
+
 async function saveSettings() {
   saving.value = true;
   try {
@@ -11514,7 +11558,10 @@ async function saveSettings() {
         100,
         Math.max(0, Number(form.affiliate_rebate_rate) || 0),
       ),
-      affiliate_rebate_freeze_hours: Math.max(0, Math.min(720, Number(form.affiliate_rebate_freeze_hours) || 0)),
+      affiliate_consumption_policy: {
+        unlock_percent: form.affiliate_consumption_policy?.unlock_percent ?? null,
+        tiers: form.affiliate_consumption_policy?.unlock_percent == null ? [] : form.affiliate_consumption_policy.tiers ?? [],
+      },
       affiliate_rebate_duration_days: Math.max(0, Math.min(3650, Math.floor(Number(form.affiliate_rebate_duration_days) || 0))),
       affiliate_rebate_per_invitee_cap: Math.max(0, Number(form.affiliate_rebate_per_invitee_cap) || 0),
       affiliate_admin_recharge_enabled: form.affiliate_admin_recharge_enabled,

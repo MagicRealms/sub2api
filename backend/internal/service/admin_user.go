@@ -628,6 +628,9 @@ func (s *adminServiceImpl) rechargeUserBalance(ctx context.Context, userID int64
 	if err := s.redeemCodeRepo.Create(txCtx, record); err != nil {
 		return nil, err
 	}
+	if err := s.userRepo.UpdateBalance(txCtx, userID, amount); err != nil {
+		return nil, err
+	}
 	if s.settingService != nil && s.affiliateService != nil {
 		enabled, err := s.settingService.settingRepo.GetValue(txCtx, SettingKeyAffiliateAdminRechargeEnabled)
 		if err != nil && !errors.Is(err, ErrSettingNotFound) {
@@ -638,9 +641,6 @@ func (s *adminServiceImpl) rechargeUserBalance(ctx context.Context, userID int64
 				return nil, fmt.Errorf("accrue manual recharge rebate: %w", err)
 			}
 		}
-	}
-	if err := s.userRepo.UpdateBalance(txCtx, userID, amount); err != nil {
-		return nil, err
 	}
 	user, err := s.userRepo.GetByID(txCtx, userID)
 	if err != nil {
@@ -1314,6 +1314,9 @@ func (s *adminServiceImpl) GetRedeemCode(ctx context.Context, id int64) (*Redeem
 }
 
 func (s *adminServiceImpl) GenerateRedeemCodes(ctx context.Context, input *GenerateRedeemCodesInput) ([]RedeemCode, error) {
+	if input.ExcludeFromAffiliate && (input.Type != RedeemTypeBalance || input.Value <= 0) {
+		return nil, ErrInvalidAffiliateGiftCode
+	}
 	if input.ExpiresAt != nil && !input.ExpiresAt.After(time.Now()) {
 		return nil, ErrRedeemCodeExpired
 	}
@@ -1340,11 +1343,12 @@ func (s *adminServiceImpl) GenerateRedeemCodes(ctx context.Context, input *Gener
 			return nil, err
 		}
 		code := RedeemCode{
-			Code:      codeValue,
-			Type:      input.Type,
-			Value:     input.Value,
-			Status:    StatusUnused,
-			ExpiresAt: input.ExpiresAt,
+			Code:                 codeValue,
+			Type:                 input.Type,
+			Value:                input.Value,
+			Status:               StatusUnused,
+			ExpiresAt:            input.ExpiresAt,
+			ExcludeFromAffiliate: input.ExcludeFromAffiliate,
 		}
 		// 订阅类型专用字段
 		if input.Type == RedeemTypeSubscription {

@@ -113,7 +113,7 @@
             </div>
           </template>
 
-          <template #cell-type="{ value }">
+          <template #cell-type="{ value, row }">
             <span
               :class="[
                 'badge',
@@ -125,6 +125,9 @@
               ]"
             >
               {{ t('admin.redeem.types.' + value) }}
+            </span>
+            <span v-if="row.exclude_from_affiliate" class="badge badge-warning ml-1">
+              {{ t('admin.redeem.affiliateGiftBadge') }}
             </span>
           </template>
 
@@ -305,6 +308,13 @@
                 class="input"
               />
             </div>
+            <label v-if="generateForm.type === 'balance'" class="flex items-start gap-2 text-sm text-gray-700 dark:text-gray-300">
+              <input v-model="generateForm.exclude_from_affiliate" type="checkbox" class="mt-0.5" />
+              <span>
+                {{ t('admin.redeem.affiliateGift') }}
+                <span class="mt-1 block text-xs text-gray-500">{{ t('admin.redeem.affiliateGiftHint') }}</span>
+              </span>
+            </label>
             <!-- 邀请码类型：显示提示信息 -->
             <div v-if="generateForm.type === 'invitation'" class="rounded-lg bg-blue-50 p-3 dark:bg-blue-900/20">
               <p class="text-sm text-blue-700 dark:text-blue-300">
@@ -838,6 +848,7 @@ const redeemCodeExpiryOptions = computed<{ value: RedeemCodeExpiryOption; label:
 const generateForm = reactive({
   type: 'balance' as RedeemCodeType,
   value: 10,
+  exclude_from_affiliate: false,
   count: 1,
   group_id: null as number | null,
   validity_days: 30,
@@ -1040,19 +1051,22 @@ const handleGenerateCodes = async () => {
 
   generating.value = true
   try {
+    const giftOption = generateForm.type === 'balance' && generateForm.exclude_from_affiliate ? [true] : []
     const result = await adminAPI.redeem.generate(
       generateForm.count,
       generateForm.type,
       generateForm.value,
       generateForm.type === 'subscription' ? generateForm.group_id : undefined,
       generateForm.type === 'subscription' ? generateForm.validity_days : undefined,
-      expiresInDays
+      expiresInDays,
+      ...giftOption
     )
     showGenerateDialog.value = false
     generatedCodes.value = result
     showResultDialog.value = true
     // 重置表单
     generateForm.group_id = null
+    generateForm.exclude_from_affiliate = false
     generateForm.validity_days = 30
     generateForm.expiry_option = 'never'
     generateForm.custom_expiry_days = 7

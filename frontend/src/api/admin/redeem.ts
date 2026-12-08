@@ -70,12 +70,17 @@ export async function generate(
   value: number,
   groupId?: number | null,
   validityDays?: number,
-  expiresInDays?: number | null
+  expiresInDays?: number | null,
+  excludeFromAffiliate?: boolean
 ): Promise<RedeemCode[]> {
   const payload: GenerateRedeemCodesRequest = {
     count,
     type,
     value
+  }
+
+  if (type === 'balance' && excludeFromAffiliate) {
+    payload.exclude_from_affiliate = true
   }
 
   // 订阅类型专用字段

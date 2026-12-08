@@ -545,6 +545,7 @@ type RedeemCode struct {
 // 注意：普通用户接口不得返回 notes 等内部信息。
 type AdminRedeemCode struct {
 	RedeemCode
+	ExcludeFromAffiliate bool `json:"exclude_from_affiliate"`
 
 	Notes string `json:"notes"`
 }

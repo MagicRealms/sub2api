@@ -116,6 +116,10 @@ func (s *SettingService) GetAffiliateRebateRatePercent(ctx context.Context) floa
 	if err != nil {
 		return AffiliateRebateRateDefault
 	}
+	return parseAffiliateRebateRate(raw)
+}
+
+func parseAffiliateRebateRate(raw string) float64 {
 	rate, err := strconv.ParseFloat(strings.TrimSpace(raw), 64)
 	if err != nil || math.IsNaN(rate) || math.IsInf(rate, 0) {
 		return AffiliateRebateRateDefault

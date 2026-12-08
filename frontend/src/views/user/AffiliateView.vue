@@ -20,6 +20,15 @@
             <p class="mt-1 text-xs text-gray-400 dark:text-dark-500">
               {{ t('affiliate.stats.rebateRateHint') }}
             </p>
+            <p v-if="detail.consumption_unlock" class="mt-2 text-xs text-gray-500 dark:text-dark-400">
+              {{ t('affiliate.stats.qualifiedPrincipal', { amount: formatCurrency(detail.qualified_principal ?? 0) }) }}
+            </p>
+            <p v-if="detail.next_tier" class="mt-1 text-xs text-primary-600 dark:text-primary-400">
+              {{ t('affiliate.stats.nextTier', {
+                amount: formatCurrency(Math.max(0, detail.next_tier.principal - (detail.qualified_principal ?? 0))),
+                rate: detail.next_tier.rate,
+              }) }}
+            </p>
           </div>
           <div class="card p-5">
             <p class="text-sm text-gray-500 dark:text-dark-400">{{ t('affiliate.stats.invitedUsers') }}</p>
@@ -32,14 +41,17 @@
             <p class="mt-2 text-2xl font-semibold text-emerald-600 dark:text-emerald-400">
               {{ formatCurrency(detail.aff_quota) }}
             </p>
+            <p class="mt-1 text-xs text-gray-500 dark:text-dark-400">
+              {{ t('affiliate.stats.totalQuota') }}: {{ formatCurrency(detail.aff_history_quota) }}
+            </p>
           </div>
           <div class="card p-5">
-            <p class="text-sm text-gray-500 dark:text-dark-400">{{ t('affiliate.stats.totalQuota') }}</p>
-            <p class="mt-2 text-2xl font-semibold text-gray-900 dark:text-white">
-              {{ formatCurrency(detail.aff_history_quota) }}
+            <p class="text-sm text-gray-500 dark:text-dark-400">{{ t('affiliate.stats.frozenQuota') }}</p>
+            <p class="mt-2 text-2xl font-semibold text-amber-600 dark:text-amber-400">
+              {{ formatCurrency(detail.aff_frozen_quota) }}
             </p>
-            <p v-if="detail.aff_frozen_quota > 0" class="mt-1 text-xs text-amber-600 dark:text-amber-400">
-              {{ t('affiliate.stats.frozenQuota') }}: {{ formatCurrency(detail.aff_frozen_quota) }}
+            <p class="mt-1 text-xs text-gray-500 dark:text-dark-400">
+              {{ t('affiliate.stats.frozenQuotaHint') }}
             </p>
           </div>
         </div>
@@ -78,7 +90,7 @@
               <li>1. {{ t('affiliate.tips.line1') }}</li>
               <li>2. {{ t('affiliate.tips.line2', { rate: `${formattedRebateRate}%` }) }}</li>
               <li>3. {{ t('affiliate.tips.line3') }}</li>
-              <li v-if="detail.aff_frozen_quota > 0">4. {{ t('affiliate.tips.line4') }}</li>
+              <li v-if="detail.aff_frozen_quota > 0">4. {{ t(detail.consumption_unlock ? 'affiliate.tips.consumptionUnlock' : 'affiliate.tips.line4') }}</li>
             </ul>
           </div>
         </div>
@@ -130,7 +142,9 @@
                 >
                   <td class="px-3 py-3 text-gray-900 dark:text-white">{{ item.email || '-' }}</td>
                   <td class="px-3 py-3 text-gray-700 dark:text-gray-300">{{ item.username || '-' }}</td>
-                  <td class="px-3 py-3 text-right font-medium text-emerald-600 dark:text-emerald-400">{{ formatCurrency(item.total_rebate) }}</td>
+                  <td class="px-3 py-3 text-right font-medium text-emerald-600 dark:text-emerald-400">
+                    {{ formatCurrency(item.total_rebate) }}
+                  </td>
                   <td class="px-3 py-3 text-gray-700 dark:text-gray-300">{{ formatDateTime(item.created_at) || '-' }}</td>
                 </tr>
               </tbody>

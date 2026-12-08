@@ -140,4 +140,32 @@ describe('AffiliateView', () => {
     expect(transferAffiliateQuota).not.toHaveBeenCalled()
     wrapper.unmount()
   })
+
+  it('shows frozen rebates separately and places history beneath the available quota', async () => {
+    getAffiliateDetail.mockResolvedValueOnce({
+      user_id: 1,
+      aff_code: affiliateCode,
+      aff_count: 2,
+      aff_quota: 25,
+      aff_frozen_quota: 12,
+      aff_history_quota: 37,
+      transfer_frozen: true,
+      consumption_unlock: true,
+      qualified_principal: 500,
+      effective_rebate_rate_percent: 6,
+      invitees: [],
+    })
+    const wrapper = mount(AffiliateView, {
+      global: { stubs: { AppLayout: { template: '<main><slot /></main>' }, Icon: true } },
+    })
+    await flushPromises()
+    const cards = wrapper.findAll('.grid .card')
+    const available = cards.find((card) => card.text().includes('affiliate.stats.availableQuota'))!
+    const frozen = cards.find((card) => card.text().includes('affiliate.stats.frozenQuotaHint'))!
+    expect(available.text()).toMatch(/25\.00.*affiliate\.stats\.totalQuota.*37\.00/)
+    expect(available.get('.text-xs').text()).toContain('affiliate.stats.totalQuota')
+    expect(frozen.text()).toContain('12.00')
+    expect(frozen.text()).not.toContain('affiliate.stats.totalQuota')
+    wrapper.unmount()
+  })
 })
