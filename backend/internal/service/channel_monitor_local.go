@@ -17,6 +17,7 @@ import (
 // A reference-based monitor never stores a second copy of the real credential.
 // It also fails authentication safely if rolled back to an older application.
 const localMonitorKeyPlaceholder = "local-key-reference"
+const ChannelMonitorProbeLogAgent = "Sub2API-Internal-Channel-Monitor"
 
 type internalMonitorProbeKey struct{}
 type internalMonitorProbe struct{ keyID, groupID int64 }
@@ -30,6 +31,36 @@ type localMonitorGateway struct {
 func InternalMonitorProbeGroup(ctx context.Context, keyID int64) (int64, bool) {
 	p, ok := ctx.Value(internalMonitorProbeKey{}).(internalMonitorProbe)
 	return p.groupID, ok && p.keyID == keyID && p.groupID > 0
+}
+
+type monitorProbeLogContextKey struct{}
+
+func CopyChannelMonitorProbeLogContext(parent, base context.Context) context.Context {
+	if isChannelMonitorProbeLog(parent) {
+		return context.WithValue(base, monitorProbeLogContextKey{}, true)
+	}
+	return base
+}
+
+func isChannelMonitorProbeLog(ctx context.Context) bool {
+	if ctx == nil {
+		return false
+	}
+	if probe, ok := ctx.Value(internalMonitorProbeKey{}).(internalMonitorProbe); ok && probe.keyID > 0 && probe.groupID > 0 {
+		return true
+	}
+	tagged, _ := ctx.Value(monitorProbeLogContextKey{}).(bool)
+	return tagged
+}
+
+func ChannelMonitorLogUserAgent(ctx context.Context, userAgent string) string {
+	if isChannelMonitorProbeLog(ctx) {
+		return ChannelMonitorProbeLogAgent
+	}
+	if strings.TrimSpace(strings.ToValidUTF8(userAgent, "")) == ChannelMonitorProbeLogAgent {
+		return ""
+	}
+	return userAgent
 }
 
 func (s *ChannelMonitorService) SetLocalProbeGateway(h http.Handler, keys *APIKeyService) {

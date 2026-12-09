@@ -1521,7 +1521,7 @@ func (s *GatewayService) buildRecordUsageLog(
 		CacheTTLOverridden:       cacheTTLOverridden,
 		ChannelID:                optionalInt64Ptr(input.ChannelID),
 		ModelMappingChain:        optionalTrimmedStringPtr(input.ModelMappingChain),
-		UserAgent:                optionalTrimmedStringPtr(input.UserAgent),
+		UserAgent:                optionalTrimmedStringPtr(ChannelMonitorLogUserAgent(ctx, input.UserAgent)),
 		IPAddress:                optionalTrimmedStringPtr(input.IPAddress),
 		SessionID:                optionalTrimmedStringPtr(input.SessionID),
 		GroupID:                  apiKey.GroupID,

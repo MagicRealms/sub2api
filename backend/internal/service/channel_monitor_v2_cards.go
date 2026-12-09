@@ -104,8 +104,13 @@ func selectChannelMonitorV2GroupCards(matrix *ChannelMonitorV2Matrix) *ChannelMo
 		if !hasTraffic {
 			row.Model = ""
 		}
-		// Copy buckets before public redaction; callers may retain the matrix.
-		row.Buckets = append([]ChannelMonitorV2TrendPoint{}, row.Buckets...)
+		history := matrix.HistoryByGroup[*row.GroupID]
+		row.Buckets = make([]ChannelMonitorV2TrendPoint, 0, len(history))
+		for _, bucket := range history {
+			if bucket.Metrics.RequestCount > 0 {
+				row.Buckets = append(row.Buckets, bucket)
+			}
+		}
 		result.Items = append(result.Items, ChannelMonitorV2GroupCard{
 			ChannelMonitorV2MatrixRow: row,
 			HasTraffic:                hasTraffic,

@@ -5,7 +5,7 @@ import type { MonitorCoverage, MonitorGroupCard, MonitorHealth } from '@/api/cha
 import messages from '@/i18n/locales/zh/channelMonitorV2'
 import MonitorGroupCards from '../MonitorGroupCards.vue'
 
-const coverage = { requested_start: '2026-11-08T00:00:00Z', requested_end: '2026-11-08T01:30:00Z', bucket_seconds: 60 } as MonitorCoverage
+const coverage = { requested_start: '2026-11-08T00:00:00Z', requested_end: '2026-11-08T01:30:00Z', bucket_seconds: 300 } as MonitorCoverage
 const state = (overall: string, ttft = overall): MonitorHealth => ({ overall, error_rate: overall, ttft, cache: overall, minimum_sample: 50, sample_limited: true }) as MonitorHealth
 function card(groupId: number): MonitorGroupCard {
   const metrics = { error_rate: 0, cache_rate: .8, ttft: { p50_ms: 1000, p95_ms: 2000, avg_ms: 1100 }, duration: {} }
@@ -16,13 +16,15 @@ function render(cards: MonitorGroupCard[]) {
   return mount(MonitorGroupCards, { props: { cards, coverage, healthMode: 'overall', rangeLabel: '90分钟' }, global: { plugins: [createI18n({ legacy: false, locale: 'zh', messages: { zh: messages } })], stubs: { FloatingPanel: true } } })
 }
 describe('MonitorGroupCards observed health', () => {
-  it('renders twelve cells from real observations and retained state', () => {
+  it('renders real observations and empty intervals without padding', () => {
     const wrapper = render([card(6)])
-    expect(wrapper.findAll('.group-history .health-healthy')).toHaveLength(10)
+    expect(wrapper.findAll('.group-history .health-healthy')).toHaveLength(1)
     expect(wrapper.findAll('.group-history .health-warning')).toHaveLength(1)
     expect(wrapper.findAll('.group-history .health-critical')).toHaveLength(1)
-    expect(wrapper.findAll('.group-history .health-unknown')).toHaveLength(0)
-    expect(wrapper.findAll('.group-history button')).toHaveLength(12)
+    expect(wrapper.findAll('.group-history .health-unknown')).toHaveLength(15)
+    expect(wrapper.findAll('.group-history button')).toHaveLength(18)
+    expect(wrapper.text()).toContain('每格 5 分钟')
+    expect(wrapper.get('.group-history button').attributes('aria-label')).toContain('网关调用')
     expect(wrapper.text()).toContain('少量样本')
   })
   it('keeps an observed sample unknown when its selected metric is unavailable', async () => {
@@ -30,7 +32,7 @@ describe('MonitorGroupCards observed health', () => {
     data.buckets[0]!.health.ttft = 'unknown'
     const wrapper = render([data])
     await wrapper.setProps({ healthMode: 'ttft' })
-    expect(wrapper.findAll('.group-history .health-unknown')).toHaveLength(10)
+    expect(wrapper.findAll('.group-history .health-unknown')).toHaveLength(16)
     expect(wrapper.findAll('.group-history .health-critical')).toHaveLength(1)
   })
   it('uses the group platform brand marks and colors, independent of health or order', async () => {
@@ -56,25 +58,27 @@ describe('MonitorGroupCards observed health', () => {
     const wrapper = render([data])
     expect(wrapper.findAll('dd').map(x => x.text())).toEqual(['—', '—', '—'])
     expect(wrapper.find('header .status-dot').classes()).toContain('health-unknown')
-    expect(wrapper.findAll('.group-history button')).toHaveLength(12)
+    expect(wrapper.findAll('.group-history button')).toHaveLength(18)
   })
   it('uses probe observations in cells without an extra probe row or invented metrics', async () => {
     const data = card(6)
     data.has_traffic = false; data.has_cache_samples = false; data.buckets = []
     data.probe_history = [{ checked_at: '2026-11-08T00:00:00Z', status: 'operational', model: 'probe-model', latency_ms: 500 }]
     const wrapper = render([data])
-    expect(wrapper.findAll('.group-history .health-healthy')).toHaveLength(12)
+    expect(wrapper.findAll('.group-history .health-healthy.history-probe')).toHaveLength(1)
+    expect(wrapper.findAll('.group-history .health-unknown')).toHaveLength(17)
     expect(wrapper.findAll('dd').map(x => x.text())).toEqual(['—', '—', '—'])
     expect(wrapper.text()).not.toContain('探针 · probe-model')
     expect(wrapper.find('.group-history button').attributes('aria-label')).toContain('探针 · probe-model')
     await wrapper.setProps({ cards: [{ ...data, probe_history: [...data.probe_history, { checked_at: '2026-11-08T01:00:00Z', status: 'degraded', model: 'probe-model' }] }] })
     expect(wrapper.findAll('.group-history .health-warning')).toHaveLength(1)
+    await wrapper.setProps({ healthMode: 'cache' })
+    expect(wrapper.findAll('.group-history .health-unknown.history-probe')).toHaveLength(2)
   })
-  it('keeps existing request history when a refresh has no new traffic', async () => {
+  it('does not keep expired observations after refresh', async () => {
     const data = card(6)
     const wrapper = render([data])
-    const colors = wrapper.findAll('.group-history button').map(cell => cell.classes())
     await wrapper.setProps({ cards: [{ ...data, buckets: [], has_traffic: false }], coverage: { ...coverage, requested_start: '2026-11-08T03:00:00Z', requested_end: '2026-11-08T04:30:00Z' } })
-    expect(wrapper.findAll('.group-history button').map(cell => cell.classes())).toEqual(colors)
+    expect(wrapper.findAll('.group-history .health-unknown')).toHaveLength(18)
   })
 })

@@ -17,7 +17,7 @@
               <span class="relative flex h-2 w-2 shrink-0">
                 <span
                   class="relative inline-flex h-2 w-2 rounded-full"
-                  :class="loading || refreshing ? 'bg-gray-400' : 'bg-green-500'"
+                  :class="refreshing || !snapshot ? 'bg-gray-400' : 'bg-green-500'"
                 ></span>
               </span>
               <span v-if="refreshing" class="inline-flex items-center gap-1 text-primary-600 dark:text-primary-300">
@@ -27,7 +27,7 @@
               <span v-else-if="snapshot?.coverage.data_through">
                 {{ t('channelMonitorV2.updatedTo', { time: formatTime(snapshot.coverage.data_through) }) }}
               </span>
-              <span v-else class="text-gray-400">{{ t('common.loading') }}</span>
+              <span v-else class="text-gray-400">{{ t('channelMonitorV2.cards.noTraffic') }}</span>
               <span
                 v-if="snapshot && !snapshot.coverage.coverage_complete && !bootstrapActive"
                 class="badge badge-warning"
@@ -90,7 +90,7 @@
             />
           </section>
           <section
-            v-else-if="loading"
+            v-else-if="refreshing"
             class="monitor-summary grid w-full min-w-0 grid-cols-2 gap-2 sm:grid-cols-3 xl:w-auto xl:flex-1"
             :class="showThroughput ? 'lg:grid-cols-5' : 'sm:grid-cols-3'"
             aria-hidden="true"
@@ -151,6 +151,7 @@
               type="button"
               class="tab !px-2 !py-1 text-xs sm:!px-2.5"
               :class="filter.range === option.value ? 'tab-active' : ''"
+              :aria-pressed="filter.range === option.value"
               @click="setRange(option.value)"
             >
               {{ option.label }}
@@ -216,23 +217,22 @@
               type="button"
               :title="t('common.refresh')"
               :aria-label="t('common.refresh')"
-              :disabled="loading || refreshing"
-              @click="reload(false)"
+              :disabled="refreshing"
+              @click="reload()"
             >
-              <Icon name="refresh" size="sm" :class="loading || refreshing ? 'animate-spin' : ''" />
+              <Icon name="refresh" size="sm" :class="refreshing ? 'animate-spin' : ''" />
             </button>
           </div>
         </div>
-        <div class="border-t border-gray-100 p-4 dark:border-dark-700 sm:p-5" :aria-busy="loading || refreshing">
+        <div class="border-t border-gray-100 p-4 dark:border-dark-700 sm:p-5" :aria-busy="refreshing">
           <MonitorGroupCards
             v-if="cards"
             :cards="groupCards"
             :coverage="cards.coverage"
             :health-mode="healthMode"
             :range-label="rangeLabel"
-            :scope-key="JSON.stringify([filter.platforms, filter.groupIds, filter.models])"
           />
-          <div v-else-if="loading" class="grid gap-4 md:grid-cols-2 xl:grid-cols-3" aria-hidden="true">
+          <div v-else-if="refreshing" class="grid gap-4 md:grid-cols-2 xl:grid-cols-3" aria-hidden="true">
             <div v-for="index in 6" :key="index" class="h-64 animate-pulse rounded-3xl bg-gray-100 dark:bg-dark-700" />
           </div>
           <p v-else class="py-12 text-center text-sm text-gray-500">{{ t('channelMonitorV2.empty.title') }}</p>
@@ -246,7 +246,7 @@
 
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import Icon from '@/components/icons/Icon.vue'
@@ -309,10 +309,16 @@ const filter = ref<MonitorFilter>({
   models: csv(route.query.model),
 })
 const healthMode = ref<HealthMode>(parseHealthMode(route.query.health_mode))
-const dimensions = ref<MonitorDimensions>({ platforms: [], groups: [], models: [] })
-const snapshot = ref<MonitorSnapshot | null>(null)
-const cards = ref<MonitorGroupCardsResponse | null>(null)
-const loading = ref(false)
+const requestKey = computed(() => JSON.stringify([filter.value, isAdmin.value]))
+const catalogKey = computed(() => JSON.stringify([filter.value.range, isAdmin.value]))
+const catalog = shallowRef<{ key: string; data: MonitorDimensions } | null>(null)
+const result = shallowRef<{ key: string; snapshot: MonitorSnapshot; cards: MonitorGroupCardsResponse } | null>(null)
+const activeResult = computed(() => result.value?.key === requestKey.value ? result.value : null)
+const snapshot = computed(() => activeResult.value?.snapshot ?? null)
+const cards = computed(() => activeResult.value?.cards ?? null)
+const dimensions = computed<MonitorDimensions>(() => catalog.value?.key === catalogKey.value
+  ? catalog.value.data
+  : { platforms: [], groups: [], models: [] })
 const refreshing = ref(false)
 let controller: AbortController | null = null
 let sequence = 0
@@ -443,73 +449,37 @@ function syncQuery() {
     },
   })
 }
-/** Dimensions catalog: range only — never re-filtered by platform/group/model selection. */
-async function loadDimensions(signal?: AbortSignal, id = sequence) {
-  const rangeOnly: MonitorFilter = {
-    range: filter.value.range,
-    platforms: [],
-    groupIds: [],
-    models: [],
-  }
-  const next = await api.getDimensions(rangeOnly, isAdmin.value, signal)
-  if (id !== sequence) return
-  dimensions.value = next
-}
-
-async function loadMetrics(signal?: AbortSignal, id = sequence) {
-  const [nextSnapshot, nextCards] = await Promise.all([
-    api.getSnapshot(filter.value, isAdmin.value, signal),
-    api.getGroupCards(filter.value, isAdmin.value, signal),
-  ])
-  if (id !== sequence) return
-  snapshot.value = nextSnapshot
-  cards.value = nextCards
-  scheduleAutoRefresh()
-}
-
-async function reload(silent = true) {
+async function reload(refreshCatalog = true) {
   controller?.abort()
   const request = new AbortController()
   controller = request
   const id = ++sequence
+  const key = requestKey.value
+  const dimensionsKey = catalogKey.value
+  const selected = { ...filter.value }
+  const admin = isAdmin.value
+  const isCurrent = () => id === sequence && key === requestKey.value && !request.signal.aborted
   refreshing.value = true
-  if (!silent) loading.value = true
   try {
-    // Catalog + metrics in parallel; catalog ignores dimension filters so options never shrink.
-    await Promise.all([
-      loadDimensions(request.signal, id),
-      loadMetrics(request.signal, id),
+    const rangeOnly = { range: selected.range, platforms: [], groupIds: [], models: [] }
+    const [nextSnapshot, nextCards, nextCatalog] = await Promise.all([
+      api.getSnapshot(selected, admin, request.signal),
+      api.getGroupCards(selected, admin, request.signal),
+      refreshCatalog || catalog.value?.key !== dimensionsKey
+        ? api.getDimensions(rangeOnly, admin, request.signal)
+        : null,
     ])
+    if (!isCurrent()) return
+    if (nextCatalog) catalog.value = { key: dimensionsKey, data: nextCatalog }
+    result.value = { key, snapshot: nextSnapshot, cards: nextCards }
   } catch (error) {
-    if ((error as { name?: string }).name !== 'CanceledError') {
+    if (isCurrent() && (error as { name?: string }).name !== 'CanceledError') {
       appStore.showError(extractApiErrorMessage(error, t('channelMonitorV2.loadFailed')))
     }
   } finally {
-    if (id === sequence) {
-      loading.value = false
+    if (isCurrent()) {
       refreshing.value = false
-    }
-  }
-}
-
-/** When only range changes, still refresh dimensions; dimension filters only re-load metrics. */
-async function reloadMetricsOnly(silent = true) {
-  controller?.abort()
-  const request = new AbortController()
-  controller = request
-  const id = ++sequence
-  refreshing.value = true
-  if (!silent) loading.value = true
-  try {
-    await loadMetrics(request.signal, id)
-  } catch (error) {
-    if ((error as { name?: string }).name !== 'CanceledError') {
-      appStore.showError(extractApiErrorMessage(error, t('channelMonitorV2.loadFailed')))
-    }
-  } finally {
-    if (id === sequence) {
-      loading.value = false
-      refreshing.value = false
+      scheduleAutoRefresh()
     }
   }
 }
@@ -535,8 +505,8 @@ function scheduleAutoRefresh() {
     ? 10
     : snapshot.value?.config?.refresh_interval_seconds || 300
   autoRefreshTimer = window.setInterval(() => {
-    if (!loading.value && !refreshing.value) {
-      void reload(true)
+    if (!refreshing.value) {
+      void reload()
     }
   }, Math.max(bootstrapActive.value ? 10 : 60, seconds) * 1000)
 }
@@ -588,20 +558,15 @@ function formatTime(value: string) {
     minute: '2-digit',
   }).format(new Date(value))
 }
-let lastRange: MonitorRange = filter.value.range
 watch(
-  filter,
+  requestKey,
   () => {
     syncQuery()
-    const rangeChanged = filter.value.range !== lastRange
-    lastRange = filter.value.range
-    if (rangeChanged) void reload(true)
-    else void reloadMetricsOnly(true)
+    void reload(false)
   },
-  { deep: true }
 )
 watch(healthMode, syncQuery)
-onMounted(() => void reload(false))
+onMounted(() => void reload())
 onBeforeUnmount(() => {
   controller?.abort()
   if (autoRefreshTimer) window.clearInterval(autoRefreshTimer)

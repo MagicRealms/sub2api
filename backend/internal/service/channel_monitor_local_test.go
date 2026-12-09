@@ -4,9 +4,10 @@ package service
 
 import (
 	"context"
-	"github.com/stretchr/testify/require"
 	"net/http"
 	"testing"
+
+	"github.com/stretchr/testify/require"
 )
 
 func TestInternalMonitorProbeRequiresMatchingKey(t *testing.T) {
@@ -18,6 +19,18 @@ func TestInternalMonitorProbeRequiresMatchingKey(t *testing.T) {
 	require.False(t, ok)
 	_, ok = InternalMonitorProbeGroup(context.Background(), 4)
 	require.False(t, ok)
+}
+
+func TestChannelMonitorLogAgentCannotBeSetByHeader(t *testing.T) {
+	base := context.Background()
+	probe := context.WithValue(base, internalMonitorProbeKey{}, internalMonitorProbe{keyID: 4, groupID: 8})
+	require.Equal(t, ChannelMonitorProbeLogAgent, ChannelMonitorLogUserAgent(probe, ""))
+	require.Equal(t, "", ChannelMonitorLogUserAgent(base, " "+ChannelMonitorProbeLogAgent+" "))
+	require.Equal(t, "ordinary-client", ChannelMonitorLogUserAgent(base, "ordinary-client"))
+	worker := CopyChannelMonitorProbeLogContext(probe, base)
+	require.Equal(t, ChannelMonitorProbeLogAgent, ChannelMonitorLogUserAgent(worker, ""))
+	_, canPinGroup := InternalMonitorProbeGroup(worker, 4)
+	require.False(t, canPinGroup)
 }
 func TestLocalMonitorResponseBoundedAndStatusPreserved(t *testing.T) {
 	w := &localMonitorResponse{header: make(http.Header)}

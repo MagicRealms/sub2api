@@ -592,7 +592,7 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 	}
 	// 添加 UserAgent / IPAddress。取副本地址：指向 input 字段会让整个 input（含 Result
 	// 及其引用的请求体）随异步写入的 usageLog 一直存活。
-	if userAgent := input.UserAgent; userAgent != "" {
+	if userAgent := ChannelMonitorLogUserAgent(ctx, input.UserAgent); userAgent != "" {
 		usageLog.UserAgent = &userAgent
 	}
 	if ipAddress := input.IPAddress; ipAddress != "" {

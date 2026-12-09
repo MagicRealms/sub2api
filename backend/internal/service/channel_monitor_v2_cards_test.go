@@ -26,6 +26,13 @@ func TestChannelMonitorV2GroupCardsSelectionAndPrivacy(t *testing.T) {
 		row(&failures, "failed-model", 0, 5, 0),
 		row(nil, "no-group", 1, 10000, 100000),
 	}}
+	matrix.HistoryByGroup = map[int64][]ChannelMonitorV2TrendPoint{
+		group: {
+			{BucketStart: time.Now(), Metrics: ChannelMonitorV2Metric{RequestCount: 20, SuccessRequests: 19, ErrorRequests: 1, ErrorRate: .05}},
+			{BucketStart: time.Now().Add(time.Hour)},
+		},
+		failures: {{BucketStart: time.Now(), Metrics: ChannelMonitorV2Metric{RequestCount: 5, ErrorRequests: 5, ErrorRate: 1}}},
+	}
 	repo := &channelMonitorV2RepoStub{config: ChannelMonitorV2Config{Enabled: true, Platforms: []ChannelMonitorV2PlatformConfig{{Platform: "openai", Models: []string{"listed-model"}}}}, matrix: matrix}
 	svc := NewChannelMonitorV2Service(repo)
 	filter := ChannelMonitorV2Filter{RestrictGroups: true, AllowedGroupIDs: []int64{7, 8, 9}, Models: []string{ChannelMonitorV2OtherModel}}
@@ -52,21 +59,26 @@ func TestChannelMonitorV2GroupCardsSelectionAndPrivacy(t *testing.T) {
 	require.Zero(t, card.Metrics.TTFT.SampleCount)
 	require.Zero(t, card.Metrics.RPM)
 	require.Zero(t, card.Buckets[0].Metrics.RequestCount)
+	require.Len(t, card.Buckets, 1)
+	require.Equal(t, .05, card.Buckets[0].Metrics.ErrorRate)
 	require.True(t, card.Health.SampleLimited)
 	require.NotEqual(t, "unknown", card.Buckets[0].Health.Overall)
 	require.True(t, card.Buckets[0].Health.SampleLimited)
 	require.Empty(t, matrix.Items[1].Buckets[0].Health.Overall)
+	require.Equal(t, int64(20), matrix.HistoryByGroup[group][0].Metrics.RequestCount)
 	require.Equal(t, int64(10), matrix.Items[1].Metrics.RequestCount)
 	require.Equal(t, int64(10), matrix.Items[1].Buckets[0].Metrics.RequestCount)
 	require.False(t, byID[empty].HasTraffic)
 	require.Empty(t, byID[empty].Model)
 	require.True(t, byID[failures].HasTraffic)
 	require.False(t, byID[failures].HasCacheSamples)
+	require.Equal(t, "critical", byID[failures].Buckets[0].Health.ErrorRate)
 	admin, err := svc.GroupCards(context.Background(), filter, true)
 	require.NoError(t, err)
 	for _, card := range admin.Items {
 		if *card.GroupID == group {
 			require.Equal(t, int64(10), card.Metrics.RequestCount)
+			require.Equal(t, int64(20), card.Buckets[0].Metrics.RequestCount)
 		}
 	}
 }

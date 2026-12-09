@@ -310,9 +310,10 @@ type ChannelMonitorV2MatrixRow struct {
 }
 
 type ChannelMonitorV2Matrix struct {
-	GroupBy  ChannelMonitorV2GroupBy     `json:"group_by"`
-	Coverage ChannelMonitorV2Coverage    `json:"coverage"`
-	Items    []ChannelMonitorV2MatrixRow `json:"items"`
+	GroupBy        ChannelMonitorV2GroupBy                `json:"group_by"`
+	Coverage       ChannelMonitorV2Coverage               `json:"coverage"`
+	Items          []ChannelMonitorV2MatrixRow            `json:"items"`
+	HistoryByGroup map[int64][]ChannelMonitorV2TrendPoint `json:"-"`
 }
 
 type ChannelMonitorV2ErrorRow struct {

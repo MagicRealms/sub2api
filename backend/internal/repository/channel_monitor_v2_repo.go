@@ -330,9 +330,10 @@ func (r *channelMonitorV2Repository) ListProbeHistory(ctx context.Context, filte
 			WHERE g.deleted_at IS NULL AND g.status = 'active' AND g.is_exclusive = FALSE
 			  AND (cardinality($1::bigint[]) = 0 OR h.group_id = ANY($1::bigint[]))
 			  AND (cardinality($2::text[]) = 0 OR g.platform = ANY($2::text[]))
+			  AND h.checked_at >= $3 AND h.checked_at < $4
 		) recent
 		WHERE position <= 12
-		ORDER BY group_id, checked_at ASC`, pq.Array(append([]int64{}, groupIDs...)), pq.Array(append([]string{}, filter.Platforms...)))
+		ORDER BY group_id, checked_at ASC`, pq.Array(append([]int64{}, groupIDs...)), pq.Array(append([]string{}, filter.Platforms...)), filter.Start, filter.End)
 	if err != nil {
 		return nil, fmt.Errorf("list channel monitor v2 probe history: %w", err)
 	}
@@ -619,6 +620,15 @@ type channelMonitorV2MatrixAccumulator struct {
 	buckets   map[string]*metricAccumulator
 }
 
+func channelMonitorV2AccumulateBucket(buckets map[string]*metricAccumulator, start string) *metricAccumulator {
+	bucket := buckets[start]
+	if bucket == nil {
+		bucket = newMetricAccumulator()
+		buckets[start] = bucket
+	}
+	return bucket
+}
+
 func (r *channelMonitorV2Repository) GetMatrix(ctx context.Context, filter service.ChannelMonitorV2Filter, cfg service.ChannelMonitorV2Config, groupBy service.ChannelMonitorV2GroupBy, admin bool) (*service.ChannelMonitorV2Matrix, error) {
 	if channelMonitorV2RestrictedGroupScopeEmpty(filter, cfg) {
 		return &service.ChannelMonitorV2Matrix{GroupBy: groupBy, Items: []service.ChannelMonitorV2MatrixRow{}}, nil
@@ -653,6 +663,8 @@ func (r *channelMonitorV2Repository) GetMatrix(ctx context.Context, filter servi
 		return nil, err
 	}
 	accs := seedChannelMonitorV2MatrixAccumulators(filter, cfg, groupBy, groupInfo)
+	includeGroupHistory := filter.ExpandModels && groupBy == service.ChannelMonitorV2GroupByPlatformGroupModel
+	groupBuckets := make(map[int64]map[string]*metricAccumulator)
 	for _, fact := range facts {
 		if !channelMonitorV2ModelSelected(filter, cfg, fact.Platform, fact.Model) {
 			continue
@@ -671,13 +683,15 @@ func (r *channelMonitorV2Repository) GetMatrix(ctx context.Context, filter servi
 		if key.groupID > 0 {
 			acc.groupName = fact.GroupName
 		}
-		bucket := acc.buckets[fact.BucketStart]
-		if bucket == nil {
-			bucket = newMetricAccumulator()
-			acc.buckets[fact.BucketStart] = bucket
-		}
 		acc.total.addFact(fact)
-		bucket.addFact(fact)
+		if includeGroupHistory {
+			if groupBuckets[fact.GroupID] == nil {
+				groupBuckets[fact.GroupID] = make(map[string]*metricAccumulator)
+			}
+			channelMonitorV2AccumulateBucket(groupBuckets[fact.GroupID], fact.BucketStart).addFact(fact)
+		} else {
+			channelMonitorV2AccumulateBucket(acc.buckets, fact.BucketStart).addFact(fact)
+		}
 	}
 	for _, histogram := range histograms {
 		if !channelMonitorV2ModelSelected(filter, cfg, histogram.Platform, histogram.Model) {
@@ -693,7 +707,11 @@ func (r *channelMonitorV2Repository) GetMatrix(ctx context.Context, filter servi
 			continue
 		}
 		acc.total.addHistogram(histogram)
-		if bucket := acc.buckets[histogram.BucketStart]; bucket != nil {
+		if includeGroupHistory {
+			if bucket := groupBuckets[histogram.GroupID][histogram.BucketStart]; bucket != nil {
+				bucket.addHistogram(histogram)
+			}
+		} else if bucket := acc.buckets[histogram.BucketStart]; bucket != nil {
 			bucket.addHistogram(histogram)
 		}
 	}
@@ -704,6 +722,26 @@ func (r *channelMonitorV2Repository) GetMatrix(ctx context.Context, filter servi
 	if err != nil {
 		return nil, fmt.Errorf("load ignored error counts by matrix key: %w", err)
 	}
+	if includeGroupHistory {
+		ignoredByGroup := make(map[int64]map[string]int64)
+		for key, buckets := range ignoredByDimBucket {
+			if groupBuckets[key.groupID] == nil {
+				continue
+			}
+			counts := ignoredByGroup[key.groupID]
+			if counts == nil {
+				counts = make(map[string]int64)
+				ignoredByGroup[key.groupID] = counts
+			}
+			for start, count := range buckets {
+				counts[start] += count
+			}
+		}
+		result.HistoryByGroup = make(map[int64][]service.ChannelMonitorV2TrendPoint, len(groupBuckets))
+		for groupID, buckets := range groupBuckets {
+			result.HistoryByGroup[groupID] = channelMonitorV2MatrixTrend(buckets, ignoredByGroup[groupID], filter.Bucket, admin, cfg.HealthThresholds)
+		}
+	}
 	for key, acc := range accs {
 		// platform_group views only emit rows with a real group_id.
 		if (groupBy == service.ChannelMonitorV2GroupByPlatformGroup || groupBy == service.ChannelMonitorV2GroupByPlatformGroupModel) &&
@@ -712,25 +750,11 @@ func (r *channelMonitorV2Repository) GetMatrix(ctx context.Context, filter servi
 		}
 		metrics := acc.total.metric(minutes, admin)
 		applyIgnoredErrors(&metrics, ignoredByDim[key])
-		row := service.ChannelMonitorV2MatrixRow{Platform: key.platform, GroupName: acc.groupName, Model: key.model, Metrics: metrics, Health: service.ChannelMonitorV2HealthForWithThresholds(metrics, cfg.HealthThresholds), Buckets: []service.ChannelMonitorV2TrendPoint{}}
+		row := service.ChannelMonitorV2MatrixRow{Platform: key.platform, GroupName: acc.groupName, Model: key.model, Metrics: metrics, Health: service.ChannelMonitorV2HealthForWithThresholds(metrics, cfg.HealthThresholds), Buckets: channelMonitorV2MatrixTrend(acc.buckets, ignoredByDimBucket[key], filter.Bucket, admin, cfg.HealthThresholds)}
 		if key.groupID > 0 {
 			groupID := key.groupID
 			row.GroupID = &groupID
 			row.Platform = channelMonitorV2DisplayPlatform(groupBy, groupID, key.platform, groupInfo)
-		}
-		bucketKeys := make([]string, 0, len(acc.buckets))
-		for bucket := range acc.buckets {
-			bucketKeys = append(bucketKeys, bucket)
-		}
-		sort.Strings(bucketKeys)
-		for _, bucketKey := range bucketKeys {
-			bucketStart, parseErr := time.Parse(time.RFC3339Nano, bucketKey)
-			if parseErr != nil {
-				continue
-			}
-			bucketMetrics := acc.buckets[bucketKey].metric(filter.Bucket.Minutes(), admin)
-			applyIgnoredErrors(&bucketMetrics, ignoredByDimBucket[key][bucketKey])
-			row.Buckets = append(row.Buckets, service.ChannelMonitorV2TrendPoint{BucketStart: bucketStart, Metrics: bucketMetrics, Health: service.ChannelMonitorV2HealthForWithThresholds(bucketMetrics, cfg.HealthThresholds)})
 		}
 		result.Items = append(result.Items, row)
 	}
@@ -748,6 +772,21 @@ func (r *channelMonitorV2Repository) GetMatrix(ctx context.Context, filter servi
 		return a.Model < b.Model
 	})
 	return result, nil
+}
+
+func channelMonitorV2MatrixTrend(buckets map[string]*metricAccumulator, ignored map[string]int64, interval time.Duration, admin bool, thresholds service.ChannelMonitorV2HealthThresholds) []service.ChannelMonitorV2TrendPoint {
+	trend := make([]service.ChannelMonitorV2TrendPoint, 0, len(buckets))
+	for start, bucket := range buckets {
+		bucketStart, err := time.Parse(time.RFC3339Nano, start)
+		if err != nil {
+			continue
+		}
+		metrics := bucket.metric(interval.Minutes(), admin)
+		applyIgnoredErrors(&metrics, ignored[start])
+		trend = append(trend, service.ChannelMonitorV2TrendPoint{BucketStart: bucketStart, Metrics: metrics, Health: service.ChannelMonitorV2HealthForWithThresholds(metrics, thresholds)})
+	}
+	sort.Slice(trend, func(i, j int) bool { return trend[i].BucketStart.Before(trend[j].BucketStart) })
+	return trend
 }
 
 // Separate presentation identity from model selection so "Other models" filters

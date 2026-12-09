@@ -1246,7 +1246,7 @@ func OpsErrorLoggerMiddleware(ops *service.OpsService) gin.HandlerFunc {
 				}
 				return nil
 			}(),
-			UserAgent: c.GetHeader("User-Agent"),
+			UserAgent: service.ChannelMonitorLogUserAgent(c.Request.Context(), c.GetHeader("User-Agent")),
 
 			ErrorPhase:        phase,
 			ErrorType:         normalizedType,
@@ -1369,7 +1369,7 @@ func logOpsRecoveredUpstream(c *gin.Context, ops *service.OpsService, finalStatu
 	entry.ErrorMessage = truncateString(entry.ErrorMessage, 2048)
 
 	if c.Request != nil {
-		entry.UserAgent = c.GetHeader("User-Agent")
+		entry.UserAgent = service.ChannelMonitorLogUserAgent(c.Request.Context(), c.GetHeader("User-Agent"))
 		if c.Request.URL != nil {
 			entry.RequestPath = c.Request.URL.Path
 		}
@@ -1561,7 +1561,7 @@ func logOpsStreamErrorValue(c *gin.Context, ops *service.OpsService, wireStatus 
 			}
 			return nil
 		}(),
-		UserAgent: c.GetHeader("User-Agent"),
+		UserAgent: service.ChannelMonitorLogUserAgent(c.Request.Context(), c.GetHeader("User-Agent")),
 
 		ErrorPhase:        phase,
 		ErrorType:         normalizedType,
