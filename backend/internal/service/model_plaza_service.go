@@ -112,6 +112,27 @@ func NewModelPlazaService(
 //
 // 可见性过滤（专属分组）不在此层做，由 handler 按登录态裁剪。
 func (s *ModelPlazaService) ListGroups(ctx context.Context) ([]PlazaGroup, error) {
+	return s.listGroups(ctx, false)
+}
+
+func (svc *ModelPlazaService) CountPublicModels(ctx context.Context) (int, error) {
+	groups, err := svc.listGroups(ctx, true)
+	if err != nil {
+		return 0, err
+	}
+	models := make(map[string]struct{})
+	for _, group := range groups {
+		for _, model := range group.Models {
+			name := strings.ToLower(strings.TrimSpace(model.Name))
+			if name != "" && !strings.Contains(name, "*") {
+				models[name] = struct{}{}
+			}
+		}
+	}
+	return len(models), nil
+}
+
+func (s *ModelPlazaService) listGroups(ctx context.Context, publicOnly bool) ([]PlazaGroup, error) {
 	channels, err := s.channelRepo.ListAll(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("list channels: %w", err)
@@ -130,6 +151,9 @@ func (s *ModelPlazaService) ListGroups(ctx context.Context) ([]PlazaGroup, error
 	order := make([]int64, 0, len(groups))
 	for i := range groups {
 		g := &groups[i]
+		if publicOnly && g.IsExclusive {
+			continue
+		}
 		byGroup[g.ID] = &PlazaGroup{
 			ID:                        g.ID,
 			Name:                      g.Name,
@@ -152,6 +176,9 @@ func (s *ModelPlazaService) ListGroups(ctx context.Context) ([]PlazaGroup, error
 		groupEnt[g.ID] = g
 		order = append(order, g.ID)
 	}
+	if publicOnly && len(order) == 0 {
+		return nil, nil
+	}
 
 	type modelKey struct {
 		platform string
@@ -166,7 +193,9 @@ func (s *ModelPlazaService) ListGroups(ctx context.Context) ([]PlazaGroup, error
 		}
 		ch.normalizeBillingModelSource()
 		supported := ch.SupportedModels()
-		fillGlobalPricingFallback(s.pricingService, supported)
+		if !publicOnly {
+			fillGlobalPricingFallback(s.pricingService, supported)
+		}
 
 		for _, gid := range ch.GroupIDs {
 			pg, ok := byGroup[gid]
@@ -227,6 +256,9 @@ func (s *ModelPlazaService) ListGroups(ctx context.Context) ([]PlazaGroup, error
 			}
 		}
 		for gid, pool := range byPool {
+			if err := ctx.Err(); publicOnly && err != nil {
+				return nil, err
+			}
 			pg, g := byGroup[gid], groupEnt[gid]
 			candidates := make(map[modelKey]PlazaModel)
 			for _, model := range pg.Models {
@@ -284,6 +316,10 @@ func (s *ModelPlazaService) ListGroups(ctx context.Context) ([]PlazaGroup, error
 		if len(pg.Models) == 0 {
 			continue
 		}
+		if publicOnly {
+			out = append(out, *pg)
+			continue
+		}
 		sort.SliceStable(pg.Models, func(i, j int) bool {
 			if pg.Models[i].Name != pg.Models[j].Name {
 				return pg.Models[i].Name < pg.Models[j].Name
@@ -296,6 +332,9 @@ func (s *ModelPlazaService) ListGroups(ctx context.Context) ([]PlazaGroup, error
 			pg.Models[j].OfficialPricing = s.lookupOfficialPricing(ctx, pg.Models[j].Name, officialMemo)
 		}
 		out = append(out, *pg)
+	}
+	if publicOnly {
+		return out, nil
 	}
 
 	sort.SliceStable(out, func(i, j int) bool {

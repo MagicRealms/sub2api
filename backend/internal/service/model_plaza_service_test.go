@@ -57,6 +57,31 @@ func TestListPlazaGroups_GroupCentricAggregation(t *testing.T) {
 	require.Equal(t, "claude-sonnet", out[0].Models[1].Name)
 }
 
+func TestCountPublicModelsDeduplicatesConcreteVisibleNames(t *testing.T) {
+	disabled := plazaPricedChannel(4, "disabled", []int64{10}, PlatformOpenAI, "disabled-model")
+	disabled.Status = StatusDisabled
+	channels := []Channel{
+		plazaPricedChannel(1, "ordinary", []int64{10}, PlatformOpenAI, "shared-model", "gpt-fixed", "gpt-*"),
+		plazaPricedChannel(2, "composite", []int64{20}, PlatformGemini, "SHARED-MODEL", "gemini", "excluded-model"),
+		plazaPricedChannel(3, "unlisted", []int64{30, 40}, PlatformOpenAI, "not-public"),
+		disabled,
+	}
+	groups := []Group{
+		{ID: 10, Platform: PlatformOpenAI},
+		{ID: 20, Platform: PlatformComposite, ModelAllowlist: GroupModelAllowlist{
+			Enabled: true, Models: []string{"shared-model", "gemini"},
+		}},
+		{ID: 30, Platform: PlatformOpenAI, IsExclusive: true},
+	}
+	svc := newPlazaService(channels, groups, nil)
+	count, err := svc.CountPublicModels(context.Background())
+	require.NoError(t, err)
+	require.Equal(t, 3, count)
+	visible, err := svc.ListGroups(context.Background())
+	require.NoError(t, err)
+	require.Len(t, visible, 3)
+}
+
 func TestListPlazaGroups_RespectsEachGroupModelAllowlist(t *testing.T) {
 	ch := plazaPricedChannel(1, "shared", []int64{10, 11, 12, 13}, PlatformOpenAI,
 		"gpt-5.5", "gpt-5.6-sol", "gpt-6-astra", "gpt-image-2")
