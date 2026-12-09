@@ -416,7 +416,7 @@ const groupCards = computed<MonitorGroupCard[]>(() => {
         (filter.value.platforms.length && !filter.value.platforms.includes(group.platform || ''))) continue
     rows.push({
       platform: group.platform || '', group_id: group.id, group_name: group.name,
-      has_traffic: false, has_cache_samples: false, buckets: [],
+      group_success_rate: null, has_traffic: false, has_cache_samples: false, buckets: [],
       probe_history: history[String(group.id)],
       metrics: { success_requests: 0, error_requests: 0, request_count: 0, token_count: 0,
         rpm: 0, tpm: 0, error_rate: 0, cache_rate: 0, cache_rate_numerator: 0, cache_rate_denominator: 0,

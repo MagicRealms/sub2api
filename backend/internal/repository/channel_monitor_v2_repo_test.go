@@ -115,6 +115,7 @@ func TestChannelMonitorV2GroupHistoryCombinesSuccessfulAndFailedModels(t *testin
 		WillReturnRows(sqlmock.NewRows([]string{"bucket", "platform", "group_id", "group_name", "model", "success", "errors", "affected", "attempts", "input", "output", "created", "read", "ttft_sum", "ttft_count", "duration_sum", "duration_count"}).
 			AddRow(start, "openai", 7, "group", "top-cache", 2, 0, 0, 0, 100, 100, 0, 900, 2000, 2, 0, 0).
 			AddRow(start, "openai", 7, "group", "other-model", 1, 1, 0, 0, 100, 100, 0, 0, 200, 1, 0, 0).
+			AddRow(start, "openai", 7, "group", "unselected-model", 0, 1000, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0).
 			AddRow(secondBucket, "openai", 7, "group", "other-model", 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0))
 	mock.ExpectQuery(`FROM channel_monitor_v2_latency_histograms_rollup h`).
 		WillReturnRows(sqlmock.NewRows([]string{"bucket", "platform", "group_id", "model", "user_id", "metric", "upper_bound", "count"}).
@@ -123,9 +124,11 @@ func TestChannelMonitorV2GroupHistoryCombinesSuccessfulAndFailedModels(t *testin
 	mock.ExpectQuery(`SELECT id, COALESCE\(name, ''\), lower`).
 		WillReturnRows(sqlmock.NewRows([]string{"id", "name", "platform"}).AddRow(7, "group", "openai"))
 	mock.ExpectQuery(`FROM channel_monitor_v2_error_metrics_rollup e`).
-		WillReturnRows(sqlmock.NewRows([]string{"bucket", "platform", "group_id", "model", "count"}).AddRow(start, "openai", 7, "other-model", 1))
-	filter := service.ChannelMonitorV2Filter{Start: start, End: end, Bucket: 12 * time.Hour, RestrictGroups: true, AllowedGroupIDs: []int64{7}, ExpandModels: true}
-	cfg := service.ChannelMonitorV2Config{Platforms: []service.ChannelMonitorV2PlatformConfig{{Platform: "openai", Enabled: true}}, IgnoredErrorCategories: []string{"invalid_request"}}
+		WillReturnRows(sqlmock.NewRows([]string{"bucket", "platform", "group_id", "model", "count"}).
+			AddRow(start, "openai", 7, "other-model", 1).
+			AddRow(secondBucket, "openai", 7, "unselected-model", 1000))
+	filter := service.ChannelMonitorV2Filter{Start: start, End: end, Bucket: 12 * time.Hour, RestrictGroups: true, AllowedGroupIDs: []int64{7}, ExpandModels: true, Models: []string{"top-cache", service.ChannelMonitorV2OtherModel}}
+	cfg := service.ChannelMonitorV2Config{Platforms: []service.ChannelMonitorV2PlatformConfig{{Platform: "openai", Enabled: true, Models: []string{"top-cache", "unselected-model"}}}, IgnoredErrorCategories: []string{"invalid_request"}}
 	matrix, err := (&channelMonitorV2Repository{db: db}).GetMatrix(context.Background(), filter, cfg, service.ChannelMonitorV2GroupByPlatformGroupModel, false)
 	require.NoError(t, err)
 	history := matrix.HistoryByGroup[7]
@@ -136,6 +139,7 @@ func TestChannelMonitorV2GroupHistoryCombinesSuccessfulAndFailedModels(t *testin
 	require.Zero(t, history[0].Metrics.ErrorRate)
 	require.Equal(t, int64(1000), *history[0].Metrics.TTFT.P50Ms)
 	require.Equal(t, secondBucket, history[1].BucketStart)
+	require.Equal(t, int64(1), history[1].Metrics.RequestCount)
 	require.Equal(t, float64(1), history[1].Metrics.ErrorRate)
 	require.NoError(t, mock.ExpectationsWereMet())
 }

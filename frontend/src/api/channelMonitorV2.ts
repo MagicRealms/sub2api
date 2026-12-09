@@ -198,6 +198,7 @@ export interface MonitorMatrixResponse {
 }
 
 export interface MonitorGroupCard extends MonitorMatrixRow {
+  group_success_rate: number | null
   has_traffic: boolean
   has_cache_samples: boolean
   probe_history?: MonitorProbeObservation[]

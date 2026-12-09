@@ -16,7 +16,6 @@
           <div class="min-w-0 flex-1">
             <h2 class="truncate text-sm font-bold text-gray-900 dark:text-gray-100" :title="card.group_name">{{ card.group_name || `#${card.group_id}` }}</h2>
             <span class="mt-1 inline-block text-[11px] font-medium text-gray-500 dark:text-gray-400">{{ providerName(card.platform) }}</span>
-            <span v-if="card.health.sample_limited" class="ml-1.5 text-[10px] text-gray-400" :title="t('channelMonitorV2.cards.limitedHint')">{{ t('channelMonitorV2.cards.limited') }}</span>
           </div>
           <span class="inline-flex shrink-0 items-center gap-1.5 text-[11px] font-medium text-gray-600 dark:text-gray-300" :title="latest ? slotLabel(latest) : undefined">
             <i class="status-dot" :class="[`health-${latest ? groupHistoryState(latest, healthMode) : 'unknown'}`, { 'history-probe': latest?.probe }]" />{{ latest ? slotStatus(latest) : t('channelMonitorV2.cards.unknown') }}
@@ -25,12 +24,13 @@
         <div class="mt-3 flex min-w-0 items-center gap-1.5 rounded-lg bg-gray-50 px-2.5 py-1.5 dark:bg-dark-900/50" :title="t('channelMonitorV2.cards.selectionHint')">
           <Icon name="cube" size="sm" class="shrink-0 text-gray-400" />
           <span class="min-w-0 truncate font-mono text-xs text-gray-700 dark:text-gray-300" :title="modelLabel(card)">{{ modelLabel(card) }}</span>
+          <span v-if="card.has_traffic && card.health.sample_limited" class="shrink-0 text-[10px] text-gray-400" :title="t('channelMonitorV2.cards.modelLimitedHint')">{{ t('channelMonitorV2.cards.limited') }}</span>
           <span v-if="card.has_cache_samples" class="ml-auto shrink-0 text-[10px] text-primary-600 dark:text-primary-300">{{ t('channelMonitorV2.cards.bestCache') }}</span>
         </div>
         <dl class="mt-4 grid grid-cols-3 gap-2">
-          <div class="rounded-2xl border border-gray-100 bg-gray-50/60 px-2.5 py-3 dark:border-dark-700 dark:bg-dark-900/30">
-            <dt class="min-h-7 text-[10px] leading-[14px] text-gray-500 dark:text-gray-400">{{ t('channelMonitorV2.metrics.successRate') }}</dt>
-            <dd class="card-metric-value mt-1.5 font-bold tabular-nums text-gray-900 dark:text-gray-100">{{ card.has_traffic ? successRate(card.metrics) : '—' }}</dd>
+          <div class="rounded-2xl border border-gray-100 bg-gray-50/60 px-2.5 py-3 dark:border-dark-700 dark:bg-dark-900/30" :title="t('channelMonitorV2.cards.groupSuccessHint')">
+            <dt class="min-h-7 text-[10px] leading-[14px] text-gray-500 dark:text-gray-400">{{ t('channelMonitorV2.cards.groupSuccessRate') }}</dt>
+            <dd class="card-metric-value mt-1.5 font-bold tabular-nums text-gray-900 dark:text-gray-100">{{ formatSuccessRate(card.group_success_rate) }}</dd>
           </div>
           <div class="rounded-2xl border border-gray-100 bg-gray-50/60 px-2.5 py-3 dark:border-dark-700 dark:bg-dark-900/30" :title="formatLatencyPrivacy(card.metrics.ttft.p50_ms, card.metrics.ttft.p90_ms, card.metrics.ttft.avg_ms, card.metrics.ttft.p95_ms)">
             <dt class="min-h-7 text-[10px] leading-[14px] text-gray-500 dark:text-gray-400">{{ t('channelMonitorV2.metrics.ttftP50') }}</dt>
@@ -73,7 +73,7 @@
         <template v-else-if="tooltipSlot.bucket">
           <p class="font-medium">{{ t('channelMonitorV2.cards.requestSource') }} · {{ slotStatus(tooltipSlot) }}</p>
           <p v-if="tooltipSlot.bucket.health.sample_limited" class="my-1 text-gray-500 dark:text-gray-400">{{ t('channelMonitorV2.cards.limitedHint') }}</p>
-          <p>{{ t('channelMonitorV2.metrics.successRateValue', { value: successRate(tooltipSlot.bucket.metrics) }) }}</p>
+          <p>{{ t('channelMonitorV2.metrics.successRateValue', { value: formatSuccessRate(tooltipSlot.bucket.metrics.success_rate) }) }}</p>
           <p>{{ t('channelMonitorV2.metrics.ttftValue', { value: formatMonitorMs(tooltipSlot.bucket.metrics.ttft.p50_ms) }) }}</p>
           <p>{{ t('channelMonitorV2.metrics.cacheRateValue', { value: tooltipSlot.bucket.health.cache === 'unknown' ? '—' : formatMonitorPercent(tooltipSlot.bucket.metrics.cache_rate) }) }}</p>
         </template>
@@ -86,7 +86,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import type { MonitorCoverage, MonitorGroupCard, MonitorMetric } from '@/api/channelMonitorV2'
+import type { MonitorCoverage, MonitorGroupCard } from '@/api/channelMonitorV2'
 import type { GroupPlatform } from '@/types'
 import Icon from '@/components/icons/Icon.vue'
 import PlatformIcon from '@/components/common/PlatformIcon.vue'
@@ -132,8 +132,8 @@ function probeLabel(status: string) {
   if (status === 'degraded') return t('channelMonitorV2.cards.probeDegraded')
   return t('channelMonitorV2.cards.probeFailed')
 }
-function successRate(metrics: MonitorMetric) {
-  return formatMonitorPercent(metrics.success_rate ?? 1 - metrics.error_rate)
+function formatSuccessRate(value: number | null | undefined) {
+  return value == null ? '—' : formatMonitorPercent(value)
 }
 function time(value: string | number) {
   const date = new Date(value)

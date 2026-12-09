@@ -19,17 +19,21 @@ func TestChannelMonitorV2GroupCardsSelectionAndPrivacy(t *testing.T) {
 	}
 	matrix := &ChannelMonitorV2Matrix{Items: []ChannelMonitorV2MatrixRow{
 		row(&group, "low-cache", .3, 1000, 10000),
-		row(&group, "unlisted-model", .9, 10, 1000),
+		row(&group, "unlisted-model", .9, 3, 1000),
 		row(&group, "tie-less-traffic", .9, 2, 1000),
 		row(&group, "no-cache-denominator", 1, 2000, 0),
 		row(&empty, "unused-configured-model", 0, 0, 0),
 		row(&failures, "failed-model", 0, 5, 0),
 		row(nil, "no-group", 1, 10000, 100000),
 	}}
+	matrix.Items[1].Metrics.SuccessRequests = 2
+	matrix.Items[1].Metrics.ErrorRequests = 1
+	matrix.Items[1].Metrics.SuccessRate = 2.0 / 3
 	matrix.HistoryByGroup = map[int64][]ChannelMonitorV2TrendPoint{
 		group: {
-			{BucketStart: time.Now(), Metrics: ChannelMonitorV2Metric{RequestCount: 20, SuccessRequests: 19, ErrorRequests: 1, ErrorRate: .05}},
-			{BucketStart: time.Now().Add(time.Hour)},
+			{BucketStart: time.Now(), Metrics: ChannelMonitorV2Metric{RequestCount: 3004, SuccessRequests: 3004, SuccessRate: 1}},
+			{BucketStart: time.Now().Add(time.Hour), Metrics: ChannelMonitorV2Metric{RequestCount: 1, ErrorRequests: 1}},
+			{BucketStart: time.Now().Add(2 * time.Hour)},
 		},
 		failures: {{BucketStart: time.Now(), Metrics: ChannelMonitorV2Metric{RequestCount: 5, ErrorRequests: 5, ErrorRate: 1}}},
 	}
@@ -52,6 +56,9 @@ func TestChannelMonitorV2GroupCardsSelectionAndPrivacy(t *testing.T) {
 	require.Equal(t, "unlisted-model", card.Model)
 	require.True(t, card.HasTraffic)
 	require.True(t, card.HasCacheSamples)
+	require.NotNil(t, card.GroupSuccessRate)
+	require.Equal(t, 3004.0/3005, *card.GroupSuccessRate)
+	require.Equal(t, 2.0/3, card.Metrics.SuccessRate)
 	require.Equal(t, .9, card.Metrics.CacheRate)
 	require.Equal(t, &p50, card.Metrics.TTFT.P50Ms)
 	require.Zero(t, card.Metrics.RequestCount)
@@ -59,26 +66,32 @@ func TestChannelMonitorV2GroupCardsSelectionAndPrivacy(t *testing.T) {
 	require.Zero(t, card.Metrics.TTFT.SampleCount)
 	require.Zero(t, card.Metrics.RPM)
 	require.Zero(t, card.Buckets[0].Metrics.RequestCount)
-	require.Len(t, card.Buckets, 1)
-	require.Equal(t, .05, card.Buckets[0].Metrics.ErrorRate)
+	require.Len(t, card.Buckets, 2)
+	require.Equal(t, float64(1), card.Buckets[0].Metrics.SuccessRate)
+	require.Zero(t, card.Buckets[1].Metrics.SuccessRate)
+	require.Zero(t, card.Buckets[1].Metrics.ErrorRate)
 	require.True(t, card.Health.SampleLimited)
 	require.NotEqual(t, "unknown", card.Buckets[0].Health.Overall)
-	require.True(t, card.Buckets[0].Health.SampleLimited)
+	require.True(t, card.Buckets[1].Health.SampleLimited)
 	require.Empty(t, matrix.Items[1].Buckets[0].Health.Overall)
-	require.Equal(t, int64(20), matrix.HistoryByGroup[group][0].Metrics.RequestCount)
-	require.Equal(t, int64(10), matrix.Items[1].Metrics.RequestCount)
-	require.Equal(t, int64(10), matrix.Items[1].Buckets[0].Metrics.RequestCount)
+	require.Equal(t, int64(3004), matrix.HistoryByGroup[group][0].Metrics.RequestCount)
+	require.Equal(t, int64(3), matrix.Items[1].Metrics.RequestCount)
+	require.Equal(t, int64(3), matrix.Items[1].Buckets[0].Metrics.RequestCount)
 	require.False(t, byID[empty].HasTraffic)
 	require.Empty(t, byID[empty].Model)
+	require.Nil(t, byID[empty].GroupSuccessRate)
 	require.True(t, byID[failures].HasTraffic)
 	require.False(t, byID[failures].HasCacheSamples)
+	require.NotNil(t, byID[failures].GroupSuccessRate)
+	require.Zero(t, *byID[failures].GroupSuccessRate)
 	require.Equal(t, "critical", byID[failures].Buckets[0].Health.ErrorRate)
 	admin, err := svc.GroupCards(context.Background(), filter, true)
 	require.NoError(t, err)
 	for _, card := range admin.Items {
 		if *card.GroupID == group {
-			require.Equal(t, int64(10), card.Metrics.RequestCount)
-			require.Equal(t, int64(20), card.Buckets[0].Metrics.RequestCount)
+			require.Equal(t, int64(3), card.Metrics.RequestCount)
+			require.Equal(t, int64(3004), card.Buckets[0].Metrics.RequestCount)
+			require.Equal(t, byID[group].GroupSuccessRate, card.GroupSuccessRate)
 		}
 	}
 }

@@ -10,9 +10,10 @@ import (
 // Presence flags survive volume redaction without exposing absolute counts.
 type ChannelMonitorV2GroupCard struct {
 	ChannelMonitorV2MatrixRow
-	HasTraffic      bool                               `json:"has_traffic"`
-	HasCacheSamples bool                               `json:"has_cache_samples"`
-	ProbeHistory    []ChannelMonitorV2ProbeObservation `json:"probe_history,omitempty"`
+	GroupSuccessRate *float64                           `json:"group_success_rate"`
+	HasTraffic       bool                               `json:"has_traffic"`
+	HasCacheSamples  bool                               `json:"has_cache_samples"`
+	ProbeHistory     []ChannelMonitorV2ProbeObservation `json:"probe_history,omitempty"`
 }
 
 type ChannelMonitorV2GroupCards struct {
@@ -106,13 +107,22 @@ func selectChannelMonitorV2GroupCards(matrix *ChannelMonitorV2Matrix) *ChannelMo
 		}
 		history := matrix.HistoryByGroup[*row.GroupID]
 		row.Buckets = make([]ChannelMonitorV2TrendPoint, 0, len(history))
+		var successes, requests int64
 		for _, bucket := range history {
 			if bucket.Metrics.RequestCount > 0 {
 				row.Buckets = append(row.Buckets, bucket)
+				successes += bucket.Metrics.SuccessRequests
+				requests += bucket.Metrics.RequestCount
 			}
+		}
+		var groupSuccessRate *float64
+		if requests > 0 {
+			rate := float64(successes) / float64(requests)
+			groupSuccessRate = &rate
 		}
 		result.Items = append(result.Items, ChannelMonitorV2GroupCard{
 			ChannelMonitorV2MatrixRow: row,
+			GroupSuccessRate:          groupSuccessRate,
 			HasTraffic:                hasTraffic,
 			HasCacheSamples:           hasTraffic && row.Metrics.CacheRateDenominator > 0,
 		})
