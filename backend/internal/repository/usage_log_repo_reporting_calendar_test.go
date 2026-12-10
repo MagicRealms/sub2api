@@ -30,11 +30,12 @@ func TestReportingStatsUseBeijingRegardlessOfServerTimezone(t *testing.T) {
 	keys, err := repo.GetBatchAPIKeyUsageStats(ctx, []int64{7}, start, end)
 	require.NoError(t, err)
 	require.Equal(t, 1., keys[7].TodayActualCost)
-	mock.ExpectQuery(`(?s)FROM api_keys k LEFT JOIN usage_logs`).WithArgs(pq.Array([]int64{7}), today).
-		WillReturnRows(sqlmock.NewRows([]string{"id", "total", "today"}).AddRow(7, 3., 1.))
+	mock.ExpectQuery(`(?s)FROM api_keys k LEFT JOIN usage_logs`).WithArgs(pq.Array([]int64{7}), today, sqlmock.AnyArg(), sqlmock.AnyArg()).
+		WillReturnRows(sqlmock.NewRows([]string{"id", "total", "today", "last_30_days"}).AddRow(7, 3., 1., 2.))
 	displayed, err := repo.GetBatchAPIKeyDisplayUsageStats(ctx, []int64{7})
 	require.NoError(t, err)
 	require.Equal(t, 1., displayed[7].TodayActualCost)
+	require.Equal(t, new(2.), displayed[7].Last30DaysActualCost)
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 

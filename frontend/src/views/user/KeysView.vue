@@ -217,6 +217,17 @@
                 </button>
               </div>
               <div class="mt-0.5 flex items-center gap-1.5">
+                <span class="text-gray-500 dark:text-gray-400">{{ t('keys.last30Days') }}:</span>
+                <span
+                  v-if="usageLoading"
+                  class="inline-block h-3 w-14 animate-pulse rounded bg-gray-200 dark:bg-dark-600"
+                />
+                <span v-else-if="usageStats[row.id]?.last_30_days_actual_cost != null" class="font-medium text-gray-900 dark:text-white">
+                  ${{ usageStats[row.id].last_30_days_actual_cost?.toFixed(4) }}
+                </span>
+                <span v-else :title="t('usage.statsUnavailable')">—</span>
+              </div>
+              <div class="mt-0.5 flex items-center gap-1.5">
                 <span class="text-gray-500 dark:text-gray-400">{{ t('keys.total') }}:</span>
                 <span
                   v-if="usageLoading"

@@ -1163,21 +1163,26 @@ func (r *usageLogRepository) GetBatchAPIKeyDisplayUsageStats(ctx context.Context
 	if len(ids) == 0 {
 		return result, nil
 	}
+	now := time.Now()
 	rows, err := r.sql.QueryContext(ctx, `SELECT k.id,
  COALESCE(SUM(ul.actual_cost) FILTER (WHERE ul.created_at >= COALESCE(k.usage_total_reset_at, '-infinity'::timestamptz)), 0),
- COALESCE(SUM(ul.actual_cost) FILTER (WHERE ul.created_at >= GREATEST($2::timestamptz, COALESCE(k.usage_today_reset_at, '-infinity'::timestamptz))), 0)
+ COALESCE(SUM(ul.actual_cost) FILTER (WHERE ul.created_at >= GREATEST($2::timestamptz, COALESCE(k.usage_today_reset_at, '-infinity'::timestamptz))), 0),
+ COALESCE(SUM(ul.actual_cost) FILTER (WHERE ul.created_at >= $3::timestamptz AND ul.created_at < $4::timestamptz), 0)
  FROM api_keys k LEFT JOIN usage_logs ul ON ul.api_key_id = k.id
- AND ul.created_at >= LEAST(COALESCE(k.usage_total_reset_at, '-infinity'::timestamptz), GREATEST($2::timestamptz, COALESCE(k.usage_today_reset_at, '-infinity'::timestamptz)))
- WHERE k.id = ANY($1) AND k.deleted_at IS NULL GROUP BY k.id`, pq.Array(ids), usagestats.DashboardDay(time.Now()))
+ AND ul.created_at >= LEAST(COALESCE(k.usage_total_reset_at, '-infinity'::timestamptz),
+  GREATEST($2::timestamptz, COALESCE(k.usage_today_reset_at, '-infinity'::timestamptz)), $3::timestamptz)
+ WHERE k.id = ANY($1) AND k.deleted_at IS NULL GROUP BY k.id`, pq.Array(ids), usagestats.DashboardDay(now), now.Add(-30*24*time.Hour), now)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	for rows.Next() {
 		stat := &BatchAPIKeyUsageStats{}
-		if err := rows.Scan(&stat.APIKeyID, &stat.TotalActualCost, &stat.TodayActualCost); err != nil {
+		var last30DaysActualCost float64
+		if err := rows.Scan(&stat.APIKeyID, &stat.TotalActualCost, &stat.TodayActualCost, &last30DaysActualCost); err != nil {
 			return nil, err
 		}
+		stat.Last30DaysActualCost = &last30DaysActualCost
 		result[stat.APIKeyID] = stat
 	}
 	return result, rows.Err()

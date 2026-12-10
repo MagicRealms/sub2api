@@ -50,6 +50,7 @@ const messages: Record<string, string> = {
   'keys.group': 'Group',
   'keys.id': 'ID',
   'keys.currentConcurrency': 'Current Concurrency',
+  'keys.last30Days': 'Last 30d',
   'keys.lastUsedAt': 'Last Used',
   'keys.lastUsedIP': 'Last Used IP',
   'keys.rateLimitColumn': 'Rate Limit',
@@ -58,6 +59,8 @@ const messages: Record<string, string> = {
   'keys.status.expired': 'Expired',
   'keys.status.inactive': 'Inactive',
   'keys.status.quota_exhausted': 'Quota exhausted',
+  'keys.today': 'Today',
+  'keys.total': 'Total',
   'keys.usage': 'Usage',
 }
 
@@ -873,11 +876,14 @@ describe('user KeysView column settings', () => {
       expect(wrapper.find('[data-test="usage-pending"]').exists()).toBe(true)
 
       resolveUsage({
-        stats: { 1: { api_key_id: 1, today_actual_cost: 0.5, total_actual_cost: 12.25 } },
+        stats: { 1: { api_key_id: 1, today_actual_cost: 0.5, last_30_days_actual_cost: 6.75, total_actual_cost: 12.25 } },
       })
       await flushPromises()
       expect(wrapper.find('[data-test="usage-pending"]').exists()).toBe(false)
-      expect(wrapper.get('[data-test="usage"]').text()).toContain('$12.2500')
+      const usage = wrapper.get('[data-test="usage"]').text()
+      expect(usage).toMatch(/Today:\s*\$0\.5000/)
+      expect(usage).toMatch(/Last 30d:\s*\$6\.7500/)
+      expect(usage).toMatch(/Total:\s*\$12\.2500/)
     })
 
     it('stops showing usage placeholders when the usage request fails', async () => {
@@ -891,12 +897,13 @@ describe('user KeysView column settings', () => {
       expect(usage()).toContain('—')
 
       getDashboardApiKeysUsage.mockResolvedValueOnce({
-        stats: { 1: { api_key_id: 1, today_actual_cost: 0, total_actual_cost: 12 } },
+        stats: { 1: { api_key_id: 1, today_actual_cost: 0, last_30_days_actual_cost: 0, total_actual_cost: 12 } },
       })
       await wrapper.get('button[title="Refresh"]').trigger('click')
       await flushPromises()
-      expect(usage()).toContain('$0.0000')
-      expect(usage()).toContain('$12.0000')
+      expect(usage()).toMatch(/Today:\s*\$0\.0000/)
+      expect(usage()).toMatch(/Last 30d:\s*\$0\.0000/)
+      expect(usage()).toMatch(/Total:\s*\$12\.0000/)
 
       await wrapper.get('button[title="Refresh"]').trigger('click')
       await flushPromises()

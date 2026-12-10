@@ -327,9 +327,10 @@ type BatchUserUsageStats struct {
 
 // BatchAPIKeyUsageStats represents usage stats for a single API key
 type BatchAPIKeyUsageStats struct {
-	APIKeyID        int64   `json:"api_key_id"`
-	TodayActualCost float64 `json:"today_actual_cost"`
-	TotalActualCost float64 `json:"total_actual_cost"`
+	APIKeyID             int64    `json:"api_key_id"`
+	TodayActualCost      float64  `json:"today_actual_cost"`
+	TotalActualCost      float64  `json:"total_actual_cost"`
+	Last30DaysActualCost *float64 `json:"last_30_days_actual_cost,omitempty"`
 }
 
 // AccountUsageHistory represents daily usage history for an account
