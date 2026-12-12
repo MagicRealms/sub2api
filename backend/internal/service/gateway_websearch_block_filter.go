@@ -23,6 +23,16 @@ var (
 	patternWebSearchToolResult = []byte(`"web_search_tool_result"`)
 )
 
+func usesNativeDeepSeekAnthropicWebSearch(account *Account) bool {
+	if account == nil {
+		return false
+	}
+	if account.Platform == PlatformAnthropic {
+		return isDeepSeekAPIBaseURL(account.GetBaseURL())
+	}
+	return isDeepSeekAPIBaseURL(account.GetAnthropicProtocolBaseURL())
+}
+
 // FilterWebSearchHistoryBlocks removes web-search content blocks from
 // historical messages when the upstream cannot accept them:
 //
@@ -32,7 +42,7 @@ var (
 //     No upstream ever issued them, so clients replaying the conversation
 //     (e.g. Claude Code) poison every follow-up request. They are stripped
 //     for all upstreams.
-//  2. For passback-required upstreams (DeepSeek/Kimi/GLM …, see
+//  2. For passback-required upstreams without native web search (see
 //     ResolveThinkingProtocol) all server_tool_use / web_search_tool_result
 //     blocks are stripped: these upstreams only accept
 //     text/thinking/image/tool_use/tool_result and reject anything else with
@@ -43,12 +53,12 @@ var (
 // search context survives the strip. A message whose content would become
 // empty gets a placeholder text block (mirroring FilterThinkingBlocksForRetry).
 // Returns the original body unchanged when nothing needs stripping.
-func FilterWebSearchHistoryBlocks(body []byte, mappedModel string) []byte {
+func FilterWebSearchHistoryBlocks(body []byte, mappedModel string, account *Account) []byte {
 	if !bytes.Contains(body, patternServerToolUse) && !bytes.Contains(body, patternWebSearchToolResult) {
 		return body
 	}
 
-	stripAll := ResolveThinkingProtocol(mappedModel) == ThinkingProtocolPassbackRequired
+	stripAll := ResolveThinkingProtocol(mappedModel) == ThinkingProtocolPassbackRequired && !usesNativeDeepSeekAnthropicWebSearch(account)
 
 	jsonStr := *(*string)(unsafe.Pointer(&body))
 	msgsRes := gjson.Get(jsonStr, "messages")

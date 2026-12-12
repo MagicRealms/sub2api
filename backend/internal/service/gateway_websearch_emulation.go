@@ -49,7 +49,7 @@ func getWebSearchManager() *websearch.Manager {
 
 // shouldEmulateWebSearch checks whether a request should be intercepted.
 //
-// Judgment chain: manager exists → only web_search tool → global enabled → account/channel enabled.
+// Judgment chain: manager exists → only web_search tool → eligible upstream → global enabled → account/channel enabled.
 // Account-level mode: "enabled" (force on), "disabled" (force off), "default" (follow channel).
 func (s *GatewayService) shouldEmulateWebSearch(ctx context.Context, account *Account, groupID *int64, body []byte) bool {
 	return shouldEmulateWebSearchFor(ctx, s.settingService, s.channelService, account, groupID, body)
@@ -69,7 +69,7 @@ func shouldEmulateWebSearchFor(
 	if account.Platform == PlatformOpenAI && account.Type != AccountTypeAPIKey {
 		return false
 	}
-	if !isOnlyWebSearchToolInBody(body) {
+	if !isOnlyWebSearchToolInBody(body) || targetsDeepSeekAPIHost(account) || usesNativeDeepSeekAnthropicWebSearch(account) {
 		return false
 	}
 	if !settingService.IsWebSearchEmulationEnabled(ctx) {

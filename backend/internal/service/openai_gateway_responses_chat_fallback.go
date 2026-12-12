@@ -509,7 +509,11 @@ func targetsDeepSeekAPIHost(account *Account) bool {
 	if account.Platform == PlatformDeepseek {
 		return true
 	}
-	u, err := url.Parse(strings.TrimSpace(account.GetOpenAIBaseURL()))
+	return isDeepSeekAPIBaseURL(account.GetOpenAIBaseURL())
+}
+
+func isDeepSeekAPIBaseURL(baseURL string) bool {
+	u, err := url.Parse(strings.TrimSpace(baseURL))
 	if err != nil {
 		return false
 	}

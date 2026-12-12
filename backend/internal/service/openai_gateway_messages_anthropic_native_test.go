@@ -83,6 +83,33 @@ data: {"type":"message_stop"}
 	}
 }
 
+func TestNativeAnthropicDeepSeekPreservesNativeWebSearchHistory(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	body := []byte(`{"model":"deepseek-v4-pro","max_tokens":32,"tools":[{"type":"web_search_20250305","name":"web_search","max_uses":1}],"messages":[
+		{"role":"user","content":"Search for the weather"},
+		{"role":"assistant","content":[
+			{"type":"server_tool_use","id":"srvtoolu_ws_legacy","name":"web_search","input":{"query":"weather"}},
+			{"type":"web_search_tool_result","tool_use_id":"srvtoolu_ws_legacy","content":[]},
+			{"type":"text","text":"Earlier results"}]},
+		{"role":"user","content":"Search again"},
+		{"role":"assistant","content":[
+			{"type":"server_tool_use","id":"srvtool_123","name":"web_search","input":{"query":"weather"}},
+			{"type":"web_search_tool_result","tool_use_id":"srvtool_123","content":[]},
+			{"type":"text","text":"Updated results"}]},
+		{"role":"user","content":"Summarize the sources"}]}`)
+	upstream := &httpUpstreamRecorder{resp: nativeAnthropicBufferedResponse()}
+	svc := &OpenAIGatewayService{cfg: rawChatCompletionsTestConfig(), httpUpstream: upstream}
+	account := adaptiveProtocolTestAccount(PlatformDeepseek, nil)
+
+	_, err := svc.ForwardAsAnthropic(context.Background(), adaptiveProtocolTestContext("/v1/messages", body), account, body, "", "")
+	require.NoError(t, err)
+	require.Equal(t, DefaultDeepseekAnthropicBaseURL+"/v1/messages", upstream.lastReq.URL.String())
+	require.JSONEq(t, gjson.GetBytes(body, "tools").Raw, gjson.GetBytes(upstream.lastBody, "tools").Raw)
+	require.JSONEq(t, gjson.GetBytes(body, "messages.3.content").Raw, gjson.GetBytes(upstream.lastBody, "messages.3.content").Raw)
+	require.NotContains(t, string(upstream.lastBody), "srvtoolu_ws_legacy")
+	require.Equal(t, "Earlier results", gjson.GetBytes(upstream.lastBody, "messages.1.content.0.text").String())
+}
+
 func TestNativeAnthropicPassthroughRecordsOutputConfigEffort(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	body := []byte(`{"model":"k3","max_tokens":32,"stream":false,` +

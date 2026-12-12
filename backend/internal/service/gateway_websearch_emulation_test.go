@@ -379,7 +379,7 @@ func TestShouldEmulateWebSearch_DefaultMode_NilChannelService(t *testing.T) {
 	require.False(t, svc.shouldEmulateWebSearch(context.Background(), account, &groupID, webSearchToolBody))
 }
 
-func TestShouldEmulateWebSearchFor_OpenAIAPIKeyAccountEnabled(t *testing.T) {
+func TestShouldEmulateWebSearchFor_APIKeyAccount(t *testing.T) {
 	mgr := websearch.NewManager([]websearch.ProviderConfig{{Type: "brave", APIKey: "k"}}, nil)
 	SetWebSearchManager(mgr)
 	defer SetWebSearchManager(nil)
@@ -391,15 +391,24 @@ func TestShouldEmulateWebSearchFor_OpenAIAPIKeyAccountEnabled(t *testing.T) {
 	defer clearGlobalWebSearchConfig()
 
 	settingSvc := newSettingServiceForWebSearchTest(true)
-	account := &Account{
-		ID:       1,
-		Platform: PlatformOpenAI,
-		Type:     AccountTypeAPIKey,
-		Extra:    map[string]any{featureKeyWebSearchEmulation: WebSearchModeEnabled},
+	for platform, deepSeekBaseURL := range map[string]string{
+		PlatformOpenAI:    DefaultDeepseekBaseURL,
+		PlatformAnthropic: DefaultDeepseekAnthropicBaseURL,
+	} {
+		t.Run(platform, func(t *testing.T) {
+			account := &Account{
+				ID:       1,
+				Platform: platform,
+				Type:     AccountTypeAPIKey,
+				Extra:    map[string]any{featureKeyWebSearchEmulation: WebSearchModeEnabled},
+			}
+			groupID := int64(0)
+			require.True(t, shouldEmulateWebSearchFor(context.Background(), settingSvc, nil, account, &groupID, webSearchToolBody))
+			require.False(t, shouldEmulateWebSearchFor(context.Background(), settingSvc, nil, account, &groupID, nonWebSearchToolBody))
+			account.Credentials = map[string]any{"base_url": deepSeekBaseURL}
+			require.False(t, shouldEmulateWebSearchFor(context.Background(), settingSvc, nil, account, &groupID, webSearchToolBody))
+		})
 	}
-	groupID := int64(0)
-	require.True(t, shouldEmulateWebSearchFor(context.Background(), settingSvc, nil, account, &groupID, webSearchToolBody))
-	require.False(t, shouldEmulateWebSearchFor(context.Background(), settingSvc, nil, account, &groupID, nonWebSearchToolBody))
 }
 
 // Exercise the shared interception gate, including channel inheritance.
@@ -420,6 +429,7 @@ func TestShouldEmulateWebSearchFor_AccountChannelModes(t *testing.T) {
 	groupID := int64(42)
 	platforms := []string{
 		PlatformOpenAI, PlatformAnthropic, PlatformZhipu, PlatformCommandCode, PlatformOpenCodeGo, PlatformMiniMax,
+		PlatformDeepseek,
 	}
 	for _, platform := range platforms {
 		for _, accountType := range []string{AccountTypeAPIKey, AccountTypeOAuth, AccountTypeSetupToken} {
@@ -441,7 +451,9 @@ func TestShouldEmulateWebSearchFor_AccountChannelModes(t *testing.T) {
 							},
 						})
 						want := channelEnabled
-						if accountType == AccountTypeAPIKey {
+						if platform == PlatformDeepseek {
+							want = false
+						} else if accountType == AccountTypeAPIKey {
 							switch mode {
 							case WebSearchModeEnabled:
 								want = true

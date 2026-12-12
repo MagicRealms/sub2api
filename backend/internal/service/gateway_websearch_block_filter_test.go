@@ -42,7 +42,7 @@ func collectContentTypes(t *testing.T, body []byte) []string {
 }
 
 func TestFilterWebSearchHistoryBlocks_StripsEmulatedBlocksForAnthropicStrict(t *testing.T) {
-	out := FilterWebSearchHistoryBlocks([]byte(emulatedWebSearchBody), "claude-sonnet-4-6")
+	out := FilterWebSearchHistoryBlocks([]byte(emulatedWebSearchBody), "claude-sonnet-4-6", nil)
 
 	require.Equal(t, []string{"text", "text", "text"}, collectContentTypes(t, out))
 	// The emulated text summary must survive so the search context is preserved.
@@ -53,15 +53,28 @@ func TestFilterWebSearchHistoryBlocks_StripsEmulatedBlocksForAnthropicStrict(t *
 
 func TestFilterWebSearchHistoryBlocks_KeepsGenuineBlocksForAnthropicStrict(t *testing.T) {
 	body := []byte(genuineWebSearchBody)
-	out := FilterWebSearchHistoryBlocks(body, "claude-sonnet-4-6")
+	out := FilterWebSearchHistoryBlocks(body, "claude-sonnet-4-6", nil)
 
 	require.Equal(t, string(body), string(out))
+}
+
+func TestFilterWebSearchHistoryBlocks_KeepsGenuineBlocksForDirectDeepSeek(t *testing.T) {
+	account := &Account{
+		Platform: PlatformAnthropic, Type: AccountTypeAPIKey,
+		Credentials: map[string]any{"base_url": DefaultDeepseekAnthropicBaseURL},
+	}
+	body := []byte(genuineWebSearchBody)
+	require.Equal(t, body, FilterWebSearchHistoryBlocks(body, "deepseek-v4-pro", account))
+
+	account.Credentials["base_url"] = "https://relay.example/anthropic"
+	out := FilterWebSearchHistoryBlocks(body, "deepseek-v4-pro", account)
+	require.Equal(t, []string{"text", "text"}, collectContentTypes(t, out))
 }
 
 func TestFilterWebSearchHistoryBlocks_StripsAllBlocksForPassbackRequired(t *testing.T) {
 	// GLM only accepts text/thinking/image/tool_use/tool_result and rejects
 	// server_tool_use with 400, so genuine blocks must be stripped as well.
-	out := FilterWebSearchHistoryBlocks([]byte(genuineWebSearchBody), "glm-4.7")
+	out := FilterWebSearchHistoryBlocks([]byte(genuineWebSearchBody), "glm-4.7", nil)
 
 	require.Equal(t, []string{"text", "text"}, collectContentTypes(t, out))
 	require.NotContains(t, string(out), "server_tool_use")
@@ -70,7 +83,7 @@ func TestFilterWebSearchHistoryBlocks_StripsAllBlocksForPassbackRequired(t *test
 }
 
 func TestFilterWebSearchHistoryBlocks_StripsEmulatedBlocksForUnknownModel(t *testing.T) {
-	out := FilterWebSearchHistoryBlocks([]byte(emulatedWebSearchBody), "totally-unknown-model")
+	out := FilterWebSearchHistoryBlocks([]byte(emulatedWebSearchBody), "totally-unknown-model", nil)
 
 	require.Equal(t, []string{"text", "text", "text"}, collectContentTypes(t, out))
 	require.NotContains(t, string(out), "srvtoolu_ws_")
@@ -78,14 +91,14 @@ func TestFilterWebSearchHistoryBlocks_StripsEmulatedBlocksForUnknownModel(t *tes
 
 func TestFilterWebSearchHistoryBlocks_KeepsGenuineBlocksForUnknownModel(t *testing.T) {
 	body := []byte(genuineWebSearchBody)
-	out := FilterWebSearchHistoryBlocks(body, "totally-unknown-model")
+	out := FilterWebSearchHistoryBlocks(body, "totally-unknown-model", nil)
 
 	require.Equal(t, string(body), string(out))
 }
 
 func TestFilterWebSearchHistoryBlocks_NoWebSearchBlocksFastPath(t *testing.T) {
 	body := []byte(`{"model":"claude-sonnet-4-6","messages":[{"role":"user","content":[{"type":"text","text":"hi"}]}]}`)
-	out := FilterWebSearchHistoryBlocks(body, "claude-sonnet-4-6")
+	out := FilterWebSearchHistoryBlocks(body, "claude-sonnet-4-6", nil)
 
 	require.Equal(t, string(body), string(out))
 }
@@ -97,7 +110,7 @@ func TestFilterWebSearchHistoryBlocks_EmptiedMessageGetsPlaceholder(t *testing.T
 		`{"type":"server_tool_use","id":"srvtoolu_01X","name":"web_search","input":{"query":"q"}},` +
 		`{"type":"web_search_tool_result","tool_use_id":"srvtoolu_01X","content":[]}]}]}`)
 
-	out := FilterWebSearchHistoryBlocks(body, "glm-4.7")
+	out := FilterWebSearchHistoryBlocks(body, "glm-4.7", nil)
 
 	msgs := gjson.GetBytes(out, "messages").Array()
 	require.Len(t, msgs, 2)
@@ -114,14 +127,14 @@ func TestFilterWebSearchHistoryBlocks_StringContentUntouched(t *testing.T) {
 	body := []byte(`{"model":"claude-sonnet-4-6","messages":[` +
 		`{"role":"user","content":"please explain \"server_tool_use\" blocks"}]}`)
 
-	out := FilterWebSearchHistoryBlocks(body, "claude-sonnet-4-6")
+	out := FilterWebSearchHistoryBlocks(body, "claude-sonnet-4-6", nil)
 
 	require.Equal(t, string(body), string(out))
 }
 
 func TestFilterWebSearchHistoryBlocks_InvalidMessagesUnchanged(t *testing.T) {
 	body := []byte(`{"model":"claude-sonnet-4-6","messages":"server_tool_use"}`)
-	out := FilterWebSearchHistoryBlocks(body, "claude-sonnet-4-6")
+	out := FilterWebSearchHistoryBlocks(body, "claude-sonnet-4-6", nil)
 
 	require.Equal(t, string(body), string(out))
 }
@@ -134,7 +147,7 @@ func TestFilterWebSearchHistoryBlocks_PreservesOtherToolBlocks(t *testing.T) {
 		`{"type":"text","text":"result"}]},` +
 		`{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_01A","content":"sunny"}]}]}`)
 
-	out := FilterWebSearchHistoryBlocks(body, "glm-4.7")
+	out := FilterWebSearchHistoryBlocks(body, "glm-4.7", nil)
 
 	require.Equal(t, []string{"tool_use", "text", "tool_result"}, collectContentTypes(t, out))
 }
