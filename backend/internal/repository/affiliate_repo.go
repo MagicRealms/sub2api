@@ -555,7 +555,13 @@ WHERE operation_id = $1`, operationID, userID, amount)
 	return result, nil
 }
 
-func (r *affiliateRepository) ListInvitees(ctx context.Context, inviterID int64, limit int) ([]service.AffiliateInvitee, error) {
+const affiliateLedgerFundingJoin = `
+LEFT JOIN affiliate_funding_lots lot
+       ON lot.inviter_id = ual.user_id AND lot.invitee_id = ual.source_user_id
+      AND lot.source_kind = ual.rebate_source
+      AND lot.source_id = COALESCE(ual.source_order_id, ual.source_redeem_code_id)`
+
+func (r *affiliateRepository) ListInvitees(ctx context.Context, inviterID int64, limit, offset int) ([]service.AffiliateInvitee, error) {
 	if limit <= 0 {
 		limit = 100
 	}
@@ -564,18 +570,21 @@ func (r *affiliateRepository) ListInvitees(ctx context.Context, inviterID int64,
 SELECT ua.user_id,
        COALESCE(u.email, ''),
        COALESCE(u.username, ''),
-       ua.created_at,
-       COALESCE(SUM(ual.amount), 0)::double precision AS total_rebate
-FROM user_affiliates ua
-LEFT JOIN users u ON u.id = ua.user_id
+       u.created_at,
+       COALESCE(SUM(ual.amount), 0)::double precision AS total_rebate,
+       COALESCE(SUM(CASE WHEN ual.action <> 'accrue' THEN 0
+                         WHEN lot.id IS NOT NULL AND lot.unlocked_at IS NULL THEN lot.net_rebate
+                         WHEN ual.frozen_until IS NOT NULL THEN ual.amount ELSE 0 END), 0)::double precision
+FROM (SELECT user_id, created_at FROM user_affiliates WHERE inviter_id = $1
+      ORDER BY created_at DESC, user_id DESC LIMIT $2 OFFSET $3) ua
+JOIN users u ON u.id = ua.user_id
 LEFT JOIN user_affiliate_ledger ual
        ON ual.user_id = $1
       AND ual.source_user_id = ua.user_id
       AND ual.action IN ('accrue', 'rebate_reversal')
-WHERE ua.inviter_id = $1
-GROUP BY ua.user_id, u.email, u.username, ua.created_at
-ORDER BY ua.created_at DESC
-LIMIT $2`, inviterID, limit)
+`+affiliateLedgerFundingJoin+`
+GROUP BY ua.user_id, u.email, u.username, ua.created_at, u.created_at
+ORDER BY ua.created_at DESC, ua.user_id DESC`, inviterID, limit, offset)
 	if err != nil {
 		return nil, err
 	}
@@ -585,9 +594,10 @@ LIMIT $2`, inviterID, limit)
 	for rows.Next() {
 		var item service.AffiliateInvitee
 		var createdAt time.Time
-		if err := rows.Scan(&item.UserID, &item.Email, &item.Username, &createdAt, &item.TotalRebate); err != nil {
+		if err := rows.Scan(&item.UserID, &item.Email, &item.Username, &createdAt, &item.TotalRebate, &item.PendingRebate); err != nil {
 			return nil, err
 		}
+		item.UnlockedRebate = math.Round((item.TotalRebate-item.PendingRebate)*1e8) / 1e8
 		item.CreatedAt = &createdAt
 		invitees = append(invitees, item)
 	}
@@ -595,6 +605,59 @@ LIMIT $2`, inviterID, limit)
 		return nil, err
 	}
 	return invitees, nil
+}
+
+func (r *affiliateRepository) ListUserAffiliateLedger(ctx context.Context, inviterID int64, transfers bool, limit, offset int) ([]service.AffiliateLedgerItem, error) {
+	client := clientFromContext(ctx, r.client)
+	query := `
+SELECT ual.action, ual.created_at, COALESCE(friend.email, ''),
+       COALESCE(ual.rebate_source, CASE WHEN ual.source_order_id IS NOT NULL THEN 'order' ELSE 'legacy' END),
+       COALESCE(lot.net_principal, ual.rebate_base_amount), lot.rate_percent,
+       COALESCE(lot.net_rebate, ual.amount),
+       CASE WHEN lot.net_principal = 0 THEN 'refunded'
+            WHEN lot.id IS NOT NULL AND lot.unlocked_at IS NULL THEN 'pending'
+            WHEN ual.frozen_until IS NOT NULL THEN 'pending'
+            ELSE 'unlocked' END,
+       lot.unlock_percent,
+       CASE WHEN lot.net_principal > 0 AND lot.unlocked_at IS NOT NULL THEN 100
+            WHEN lot.net_principal > 0 AND lot.unlock_percent > 0
+            THEN LEAST(99, FLOOR(lot.consumed * 10000 / (lot.net_principal * lot.unlock_percent)))::int END,
+       ual.frozen_until, lot.unlocked_at, lot.refunded_at,
+       CASE WHEN lot.refunded_at IS NOT NULL THEN lot.principal END,
+       CASE WHEN lot.refunded_at IS NOT NULL THEN lot.original_rebate END,
+       COALESCE(lot.original_rebate < ROUND(lot.principal * lot.rate_percent / 100, 8), false)
+FROM (SELECT * FROM user_affiliate_ledger WHERE user_id = $1 AND action = 'accrue'
+      ORDER BY created_at DESC, id DESC LIMIT $2 OFFSET $3) ual
+LEFT JOIN users friend ON friend.id = ual.source_user_id AND friend.deleted_at IS NULL
+` + affiliateLedgerFundingJoin + `
+ORDER BY ual.created_at DESC, ual.id DESC`
+	if transfers {
+		query = `SELECT action, created_at, amount FROM user_affiliate_ledger
+WHERE user_id = $1 AND action IN ('transfer', 'withdraw')
+ORDER BY created_at DESC, id DESC LIMIT $2 OFFSET $3`
+	}
+	rows, err := client.QueryContext(ctx, query, inviterID, limit, offset)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	items := make([]service.AffiliateLedgerItem, 0)
+	for rows.Next() {
+		var item service.AffiliateLedgerItem
+		if transfers {
+			err = rows.Scan(&item.Action, &item.CreatedAt, &item.Amount)
+			item.Status = "completed"
+		} else {
+			err = rows.Scan(&item.Action, &item.CreatedAt, &item.Friend, &item.Source, &item.Principal, &item.Rate,
+				&item.Amount, &item.Status, &item.UnlockPercent, &item.Progress, &item.FrozenUntil, &item.UnlockedAt,
+				&item.RefundedAt, &item.OriginalPrincipal, &item.OriginalAmount, &item.Capped)
+		}
+		if err != nil {
+			return nil, err
+		}
+		items = append(items, item)
+	}
+	return items, rows.Err()
 }
 
 func (r *affiliateRepository) ListAffiliateInviteRecords(ctx context.Context, filter service.AffiliateRecordFilter) ([]service.AffiliateInviteRecord, int64, error) {

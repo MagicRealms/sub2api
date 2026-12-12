@@ -63,6 +63,11 @@ const routes: RouteRecordRaw[] = [
     }
   },
   {
+    path: '/i/:code([A-Za-z0-9_-]{4,32})',
+    redirect: to => ({ path: '/register', query: { aff: String(to.params.code) } }),
+    meta: { requiresAuth: false },
+  },
+  {
     path: '/register',
     name: 'Register',
     component: () => import('@/views/auth/RegisterView.vue'),

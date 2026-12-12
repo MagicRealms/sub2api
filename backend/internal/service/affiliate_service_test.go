@@ -253,6 +253,21 @@ func TestAdminWithdrawQuota_RoundsAmountToLedgerPrecision(t *testing.T) {
 
 // TestAdminWithdrawQuota_PropagatesRepositoryErrors 验证额度不足与同键不同参数
 // 由仓储判定，服务层原样返回，前端据错误码提示。
+func TestAffiliateHistoryRejectsInvalidQueries(t *testing.T) {
+	svc := &AffiliateService{repo: &affiliateWithdrawRepoStub{}}
+	for _, query := range []struct {
+		id         int64
+		kind       string
+		page, size int
+	}{
+		{0, "rebates", 1, 10}, {1, "invalid", 1, 10}, {1, "transfers", 0, 10},
+		{1, "invitees", 1, 101}, {1, "rebates", 1000001, 1},
+	} {
+		_, err := svc.GetAffiliateHistory(context.Background(), query.id, query.kind, query.page, query.size)
+		require.Error(t, err)
+	}
+}
+
 func TestAdminWithdrawQuota_PropagatesRepositoryErrors(t *testing.T) {
 	t.Parallel()
 	for _, want := range []error{ErrAffiliateQuotaInsufficient, ErrIdempotencyKeyConflict} {

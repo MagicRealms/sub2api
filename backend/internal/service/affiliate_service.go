@@ -84,27 +84,36 @@ type AffiliateSummary struct {
 }
 
 type AffiliateInvitee struct {
-	UserID      int64      `json:"user_id"`
-	Email       string     `json:"email"`
-	Username    string     `json:"username"`
-	CreatedAt   *time.Time `json:"created_at,omitempty"`
-	TotalRebate float64    `json:"total_rebate"`
+	UserID         int64      `json:"user_id"`
+	Email          string     `json:"email"`
+	Username       string     `json:"username"`
+	CreatedAt      *time.Time `json:"created_at,omitempty"`
+	TotalRebate    float64    `json:"total_rebate"`
+	PendingRebate  float64    `json:"pending_rebate"`
+	UnlockedRebate float64    `json:"unlocked_rebate"`
 }
 
 type AffiliateDetail struct {
-	UserID                     int64                `json:"user_id"`
-	AffCode                    string               `json:"aff_code"`
-	InviterID                  *int64               `json:"inviter_id,omitempty"`
-	AffCount                   int                  `json:"aff_count"`
-	AffQuota                   float64              `json:"aff_quota"`
-	AffFrozenQuota             float64              `json:"aff_frozen_quota"`
-	AffHistoryQuota            float64              `json:"aff_history_quota"`
-	TransferFrozen             bool                 `json:"transfer_frozen"`
-	EffectiveRebateRatePercent float64              `json:"effective_rebate_rate_percent"`
-	QualifiedPrincipal         float64              `json:"qualified_principal"`
-	NextTier                   *AffiliateRebateTier `json:"next_tier,omitempty"`
-	ConsumptionUnlock          bool                 `json:"consumption_unlock"`
-	Invitees                   []AffiliateInvitee   `json:"invitees"`
+	UserID                     int64                 `json:"user_id"`
+	AffCode                    string                `json:"aff_code"`
+	InviterID                  *int64                `json:"inviter_id,omitempty"`
+	AffCount                   int                   `json:"aff_count"`
+	AffQuota                   float64               `json:"aff_quota"`
+	AffFrozenQuota             float64               `json:"aff_frozen_quota"`
+	AffHistoryQuota            float64               `json:"aff_history_quota"`
+	TransferFrozen             bool                  `json:"transfer_frozen"`
+	EffectiveRebateRatePercent float64               `json:"effective_rebate_rate_percent"`
+	QualifiedPrincipal         float64               `json:"qualified_principal"`
+	NextTier                   *AffiliateRebateTier  `json:"next_tier,omitempty"`
+	ConsumptionUnlock          bool                  `json:"consumption_unlock"`
+	UnlockPercent              *float64              `json:"unlock_percent"`
+	FreezeHours                int                   `json:"freeze_hours"`
+	BaseRate                   float64               `json:"base_rate"`
+	CustomRate                 bool                  `json:"custom_rate"`
+	Tiers                      []AffiliateRebateTier `json:"tiers"`
+	DurationDays               int                   `json:"duration_days"`
+	PerInviteeCap              float64               `json:"per_invitee_cap"`
+	Invitees                   []AffiliateInvitee    `json:"invitees"`
 }
 
 type AffiliateAccrualSource struct {
@@ -126,7 +135,8 @@ type AffiliateRepository interface {
 	ThawFrozenQuota(ctx context.Context, userID int64) (float64, error)
 	TransferQuotaToBalance(ctx context.Context, userID int64) (float64, float64, error)
 	WithdrawQuota(ctx context.Context, userID int64, amount float64, operationID string) (*AffiliateWithdrawResult, error)
-	ListInvitees(ctx context.Context, inviterID int64, limit int) ([]AffiliateInvitee, error)
+	ListInvitees(ctx context.Context, inviterID int64, limit, offset int) ([]AffiliateInvitee, error)
+	ListUserAffiliateLedger(ctx context.Context, inviterID int64, transfers bool, limit, offset int) ([]AffiliateLedgerItem, error)
 
 	// 管理端：用户级专属配置
 	UpdateUserAffCode(ctx context.Context, userID int64, newCode string) error
@@ -297,7 +307,7 @@ func (s *AffiliateService) GetAffiliateDetail(ctx context.Context, userID int64)
 	if err != nil {
 		return nil, err
 	}
-	invitees, err := s.listInvitees(ctx, userID)
+	invitees, err := s.listInvitees(ctx, userID, affiliateInviteesLimit, 0)
 	if err != nil {
 		return nil, err
 	}
@@ -315,7 +325,7 @@ func (s *AffiliateService) GetAffiliateDetail(ctx context.Context, userID int64)
 		}
 	}
 	rate := resolveRebateRatePercent(summary.AffRebateRatePercent, policy.Rate(baseRate, summary.QualifiedPrincipal))
-	return &AffiliateDetail{
+	detail := &AffiliateDetail{
 		UserID:                     summary.UserID,
 		AffCode:                    summary.AffCode,
 		InviterID:                  summary.InviterID,
@@ -328,8 +338,20 @@ func (s *AffiliateService) GetAffiliateDetail(ctx context.Context, userID int64)
 		QualifiedPrincipal:         summary.QualifiedPrincipal,
 		NextTier:                   nextTier,
 		ConsumptionUnlock:          policy.UnlockPercent != nil,
+		UnlockPercent:              policy.UnlockPercent,
+		BaseRate:                   baseRate,
+		CustomRate:                 summary.AffRebateRatePercent != nil,
+		Tiers:                      policy.Tiers,
 		Invitees:                   invitees,
-	}, nil
+	}
+	if s.settingService != nil {
+		if policy.UnlockPercent == nil {
+			detail.FreezeHours = s.settingService.GetAffiliateRebateFreezeHours(ctx)
+		}
+		detail.DurationDays = s.settingService.GetAffiliateRebateDurationDays(ctx)
+		detail.PerInviteeCap = s.settingService.GetAffiliateRebatePerInviteeCap(ctx)
+	}
+	return detail, nil
 }
 
 func (s *AffiliateService) BindInviterByCode(ctx context.Context, userID int64, rawCode string) error {
@@ -496,16 +518,17 @@ func (s *AffiliateService) AdminSetUserTransferFrozen(ctx context.Context, userI
 	return s.repo.SetUserTransferFrozen(ctx, userID, frozen)
 }
 
-func (s *AffiliateService) listInvitees(ctx context.Context, inviterID int64) ([]AffiliateInvitee, error) {
+func (s *AffiliateService) listInvitees(ctx context.Context, inviterID int64, limit, offset int) ([]AffiliateInvitee, error) {
 	if s == nil || s.repo == nil {
 		return nil, infraerrors.ServiceUnavailable("SERVICE_UNAVAILABLE", "affiliate service unavailable")
 	}
-	invitees, err := s.repo.ListInvitees(ctx, inviterID, affiliateInviteesLimit)
+	invitees, err := s.repo.ListInvitees(ctx, inviterID, limit, offset)
 	if err != nil {
 		return nil, err
 	}
 	for i := range invitees {
 		invitees[i].Email = maskEmail(invitees[i].Email)
+		invitees[i].Username = maskAffiliateName(invitees[i].Username)
 	}
 	return invitees, nil
 }

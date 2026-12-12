@@ -415,7 +415,11 @@ func (r *oauthEmailAffiliateRepoStub) WithdrawQuota(context.Context, int64, floa
 	panic("unexpected WithdrawQuota call")
 }
 
-func (r *oauthEmailAffiliateRepoStub) ListInvitees(context.Context, int64, int) ([]service.AffiliateInvitee, error) {
+func (r *oauthEmailAffiliateRepoStub) ListUserAffiliateLedger(context.Context, int64, bool, int, int) ([]service.AffiliateLedgerItem, error) {
+	panic("unexpected ListUserAffiliateLedger call")
+}
+
+func (r *oauthEmailAffiliateRepoStub) ListInvitees(context.Context, int64, int, int) ([]service.AffiliateInvitee, error) {
 	panic("unexpected ListInvitees call")
 }
 

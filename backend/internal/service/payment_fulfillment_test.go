@@ -160,7 +160,11 @@ func (r *paymentFulfillmentAffiliateRepoStub) WithdrawQuota(context.Context, int
 	panic("unexpected WithdrawQuota call")
 }
 
-func (r *paymentFulfillmentAffiliateRepoStub) ListInvitees(context.Context, int64, int) ([]AffiliateInvitee, error) {
+func (r *paymentFulfillmentAffiliateRepoStub) ListUserAffiliateLedger(context.Context, int64, bool, int, int) ([]AffiliateLedgerItem, error) {
+	panic("unexpected ListUserAffiliateLedger call")
+}
+
+func (r *paymentFulfillmentAffiliateRepoStub) ListInvitees(context.Context, int64, int, int) ([]AffiliateInvitee, error) {
 	panic("unexpected ListInvitees call")
 }
 

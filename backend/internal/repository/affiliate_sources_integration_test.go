@@ -171,6 +171,12 @@ func TestAffiliateEligibleBalanceSourcesAreAtomic(t *testing.T) {
 	require.Equal(t, "balance_redeem", entries[0].RebateSource)
 	require.Equal(t, code.ID, *entries[0].SourceRedeemCodeID)
 	require.Equal(t, 100.0, *entries[0].RebateBaseAmount)
+	history, err := affiliate.GetAffiliateHistory(ctx, inviter.ID, "rebates", 1, 10)
+	require.NoError(t, err)
+	require.Len(t, history.Records, 1)
+	require.Equal(t, 100.0, *history.Records[0].Principal)
+	require.Nil(t, history.Records[0].Rate)
+	require.Nil(t, history.Records[0].Progress)
 	rejected := service.NewAffiliateService(rejectedAffiliateAccrualRepository{repo}, settings, nil, nil)
 	badRedeem := service.NewRedeemService(codes, users, nil, nil, nil, client, nil, rejected)
 	codeB := &service.RedeemCode{Code: code.Code + "-second", Type: service.RedeemTypeBalance, Value: 50, Status: service.StatusUnused}

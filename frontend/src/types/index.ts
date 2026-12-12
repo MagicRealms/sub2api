@@ -151,6 +151,35 @@ export interface AffiliateInvitee {
   username: string
   created_at?: string
   total_rebate: number
+  pending_rebate: number
+  unlocked_rebate: number
+}
+
+export type AffiliateHistoryKind = 'rebates' | 'invitees' | 'transfers'
+
+export interface AffiliateLedgerItem {
+  action: 'accrue' | 'transfer' | 'withdraw'
+  source?: string
+  friend?: string
+  principal?: number
+  rate?: number
+  amount: number
+  status: 'pending' | 'unlocked' | 'refunded' | 'completed'
+  created_at: string
+  unlock_percent?: number
+  progress?: number
+  frozen_until?: string
+  unlocked_at?: string
+  refunded_at?: string
+  original_principal?: number
+  original_amount?: number
+  capped?: boolean
+}
+
+export interface AffiliateHistory {
+  records: AffiliateLedgerItem[]
+  invitees: AffiliateInvitee[]
+  has_more: boolean
 }
 
 export interface AffiliateRebateTier {
@@ -176,6 +205,13 @@ export interface UserAffiliateDetail {
   qualified_principal?: number
   next_tier?: AffiliateRebateTier
   consumption_unlock?: boolean
+  unlock_percent: number | null
+  freeze_hours: number
+  duration_days: number
+  per_invitee_cap: number
+  base_rate: number
+  custom_rate: boolean
+  tiers: AffiliateRebateTier[] | null
   invitees: AffiliateInvitee[]
 }
 

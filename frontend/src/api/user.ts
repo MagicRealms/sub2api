@@ -15,6 +15,8 @@ import type {
   NotifyEmailEntry,
   UserAuthProvider,
   UserAffiliateDetail,
+  AffiliateHistory,
+  AffiliateHistoryKind,
   AffiliateTransferResponse,
   PlatformQuotasResponse,
 } from '@/types'
@@ -181,6 +183,13 @@ export async function getAffiliateDetail(): Promise<UserAffiliateDetail> {
   return data
 }
 
+export async function getAffiliateHistory(kind: AffiliateHistoryKind, page: number, signal?: AbortSignal): Promise<AffiliateHistory> {
+  const { data } = await apiClient.get<AffiliateHistory>('/user/aff/records', {
+    params: { kind, page, page_size: 10 }, signal,
+  })
+  return data
+}
+
 export async function transferAffiliateQuota(): Promise<AffiliateTransferResponse> {
   const { data } = await apiClient.post<AffiliateTransferResponse>('/user/aff/transfer')
   return data
@@ -208,6 +217,7 @@ export const userAPI = {
   buildOAuthBindingStartURL,
   startOAuthBinding,
   getAffiliateDetail,
+  getAffiliateHistory,
   transferAffiliateQuota,
   getMyPlatformQuotas,
 }
