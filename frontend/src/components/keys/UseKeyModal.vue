@@ -58,6 +58,21 @@
           </nav>
         </div>
 
+        <section
+          v-if="activeClientTab === 'zcode' && zcodeConnection"
+          data-testid="zcode-config"
+          class="space-y-3 rounded-lg border border-gray-200 p-4 dark:border-dark-700"
+        >
+          <p class="text-sm text-gray-700 dark:text-gray-200">
+            {{ t('usageGuide.zcode.apiFormat') }}: <strong>{{ zcodeConnection.format }}</strong>
+          </p>
+          <GuideCodeBlock label="Base URL" :code="zcodeConnection.baseUrl" />
+          <button type="button" class="btn btn-secondary" :disabled="!apiKey" @click="clipboardCopy(apiKey)">
+            {{ t('keys.useKeyModal.zcode.copyKey') }}
+          </button>
+          <p class="text-sm text-gray-500 dark:text-gray-400">{{ t('usageGuide.zcode.modelText') }}</p>
+        </section>
+
         <!-- Codex Authentication Mode -->
         <div
           v-if="showCodexAuthMode"
@@ -145,7 +160,7 @@
           <button v-if="openCodeCatalogError" type="button" class="btn btn-secondary ml-2" @click="loadOpenCodeCatalog">{{ t('keys.useKeyModal.codexModelCatalog.retry') }}</button>
         </div>
         <!-- Code Blocks (Stacked for multi-file platforms) -->
-        <div v-else class="space-y-4">
+        <div v-else-if="activeClientTab !== 'zcode'" class="space-y-4">
           <div
             v-for="(file, index) in currentFiles"
             :key="index"
@@ -282,12 +297,14 @@ import { ref, computed, h, watch, onUnmounted, type Component } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { saveAs } from 'file-saver'
 import BaseDialog from '@/components/common/BaseDialog.vue'
+import GuideCodeBlock from '@/components/common/GuideCodeBlock.vue'
 import Icon from '@/components/icons/Icon.vue'
 import { useClipboard } from '@/composables/useClipboard'
 import { buildCodexModelCatalogUrl, fetchCodexModelsManifest } from '@/api/codex'
 import { listTestModels, isTestChatModel } from '@/api/testCenter'
 import type { Group, GroupPlatform } from '@/types'
 import { buildCodexApiKeyAuthConfig } from '@/utils/codexAuthConfig'
+import { sanitizeUrl } from '@/utils/url'
 import {
   findCodexCatalogModel,
   formatCodexReasoningEffortTomlLine,
@@ -329,6 +346,26 @@ const supportsWebSocketExample = computed(() => !props.routeGroups?.length || se
 const effectivePlatform = computed(() => selectedRoute.value?.platform ?? props.platform)
 const effectiveClaudeCodeOnly = computed(() => selectedRoute.value ? Boolean(selectedRoute.value.claude_code_only) : props.claudeCodeOnly)
 const effectiveAllowMessagesDispatch = computed(() => selectedRoute.value ? Boolean(selectedRoute.value.allow_messages_dispatch) : props.allowMessagesDispatch)
+const zcodeConnection = computed(() => {
+  const platform = effectivePlatform.value
+  if (!platform || effectiveClaudeCodeOnly.value || platform === 'typesafe') return null
+
+  const url = new URL(sanitizeUrl(props.baseUrl) || window.location.origin)
+  const root = `${url.origin}${url.pathname.replace(/\/+$/, '').replace(/\/v1(?:beta)?$/, '')}`
+  switch (platform) {
+    case 'openai':
+    case 'grok':
+      return { format: 'Responses', baseUrl: `${root}/v1` }
+    case 'anthropic':
+      return { format: 'Anthropic Messages', baseUrl: `${root}/v1` }
+    case 'antigravity':
+      return { format: 'Anthropic Messages', baseUrl: `${root}/antigravity/v1` }
+    case 'gemini':
+      return { format: 'Google generateContent', baseUrl: `${root}/v1beta` }
+    default:
+      return { format: 'Chat Completions', baseUrl: `${root}/v1` }
+  }
+})
 watch(() => [props.show, props.apiKey], () => { selectedRouteID.value = null })
 const emit = defineEmits<Emits>()
 
@@ -427,7 +464,7 @@ const defaultClientTab = computed(() => {
 
 watch(() => [selectedRoute.value?.id, effectivePlatform.value, effectiveClaudeCodeOnly.value], () => {
   activeTab.value = 'unix'
-  activeClientTab.value = defaultClientTab.value
+  if (activeClientTab.value !== 'zcode' || !zcodeConnection.value) activeClientTab.value = defaultClientTab.value
   codexAuthMode.value = 'api-key'
 }, { immediate: true })
 
@@ -513,7 +550,7 @@ const SparkleIcon = {
   }
 }
 
-const clientTabs = computed((): TabConfig[] => {
+const platformClientTabs = computed((): TabConfig[] => {
   if (!effectivePlatform.value) return []
   if (effectiveClaudeCodeOnly.value) {
     return [{ id: 'claude', label: t('keys.useKeyModal.cliTabs.claudeCode'), icon: TerminalIcon }]
@@ -573,6 +610,10 @@ const clientTabs = computed((): TabConfig[] => {
   }
 })
 
+const clientTabs = computed((): TabConfig[] => zcodeConnection.value
+  ? [...platformClientTabs.value, { id: 'zcode', label: 'ZCode', icon: TerminalIcon }]
+  : platformClientTabs.value)
+
 // Shell tabs (3 types for environment variable based configs)
 const shellTabs: TabConfig[] = [
   { id: 'unix', label: 'macOS / Linux', icon: AppleIcon },
@@ -586,7 +627,7 @@ const openaiTabs: TabConfig[] = [
   { id: 'windows', label: 'Windows', icon: WindowsIcon }
 ]
 
-const showShellTabs = computed(() => activeClientTab.value !== 'opencode')
+const showShellTabs = computed(() => !['opencode', 'zcode'].includes(activeClientTab.value))
 
 const showCodexAuthMode = computed(() =>
   effectivePlatform.value === 'openai' &&
@@ -602,6 +643,7 @@ const currentTabs = computed(() => {
 })
 
 const platformDescription = computed(() => {
+  if (activeClientTab.value === 'zcode') return t('usageGuide.zcode.providerText')
   if (activeClientTab.value === 'codex' &&
     effectivePlatform.value !== 'openai' &&
     effectivePlatform.value !== 'grok' &&
@@ -706,7 +748,7 @@ const platformNote = computed(() => {
   }
 })
 
-const showPlatformNote = computed(() => activeClientTab.value !== 'opencode')
+const showPlatformNote = computed(() => showShellTabs.value)
 
 function resetCodexModelManifest() {
   codexModelManifestController?.abort()

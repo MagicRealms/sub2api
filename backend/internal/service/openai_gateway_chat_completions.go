@@ -417,7 +417,21 @@ func (s *OpenAIGatewayService) forwardAsChatCompletions(
 	if account.ProxyID != nil && account.Proxy != nil {
 		proxyURL = account.Proxy.URL()
 	}
-	resp, err := s.doOpenAIUpstream(upstreamReq, proxyURL, account)
+	streamingBridge := clientStream && !isResponsesShape && account.IsOpenAIApiKey()
+	resp, err := func() (*http.Response, error) {
+		if streamingBridge {
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
+			if s.cfg != nil && s.cfg.Gateway.StreamKeepaliveInterval > 0 {
+				stopHeartbeat := startOpenAISSEKeepalive(c, time.Duration(s.cfg.Gateway.StreamKeepaliveInterval)*time.Second)
+				defer stopHeartbeat()
+			}
+			stopCancel := context.AfterFunc(ctx, cancelUpstream)
+			defer stopCancel()
+		}
+		return s.doOpenAIUpstream(upstreamReq, proxyURL, account)
+	}()
 	if err != nil {
 		return nil, s.handleOpenAIUpstreamTransportError(ctx, c, account, err, false)
 	}
@@ -429,6 +443,9 @@ func (s *OpenAIGatewayService) forwardAsChatCompletions(
 	// 8. Handle error response with failover
 	if resp.StatusCode >= 400 {
 		respBody, upstreamMsg, completeErrorBody := s.readOpenAIUpstreamErrorWithCompleteness(resp)
+		if streamingBridge && ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
 		if !agentIdentityTaskRecoveryWasTried(ctx) && s.isAgentIdentityAccount(ctx, account) && isAgentIdentityTaskInvalidHTTPResponse(resp.StatusCode, respBody) {
 			expectedTaskID := account.GetCredential("task_id")
 			if err := s.recoverAgentIdentityTask(ctx, account, expectedTaskID); err != nil {
@@ -455,7 +472,7 @@ func (s *OpenAIGatewayService) forwardAsChatCompletions(
 			(ctx == nil || ctx.Err() == nil) &&
 			(c.Request == nil || c.Request.Context().Err() == nil) &&
 			!IsResponseCommitted(c) &&
-			!c.Writer.Written() &&
+			OpenAICompactKeepaliveAdjustedWrittenSize(c) < 0 &&
 			completeErrorBody &&
 			isConvertedResponsesInputStringRejection(resp.StatusCode, respBody) {
 			logger.L().Info("openai chat_completions: structured Responses input rejected, falling back to raw chat completions",
@@ -474,7 +491,14 @@ func (s *OpenAIGatewayService) forwardAsChatCompletions(
 	var result *OpenAIForwardResult
 	var handleErr error
 	if clientStream {
-		result, handleErr = s.handleChatStreamingResponse(resp, c, account, originalModel, billingModel, upstreamModel, startTime, len(body))
+		allowEarlyRetry := streamingBridge && responsesReq.PreviousResponseID == "" && (responsesReq.Store == nil || !*responsesReq.Store)
+		for _, tool := range responsesReq.Tools {
+			if tool.Type != "function" {
+				allowEarlyRetry = false
+				break
+			}
+		}
+		result, handleErr = s.handleChatStreamingResponse(resp, c, account, originalModel, billingModel, upstreamModel, startTime, len(body), allowEarlyRetry)
 	} else {
 		result, handleErr = s.handleChatBufferedStreamingResponse(resp, c, account, originalModel, billingModel, upstreamModel, startTime)
 	}
@@ -879,6 +903,51 @@ func (s *OpenAIGatewayService) newOpenAICompatBufferedReadFailoverError(
 	return failoverErr
 }
 
+type chatStreamProgress struct {
+	metadataOnly bool
+	events       int
+	parseErrors  int
+	lastEvent    string
+}
+
+func (progress *chatStreamProgress) addLine(parser *openAICompatSSEFrameParser, line string) (openAICompatSSEFrame, bool) {
+	if progress.metadataOnly && line != "" && !strings.HasPrefix(line, ":") && !strings.HasPrefix(line, "data:") {
+		eventType, named := extractOpenAISSEEventLine(line)
+		if !named || !openAIStreamEventIsMetadata(eventType) {
+			progress.metadataOnly = false
+		}
+	}
+	return parser.AddLine(line)
+}
+
+func (progress *chatStreamProgress) observe(event *apicompat.ResponsesStreamEvent, payload string) {
+	progress.events++
+	switch event.Type {
+	case "response.created", "response.queued", "response.in_progress", "keepalive":
+		if progress.metadataOnly {
+			response := event.Response
+			progress.metadataOnly = event.Item == nil && event.Part == nil && event.Delta == "" && event.Text == "" &&
+				event.Usage == nil && event.Code == "" && event.Arguments == "" && event.CallID == "" &&
+				gjson.Get(payload, "error").Type == gjson.Null && !gjson.Get(payload, "output").Exists() &&
+				!gjson.Get(payload, "choices").Exists() && !gjson.Get(payload, "tool_usage").Exists()
+			if response != nil {
+				progress.metadataOnly = progress.metadataOnly && len(response.Output) == 0 && response.Usage == nil &&
+					response.Error == nil && (response.Status == "" || response.Status == "in_progress" || response.Status == "queued")
+			}
+		}
+	case "response.output_item.added", "response.output_item.done", "response.content_part.added", "response.content_part.done",
+		"response.output_text.delta", "response.output_text.done", "response.reasoning_summary_text.delta", "response.reasoning_summary_text.done",
+		"response.reasoning_text.delta", "response.reasoning_text.done", "response.function_call_arguments.delta", "response.function_call_arguments.done",
+		"response.custom_tool_call_input.delta", "response.custom_tool_call_input.done", "response.refusal.delta", "response.refusal.done":
+		progress.metadataOnly = false
+	default:
+		progress.metadataOnly = false
+		progress.lastEvent = "other"
+		return
+	}
+	progress.lastEvent = event.Type
+}
+
 // handleChatStreamingResponse reads Responses SSE events from upstream,
 // converts each to Chat Completions SSE chunks, and writes them to the client.
 func (s *OpenAIGatewayService) handleChatStreamingResponse(
@@ -890,6 +959,7 @@ func (s *OpenAIGatewayService) handleChatStreamingResponse(
 	upstreamModel string,
 	startTime time.Time,
 	requestBodyLen int,
+	allowEarlyRetry bool,
 ) (*OpenAIForwardResult, error) {
 	requestID := resp.Header.Get("x-request-id")
 	writeStreamHeaders := s.newStreamHeaderWriter(c, resp.Header)
@@ -911,6 +981,8 @@ func (s *OpenAIGatewayService) handleChatStreamingResponse(
 	var streamFailoverErr *UpstreamFailoverError
 	var streamNonFailoverErr error
 	terminalEventType := ""
+	progress := chatStreamProgress{metadataOnly: allowEarlyRetry, lastEvent: "none"}
+	var parser openAICompatSSEFrameParser
 	// Grok chat bridge reuses Responses SSE; count native search tools for surcharge.
 	searchCount := 0
 	streamSearchSeen := make(map[string]struct{})
@@ -971,24 +1043,40 @@ func (s *OpenAIGatewayService) handleChatStreamingResponse(
 
 		var event apicompat.ResponsesStreamEvent
 		if err := json.Unmarshal([]byte(payload), &event); err != nil {
+			progress.metadataOnly = false
+			progress.parseErrors++
 			logger.L().Warn("openai chat_completions stream: failed to parse event",
 				zap.Error(err),
 				zap.String("request_id", requestID),
 			)
 			return false
 		}
+		event.Type = strings.TrimSpace(event.Type)
+		progress.observe(&event, payload)
 		observer.ObserveOpenAI([]byte(payload), event.Type)
 		refusalDetector.ObservePayload([]byte(payload))
 		s.parseSSEUsageBytesWithType([]byte(payload), event.Type, &usage)
 
 		isTerminalEvent := isOpenAICompatResponsesTerminalEvent(event.Type)
 		if isTerminalEvent {
-			terminalEventType = strings.TrimSpace(event.Type)
-			if event.Usage != nil {
-				usage = copyOpenAIUsageFromResponsesUsage(event.Usage)
-			}
+			terminalEventType = event.Type
+			terminalUsage := event.Usage
 			if event.Response != nil && event.Response.Usage != nil {
-				usage = copyOpenAIUsageFromResponsesUsage(event.Response.Usage)
+				terminalUsage = event.Response.Usage
+			}
+			if terminalUsage != nil {
+				if reported := copyOpenAIUsageFromResponsesUsage(terminalUsage); openAIUsageHasTokens(&reported) || !openAIUsageHasTokens(&usage) {
+					usage = reported
+				}
+			}
+			if event.Type == "response.cancelled" || event.Type == "response.canceled" ||
+				event.Response != nil && (event.Response.Status == "cancelled" || event.Response.Status == "canceled") {
+				streamNonFailoverErr = errors.New("upstream response cancelled")
+				s.recordOpenAIStreamUpstreamError(c, account, false, requestID, "http_error", nil, streamNonFailoverErr.Error())
+				return true
+			}
+			if event.Type == "response.done" && event.Response != nil && event.Response.Status == "failed" {
+				event.Type = "response.failed"
 			}
 		}
 		if strings.TrimSpace(event.Type) == "response.failed" || strings.TrimSpace(event.Type) == "error" {
@@ -1029,7 +1117,7 @@ func (s *OpenAIGatewayService) handleChatStreamingResponse(
 			if strings.TrimSpace(event.Type) == "error" {
 				shouldFailover = openAIStreamErrorEventShouldFailover(payloadBytes, message)
 			}
-			if !clientOutputStarted && shouldFailover {
+			if !clientOutputStarted && !clientDisconnected && !openAIUsageHasTokens(&usage) && searchCount == 0 && shouldFailover {
 				streamFailoverErr = s.newOpenAIStreamFailoverErrorWithModel(c, account, false, requestID, payloadBytes, message, upstreamModel, resp.Header)
 				return true
 			}
@@ -1083,7 +1171,7 @@ func (s *OpenAIGatewayService) handleChatStreamingResponse(
 					)
 					continue
 				}
-				if !clientOutputStarted && !refusalDetector.ShouldReleaseClientOutput() {
+				if !clientOutputStarted && (progress.metadataOnly || !refusalDetector.ShouldReleaseClientOutput()) {
 					pendingSSE = append(pendingSSE, sse)
 					continue
 				}
@@ -1121,7 +1209,7 @@ func (s *OpenAIGatewayService) handleChatStreamingResponse(
 
 	finalizeStream := func() (*OpenAIForwardResult, error) {
 		if streamFailoverErr != nil {
-			if c == nil || c.Writer == nil || !c.Writer.Written() {
+			if c == nil || c.Writer == nil || OpenAICompactKeepaliveAdjustedWrittenSize(c) < 0 {
 				return nil, streamFailoverErr
 			}
 			return resultWithUsage(), streamFailoverErr
@@ -1211,15 +1299,77 @@ func (s *OpenAIGatewayService) handleChatStreamingResponse(
 			)
 		}
 	}
-	missingTerminalErr := func() (*OpenAIForwardResult, error) {
-		return resultWithUsage(), fmt.Errorf("stream usage incomplete: missing terminal event")
+	streamInterrupted := func(ending string, cause error) (*OpenAIForwardResult, error) {
+		clientCtx := c.Request.Context()
+		if clientDisconnected || clientCtx.Err() != nil {
+			return resultWithUsage(), context.Canceled
+		}
+		if errors.Is(cause, context.Canceled) || errors.Is(cause, context.DeadlineExceeded) {
+			return resultWithUsage(), fmt.Errorf("stream usage incomplete: %w", cause)
+		}
+		canRetry := progress.metadataOnly && len(parser.dataLines) == 0 && parser.eventType == "" &&
+			!clientOutputStarted && !IsResponseCommitted(c) &&
+			OpenAICompactKeepaliveAdjustedWrittenSize(c) < 0 && !openAIUsageHasTokens(&usage) && searchCount == 0 &&
+			!APIKeyGroupRouteBilled(clientCtx) && !APIKeyGroupRouteAuditRejected(clientCtx) &&
+			strings.HasPrefix(strings.ToLower(resp.Header.Get("Content-Type")), "text/event-stream") &&
+			(errors.Is(cause, ErrOpenAIUpstreamStreamTruncated) || isOpenAIUpstreamConnectionResetError(cause))
+		kind := "http_error"
+		if canRetry {
+			kind = "failover"
+		} else if clientOutputStarted {
+			kind = openAIStreamFailedAfterOutputKind
+		}
+		diagnostic := fmt.Sprintf("Responses stream interrupted: end=%s last=%s events=%d parse_errors=%d output=%t usage=%t retry=%t",
+			ending, progress.lastEvent, progress.events, progress.parseErrors, clientOutputStarted, openAIUsageHasTokens(&usage), canRetry)
+		s.recordOpenAIStreamUpstreamError(c, account, false, requestID, kind, nil, diagnostic)
+		logger.FromContext(clientCtx).Warn("openai_chat_completions.stream_interrupted",
+			zap.String("diagnostic", diagnostic), zap.Int64("account_id", account.ID))
+		if canRetry {
+			code, _ := classifyOpenAIUpstreamStreamReadError(cause)
+			return nil, &UpstreamFailoverError{
+				StatusCode:   http.StatusBadGateway,
+				ResponseBody: openAIRawStreamTruncatedErrorBody(cause),
+				ClientReason: errorprivacy.ClientReason(code),
+			}
+		}
+		return resultWithUsage(), newOpenAIUpstreamStreamReadError(cause)
 	}
+	missingTerminal := fmt.Errorf("missing terminal event: %w", ErrOpenAIUpstreamStreamTruncated)
 	processFrame := func(frame openAICompatSSEFrame) bool {
 		payload := openAICompatPayloadWithEventType(frame.Data, frame.EventType)
-		if strings.TrimSpace(payload) == "[DONE]" {
-			return false
+		if strings.Contains(payload, "}{") || strings.Contains(payload, "\n") {
+			if documents, repaired := splitOpenAIConcatenatedJSONDocuments([]byte(payload)); repaired {
+				for _, document := range documents {
+					if processDataLine(string(document)) {
+						return true
+					}
+				}
+				return false
+			}
 		}
 		return processDataLine(payload)
+	}
+	consumeFrame := func(frame openAICompatSSEFrame) (*OpenAIForwardResult, error) {
+		if strings.TrimSpace(frame.Data) == "[DONE]" {
+			return streamInterrupted("done_sentinel", missingTerminal)
+		}
+		trimmed, hasSentinel := strings.CutSuffix(frame.Data, "\n[DONE]")
+		frame.Data = trimmed
+		if processFrame(frame) {
+			return finalizeStream()
+		}
+		if hasSentinel {
+			return streamInterrupted("done_sentinel", missingTerminal)
+		}
+		return nil, nil
+	}
+	finishScan := func() (*OpenAIForwardResult, error) {
+		if frame, ok := parser.Finish(); ok {
+			if result, err := consumeFrame(frame); result != nil || err != nil {
+				return result, err
+			}
+		}
+		return streamInterrupted("eof", missingTerminal)
 	}
 
 	// Determine keepalive interval
@@ -1230,36 +1380,20 @@ func (s *OpenAIGatewayService) handleChatStreamingResponse(
 
 	// No keepalive: fast synchronous path
 	if streamInterval <= 0 && keepaliveInterval <= 0 {
-		var parser openAICompatSSEFrameParser
 		for scanner.Scan() {
-			line := scanner.Text()
-			frame, ok := parser.AddLine(line)
+			frame, ok := progress.addLine(&parser, scanner.Text())
 			if !ok {
 				continue
 			}
-			if strings.TrimSpace(frame.Data) == "[DONE]" {
-				return missingTerminalErr()
-			}
-			if processFrame(frame) {
-				return finalizeStream()
+			if result, err := consumeFrame(frame); result != nil || err != nil {
+				return result, err
 			}
 		}
 		if err := scanner.Err(); err != nil {
 			handleScanErr(err)
-			if clientDisconnected || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-				return resultWithUsage(), fmt.Errorf("stream usage incomplete: %w", err)
-			}
-			return resultWithUsage(), newOpenAIUpstreamStreamReadError(err)
+			return streamInterrupted("read_error", err)
 		}
-		if frame, ok := parser.Finish(); ok {
-			if strings.TrimSpace(frame.Data) == "[DONE]" {
-				return missingTerminalErr()
-			}
-			if processFrame(frame) {
-				return finalizeStream()
-			}
-		}
-		return missingTerminalErr()
+		return finishScan()
 	}
 
 	// With keepalive: goroutine + channel + select
@@ -1308,7 +1442,6 @@ func (s *OpenAIGatewayService) handleChatStreamingResponse(
 		keepaliveCh = keepaliveTicker.C
 	}
 	lastDataAt := time.Now()
-	var parser openAICompatSSEFrameParser
 
 	for {
 		select {
@@ -1317,34 +1450,19 @@ func (s *OpenAIGatewayService) handleChatStreamingResponse(
 				queueBudget.release(len(ev.line))
 			}
 			if !ok {
-				if frame, ok := parser.Finish(); ok {
-					if strings.TrimSpace(frame.Data) == "[DONE]" {
-						return missingTerminalErr()
-					}
-					if processFrame(frame) {
-						return finalizeStream()
-					}
-				}
-				return missingTerminalErr()
+				return finishScan()
 			}
 			if ev.err != nil {
 				handleScanErr(ev.err)
-				if clientDisconnected || errors.Is(ev.err, context.Canceled) || errors.Is(ev.err, context.DeadlineExceeded) {
-					return resultWithUsage(), fmt.Errorf("stream usage incomplete: %w", ev.err)
-				}
-				return resultWithUsage(), newOpenAIUpstreamStreamReadError(ev.err)
+				return streamInterrupted("read_error", ev.err)
 			}
 			lastDataAt = time.Now()
-			line := ev.line
-			frame, ok := parser.AddLine(line)
+			frame, ok := progress.addLine(&parser, ev.line)
 			if !ok {
 				continue
 			}
-			if strings.TrimSpace(frame.Data) == "[DONE]" {
-				return missingTerminalErr()
-			}
-			if processFrame(frame) {
-				return finalizeStream()
+			if result, err := consumeFrame(frame); result != nil || err != nil {
+				return result, err
 			}
 
 		case <-intervalCh:
@@ -1366,7 +1484,7 @@ func (s *OpenAIGatewayService) handleChatStreamingResponse(
 			if clientDisconnected {
 				continue
 			}
-			if refusalDetector.Enabled() && !clientOutputStarted {
+			if refusalDetector.Enabled() && !clientOutputStarted && !allowEarlyRetry {
 				continue
 			}
 			if time.Since(lastDataAt) < keepaliveInterval {
@@ -1374,7 +1492,9 @@ func (s *OpenAIGatewayService) handleChatStreamingResponse(
 			}
 			// Send SSE comment as keepalive
 			writeStreamHeaders()
-			if _, err := fmt.Fprint(c.Writer, ":\n\n"); err != nil {
+			written, err := fmt.Fprint(c.Writer, ":\n\n")
+			recordOpenAIStreamKeepaliveBytes(c, written)
+			if err != nil {
 				logger.L().Info("openai chat_completions stream: client disconnected during keepalive",
 					zap.String("request_id", requestID),
 				)
@@ -1389,6 +1509,13 @@ func (s *OpenAIGatewayService) handleChatStreamingResponse(
 // writeChatCompletionsError writes an error response in OpenAI Chat Completions format.
 func writeChatCompletionsError(c *gin.Context, statusCode int, errType, message string) {
 	MarkResponseCommitted(c)
+	if c.Writer.Written() && strings.HasPrefix(c.Writer.Header().Get("Content-Type"), "text/event-stream") {
+		MarkOpsStreamError(c, errType, message, statusCode)
+		payload, _ := json.Marshal(gin.H{"error": gin.H{"type": errType, "message": message}})
+		_, _ = fmt.Fprintf(c.Writer, "event: error\ndata: %s\n\n", payload)
+		c.Writer.Flush()
+		return
+	}
 	c.JSON(statusCode, gin.H{
 		"error": gin.H{
 			"type":    errType,

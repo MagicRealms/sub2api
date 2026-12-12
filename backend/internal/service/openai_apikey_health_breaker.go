@@ -41,6 +41,10 @@ func classifyOpenAIAPIKeyHealthFailure(err error) (int, []byte, bool) {
 		return failoverErr.StatusCode, failoverErr.ResponseBody, false
 	}
 
+	if errors.Is(err, ErrOpenAIUpstreamStreamTruncated) {
+		return http.StatusBadGateway, openAIRawStreamTruncatedErrorBody(err), true
+	}
+
 	var imageErr *OpenAIImagesUpstreamError
 	if errors.As(err, &imageErr) {
 		if imageErr.StatusCode == http.StatusTooManyRequests || imageErr.StatusCode >= http.StatusInternalServerError {

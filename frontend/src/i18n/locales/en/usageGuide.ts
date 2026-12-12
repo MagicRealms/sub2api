@@ -34,7 +34,7 @@ export default {
     },
     clientsTitle: 'What would you like to do?',
     clientsHint: 'Select your client and follow the steps below to connect it to this gateway.',
-    clientSummaries: { harness: 'Connect DeepSeek Harness Desktop to this gateway', codex: 'Get help reading and writing code', claude: 'Code with Claude models in your terminal', opencode: 'An AI coding assistant in your terminal' },
+    clientSummaries: { harness: 'Connect DeepSeek Harness Desktop to this gateway', codex: 'Get help reading and writing code', claude: 'Code with Claude models in your terminal', opencode: 'An AI coding assistant in your terminal', zcode: 'Connect custom models in ZCode' },
     os: 'Choose your operating system',
     fields: { name: 'Display name', keyValue: 'Paste your complete key from this site' },
     harness: {
@@ -95,6 +95,16 @@ export default {
       configText: 'Create opencode.json in your project root and paste this configuration. Merge the provider and model settings if a file already exists. This example uses Responses and reads the key from an environment variable.',
       startTitle: 'Set your key and launch',
       startText: 'Replace YOUR_API_KEY with your key and run these commands in the same terminal in your project folder. In OpenCode, use /models to check and select the model under Sub2API, then ask a simple question.'
+    },
+    zcode: {
+      installTitle: 'Install ZCode',
+      project: 'Open the official ZCode project',
+      providerTitle: 'Add a custom provider',
+      providerText: 'In ZCode, open Settings → Model settings → Add provider → Create custom provider. Enter a provider name, the Base URL, and your API key from this site. Do not append /responses, /chat/completions, or /messages to the Base URL.',
+      apiFormat: 'API format',
+      protocolText: 'Choose Responses for OpenAI or Grok groups, Chat Completions for compatible groups such as DeepSeek, or Anthropic Messages for standard Claude groups. Use the format and address shown for your group in Use Key → ZCode. Claude Code-only and System One groups do not apply.',
+      modelTitle: 'Add and test a model',
+      modelText: 'Under Add model, enter the exact model ID available to your key’s group. Save and enable the provider, then use Test model or select the model in a new chat and send a message.'
     },
     modelNote: 'gpt-6.1-sol is an example, and may not be available in every group. Check the model catalog in Use Key, the synced client list and your group’s description. Model IDs must match exactly. Replace every YOUR_API_KEY with your own key.',
     verifyTitle: 'Got a reply? Check your usage too.',

@@ -74,7 +74,7 @@
       <section id="clients" aria-labelledby="clients-title">
         <h2 id="clients-title" class="guide-heading">{{ t('usageGuide.clientsTitle') }}</h2>
         <p class="mb-4 mt-2 text-sm text-gray-500 dark:text-dark-300">{{ t('usageGuide.clientsHint') }}</p>
-        <div class="grid grid-cols-2 gap-3 lg:grid-cols-4" :aria-label="t('usageGuide.chooseClient')">
+        <div class="grid grid-cols-2 gap-3 lg:grid-cols-5" :aria-label="t('usageGuide.chooseClient')">
           <button v-for="client in clients" :key="client.id" type="button" :aria-pressed="activeClient === client.id" :aria-controls="`guide-${client.id}`" class="rounded-xl border p-4 text-left transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary-500" :class="activeClient === client.id ? 'border-primary-500 bg-primary-50 ring-1 ring-primary-500 dark:bg-primary-950/40' : 'border-gray-200 bg-white hover:border-primary-300 dark:border-dark-700 dark:bg-dark-900'" :data-test="`client-${client.id}`" @click="activeClient = client.id">
             <span class="mb-3 flex items-center justify-between"><Icon :name="client.icon" size="md" :class="activeClient === client.id ? 'text-primary-600 dark:text-primary-400' : 'text-gray-400'" /><Icon v-if="activeClient === client.id" name="check" size="sm" class="text-primary-600" /></span>
             <span class="block text-sm font-semibold text-gray-900 dark:text-white">{{ client.name }}</span><span class="mt-1 block text-xs leading-5 text-gray-500 dark:text-dark-300">{{ t(`usageGuide.clientSummaries.${client.id}`) }}</span>
@@ -83,11 +83,11 @@
 
         <article :id="`guide-${activeClient}`" :key="activeClient" class="guide-card mt-4 overflow-hidden" :aria-label="activeClientName">
           <div class="flex flex-wrap items-center justify-between gap-4 border-b border-gray-100 px-5 py-4 dark:border-dark-800 sm:px-6">
-            <div><h3 class="font-semibold text-gray-900 dark:text-white">{{ activeClientName }}</h3><p class="mt-1 text-xs text-gray-500 dark:text-dark-400">{{ activeClient === 'harness' ? t('usageGuide.harness.desktop') : activeClient === 'claude' ? 'Anthropic Messages API' : 'OpenAI Responses API' }}</p></div>
-            <div v-if="activeClient !== 'harness'" class="flex rounded-lg bg-gray-100 p-1 dark:bg-dark-800" :aria-label="t('usageGuide.os')">
+            <div><h3 class="font-semibold text-gray-900 dark:text-white">{{ activeClientName }}</h3><p class="mt-1 text-xs text-gray-500 dark:text-dark-400">{{ clientSubtitle }}</p></div>
+            <div v-if="activeClient !== 'harness' && activeClient !== 'zcode'" class="flex rounded-lg bg-gray-100 p-1 dark:bg-dark-800" :aria-label="t('usageGuide.os')">
               <button v-for="os in operatingSystems" :key="os" type="button" :aria-pressed="activeOs === os" class="rounded-md px-3 py-1.5 text-xs font-medium" :class="activeOs === os ? 'bg-white text-gray-900 shadow-sm dark:bg-dark-600 dark:text-white' : 'text-gray-500 dark:text-dark-300'" :data-test="`os-${os}`" @click="activeOs = os">{{ os === 'windows' ? 'Windows · PowerShell' : 'macOS / Linux' }}</button>
             </div>
-            <a v-else :href="harnessDocs" target="_blank" rel="noopener noreferrer" class="guide-text-link">{{ t('usageGuide.harness.docs') }}<Icon name="externalLink" size="sm" /></a>
+            <a v-else-if="activeClient === 'harness'" :href="harnessDocs" target="_blank" rel="noopener noreferrer" class="guide-text-link">{{ t('usageGuide.harness.docs') }}<Icon name="externalLink" size="sm" /></a>
           </div>
 
           <div class="space-y-6 p-5 sm:p-6">
@@ -171,6 +171,25 @@
               </div>
             </template>
 
+            <template v-else-if="activeClient === 'zcode'">
+              <div>
+                <h4 class="guide-step-title"><span>1</span>{{ t('usageGuide.zcode.installTitle') }}</h4>
+                <a href="https://github.com/zai-org/ZCode" target="_blank" rel="noopener noreferrer" class="guide-text-link mt-2">{{ t('usageGuide.zcode.project') }}<Icon name="externalLink" size="sm" /></a>
+              </div>
+              <div>
+                <h4 class="guide-step-title"><span>2</span>{{ t('usageGuide.zcode.providerTitle') }}</h4>
+                <p class="guide-step-text">{{ t('usageGuide.zcode.providerText') }}</p>
+                <GuideCodeBlock class="mt-3" label="Base URL" :code="apiBase" />
+                <p class="guide-step-text">{{ t('usageGuide.zcode.protocolText') }}</p>
+                <RouterLink to="/keys" class="guide-text-link mt-2">{{ t('usageGuide.preparation.config.action') }}<Icon name="arrowRight" size="sm" /></RouterLink>
+              </div>
+              <div>
+                <h4 class="guide-step-title"><span>3</span>{{ t('usageGuide.zcode.modelTitle') }}</h4>
+                <p class="guide-step-text">{{ t('usageGuide.zcode.modelText') }}</p>
+                <RouterLink v-if="appStore.cachedPublicSettings?.model_plaza_enabled !== false" to="/model-plaza?embedded=1" class="guide-text-link mt-2">{{ t('modelPlaza.title') }}<Icon name="arrowRight" size="sm" /></RouterLink>
+              </div>
+            </template>
+
             <template v-else>
               <div><h4 class="guide-step-title"><span>1</span>{{ t('usageGuide.opencode.installTitle') }}</h4><p class="guide-step-text">{{ t('usageGuide.opencode.installText') }}</p><GuideCodeBlock class="mt-3" label="Terminal" code="npm install -g opencode-ai" /></div>
               <div><h4 class="guide-step-title"><span>2</span>{{ t('usageGuide.opencode.configTitle') }}</h4><p class="guide-step-text">{{ t('usageGuide.opencode.configText') }}</p><GuideCodeBlock class="mt-3" label="opencode.json" :code="openCodeConfig" /></div>
@@ -224,10 +243,19 @@ const clients = [
   { id: 'harness', name: 'DeepSeek Harness', icon: 'chat' },
   { id: 'codex', name: 'Codex', icon: 'cube' },
   { id: 'claude', name: 'Claude Code', icon: 'sparkles' },
-  { id: 'opencode', name: 'OpenCode', icon: 'terminal' }
+  { id: 'opencode', name: 'OpenCode', icon: 'terminal' },
+  { id: 'zcode', name: 'ZCode', icon: 'terminal' }
 ] as const
 const activeClient = ref<(typeof clients)[number]['id']>('harness')
 const activeClientName = computed(() => clients.find(client => client.id === activeClient.value)?.name)
+const clientSubtitle = computed(() => {
+  switch (activeClient.value) {
+    case 'harness': return t('usageGuide.harness.desktop')
+    case 'zcode': return t('usageGuide.zcode.providerTitle')
+    case 'claude': return 'Anthropic Messages API'
+    default: return 'OpenAI Responses API'
+  }
+})
 const operatingSystems = ['unix', 'windows'] as const
 const activeOs = ref<(typeof operatingSystems)[number]>(/Win/i.test(navigator.userAgent) ? 'windows' : 'unix')
 const shellLabel = computed(() => activeOs.value === 'windows' ? 'PowerShell' : 'Terminal · bash / zsh')

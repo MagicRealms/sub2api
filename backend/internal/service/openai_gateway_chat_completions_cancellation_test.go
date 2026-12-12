@@ -75,6 +75,52 @@ func (u *contextBoundHTTPUpstream) DoWithTLS(req *http.Request, proxyURL string,
 	return u.Do(req, proxyURL, accountID, accountConcurrency)
 }
 
+type chatHeaderWaitUpstream struct {
+	HTTPUpstream
+	started chan struct{}
+}
+
+func (upstream *chatHeaderWaitUpstream) Do(request *http.Request, _ string, _ int64, _ int) (*http.Response, error) {
+	close(upstream.started)
+	select {
+	case <-request.Context().Done():
+		return nil, request.Context().Err()
+	case <-time.After(3 * time.Second):
+		return nil, io.ErrNoProgress
+	}
+}
+
+func TestChatBridgeCancelDuringHeaderWait(suite *testing.T) {
+	upstream := &chatHeaderWaitUpstream{started: make(chan struct{})}
+	settings := structuredInputRetryTestConfig()
+	settings.Gateway.StreamKeepaliveInterval = 1
+	gateway := &OpenAIGatewayService{cfg: settings, httpUpstream: upstream}
+	recorder := httptest.NewRecorder()
+	requestCtx, _ := gin.CreateTestContext(recorder)
+	client, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	body := []byte(`{"model":"gpt-5.4","messages":[{"role":"user","content":"hi"}],"stream":true}`)
+	requestCtx.Request = httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil).WithContext(client)
+	finished := make(chan error, 1)
+	go func() {
+		_, err := gateway.ForwardAsChatCompletions(client, requestCtx, structuredInputRetryTestAccount(), body, "", "")
+		finished <- err
+	}()
+	select {
+	case <-upstream.started:
+		cancel()
+	case <-time.After(time.Second):
+		suite.Fatal("request did not reach upstream")
+	}
+	select {
+	case err := <-finished:
+		require.ErrorIs(suite, err, context.Canceled)
+		require.False(suite, requestCtx.Writer.Written())
+	case <-time.After(time.Second):
+		suite.Fatal("header wait continued after client disconnected")
+	}
+}
+
 func TestForwardAsChatCompletions_CancelsUpstreamBeforeClosingBody(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 

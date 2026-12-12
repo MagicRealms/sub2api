@@ -94,6 +94,65 @@ describe('UseKeyModal', () => {
     expect(signal.aborted).toBe(true)
   })
   beforeEach(() => listTestModels.mockReset().mockResolvedValue(['gpt-6', 'gpt-6-astra', 'gpt-6.2-sol', 'gpt-6.2-astra', 'gpt-6.1-sol', 'gpt-6.1-terra', 'gpt-6-sol', 'gpt-6-luna', 'gpt-5.6', 'gpt-5.6-sol', 'gpt-5.6-terra', 'gpt-5.6-luna', 'gpt-5.4-mini']))
+
+  it.each([
+    ['openai', 'Responses', '/v1'],
+    ['grok', 'Responses', '/v1'],
+    ['anthropic', 'Anthropic Messages', '/v1'],
+    ['antigravity', 'Anthropic Messages', '/antigravity/v1'],
+    ['gemini', 'Google generateContent', '/v1beta'],
+    ['deepseek', 'Chat Completions', '/v1'],
+    ['composite', 'Chat Completions', '/v1'],
+  ] as const)('shows the ZCode format and Base URL for %s without displaying the key', async (platform, format, suffix) => {
+    const wrapper = mount(UseKeyModal, {
+      props: { show: true, apiKey: 'sk-zcode-test', baseUrl: 'https://example.com/gateway/v1///', platform },
+      global: { stubs: { BaseDialog: { template: '<div><slot /></div>' }, Icon: true } },
+    })
+    await wrapper.findAll('button').find(button => button.text() === 'ZCode')!.trigger('click')
+    const panel = wrapper.get('[data-testid="zcode-config"]')
+    expect(panel.get('strong').text()).toBe(format)
+    expect(panel.get('pre code').text()).toBe(`https://example.com/gateway${suffix}`)
+    expect(wrapper.html()).not.toContain('sk-zcode-test')
+    expect(wrapper.text()).not.toContain('macOS / Linux')
+    expect(listTestModels).not.toHaveBeenCalled()
+    await panel.findAll('button').find(button => button.text() === 'keys.useKeyModal.zcode.copyKey')!.trigger('click')
+    expect(copyToClipboardMock).toHaveBeenLastCalledWith('sk-zcode-test')
+    wrapper.unmount()
+  })
+
+  it('updates the ZCode example for the selected route and hides it for a Claude Code-only group', async () => {
+    const wrapper = mount(UseKeyModal, {
+      props: {
+        show: true, apiKey: 'sk-zcode-test', baseUrl: '', platform: 'openai',
+        routeGroups: [
+          { id: 1, name: 'GPT first', platform: 'openai' },
+          { id: 2, name: 'DeepSeek second', platform: 'deepseek' },
+          { id: 3, name: 'Claude Code only', platform: 'anthropic', claude_code_only: true },
+        ] as Group[],
+      },
+      global: { stubs: { BaseDialog: { template: '<div><slot /></div>' }, Icon: true } },
+    })
+    await wrapper.findAll('button').find(button => button.text() === 'ZCode')!.trigger('click')
+    const route = wrapper.get('[data-testid="key-guide-route"]')
+    await route.setValue('2')
+    expect(wrapper.get('[data-testid="zcode-config"] strong').text()).toBe('Chat Completions')
+    expect(wrapper.get('[data-testid="zcode-config"] pre code').text()).toBe(`${window.location.origin}/v1`)
+    await route.setValue('3')
+    expect(wrapper.find('[data-testid="zcode-config"]').exists()).toBe(false)
+    expect(wrapper.findAll('button').some(button => button.text() === 'ZCode')).toBe(false)
+    expect(wrapper.text()).toContain('keys.useKeyModal.cliTabs.claudeCode')
+    wrapper.unmount()
+  })
+
+  it.each(['typesafe', null] as const)('does not offer ZCode for the %s platform', platform => {
+    const wrapper = mount(UseKeyModal, {
+      props: { show: true, apiKey: 'sk-zcode-test', baseUrl: 'https://example.com/v1', platform },
+      global: { stubs: { BaseDialog: { template: '<div><slot /></div>' }, Icon: true } },
+    })
+    expect(wrapper.findAll('button').some(button => button.text() === 'ZCode')).toBe(false)
+    wrapper.unmount()
+  })
+
   it.each(['/v1', '/v1/', '/v1///'])('switches a multi-group key from GPT to Claude and normalizes the Anthropic root URL (%s)', async (suffix) => {
     const wrapper = mount(UseKeyModal, {
       props: {

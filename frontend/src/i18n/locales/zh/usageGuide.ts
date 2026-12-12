@@ -34,7 +34,7 @@ export default {
     },
     clientsTitle: '你想用它做什么？',
     clientsHint: '选择你使用的客户端，按下方步骤接入本站 API。',
-    clientSummaries: { harness: '在 DeepSeek Harness 桌面端接入本站', codex: '让 AI 帮你阅读和编写代码', claude: '在终端中用 Claude 模型辅助编程', opencode: '在终端里使用 AI 编程助手' },
+    clientSummaries: { harness: '在 DeepSeek Harness 桌面端接入本站', codex: '让 AI 帮你阅读和编写代码', claude: '在终端中用 Claude 模型辅助编程', opencode: '在终端里使用 AI 编程助手', zcode: '在 ZCode 中接入自定义模型' },
     os: '选择操作系统',
     fields: { name: '显示名称', keyValue: '粘贴你在本站创建的完整密钥' },
     harness: {
@@ -95,6 +95,16 @@ export default {
       configText: '在项目根目录新建 opencode.json，复制以下配置。已有文件请合并 provider 和 model 配置。本例使用 Responses 协议，密钥通过环境变量读取。',
       startTitle: '设置密钥并启动',
       startText: '把 YOUR_API_KEY 换成你的密钥，在项目目录的同一个终端执行。进入 OpenCode 后用 /models 检查并选择 Sub2API 下的模型，然后发送一个简单问题。'
+    },
+    zcode: {
+      installTitle: '安装 ZCode',
+      project: '查看 ZCode 官方项目',
+      providerTitle: '添加自定义供应商',
+      providerText: '在 ZCode 打开「设置 → 模型设置 → 添加供应商 → 创建自定义供应商」，填写供应商名称、Base URL 和本站的 API Key。Base URL 不要附加 /responses、/chat/completions 或 /messages。',
+      apiFormat: 'API 格式',
+      protocolText: 'OpenAI 或 Grok 分组选 Responses，DeepSeek 等兼容分组选 Chat Completions，普通 Claude 分组选 Anthropic Messages。请以「使用密钥 → ZCode」中所选分组的协议和地址为准。仅限 Claude Code 或 System One 的分组不适用。',
+      modelTitle: '添加模型并测试',
+      modelText: '在「添加模型」中填写密钥分组支持的完整模型 ID。保存并启用供应商后，点击「测试模型」，或在新会话中选择该模型发送一条消息。'
     },
     modelNote: '本页用 gpt-6.1-sol 演示配置，不代表所有分组都开放此模型。以密钥“使用密钥”中的模型目录、客户端同步结果和本站分组说明为准；模型名称需要完整匹配。所有 YOUR_API_KEY 都要替换为你自己的密钥。',
     verifyTitle: '有回复，再回本站看一眼',

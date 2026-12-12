@@ -257,6 +257,9 @@ export default {
         systemOne: 'System One',
         opencode: 'OpenCode'
       },
+      zcode: {
+        copyKey: '复制 API Key'
+      },
       typesafe: {
         description: '通过 TypeSafe 原生 System One 端点调用 Jev。',
         note: 'System One 不支持流式请求，也不兼容 Chat Completions、Responses、Claude Code 或 Codex 客户端。'

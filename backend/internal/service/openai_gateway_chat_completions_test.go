@@ -619,6 +619,7 @@ func TestHandleChatStreamingResponse_ClassifiesHTTP2ReadError(t *testing.T) {
 		"gpt-5.6-sol",
 		time.Now(),
 		0,
+		false,
 	)
 
 	require.Error(t, err)
@@ -1586,6 +1587,84 @@ func TestForwardAsChatCompletions_BufferedTerminalWithoutUpstreamCloseReturns(t 
 		require.Contains(t, rec.Body.String(), `"finish_reason":"stop"`)
 	case <-time.After(time.Second):
 		require.Fail(t, "ForwardAsChatCompletions buffered response should return after terminal usage event even if upstream keeps the connection open")
+	}
+}
+
+func TestChatBridgeInterruptedStream(suite *testing.T) {
+	const created = `data: {"type":"response.created","response":{"status":"in_progress","output":[]}}` + "\n\n"
+	const partial = `data: {"type":"response.output_text.delta","delta":"partial"}` + "\n\n"
+	const done = "data: [DONE]\n\n"
+	for _, test := range []struct {
+		name      string
+		stream    string
+		retry     bool
+		ending    string
+		wantUsage int
+	}{
+		{name: "early eof", retry: true, ending: "eof"},
+		{name: "role then sentinel", stream: created + done, retry: true, ending: "done_sentinel"},
+		{name: "role then eof", stream: created, retry: true, ending: "eof"},
+		{name: "partial text", stream: created + partial + done, ending: "done_sentinel"},
+		{name: "partial tool", stream: created + `data: {"type":"response.output_item.added","item":{"type":"function_call","call_id":"call_one","name":"lookup"}}` + "\n\n", ending: "eof"},
+		{name: "progressive usage", stream: created + `data: {"type":"response.in_progress","response":{"usage":{"input_tokens":8}}}` + "\n\n", ending: "eof", wantUsage: 8},
+		{name: "hidden output", stream: `data: {"type":"response.created","response":{"output":[{"type":"function_call"}]}}` + "\n\n", ending: "eof"},
+		{name: "malformed", stream: "data: invalid\n\n" + done, ending: "done_sentinel"},
+		{name: "invalid transport", stream: "unexpected\n\n", ending: "eof"},
+		{name: "empty error event", stream: "event: error\n\n", ending: "eof"},
+		{name: "unknown", stream: `data: {"type":"secret_event","text":"private content"}` + "\n\n", ending: "eof"},
+	} {
+		for _, interval := range []int{0, 10} {
+			suite.Run(fmt.Sprintf("%s/interval=%d", test.name, interval), func(testingT *testing.T) {
+				recorder := httptest.NewRecorder()
+				requestCtx, _ := gin.CreateTestContext(recorder)
+				requestCtx.Request = httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
+				response := &http.Response{Header: http.Header{"Content-Type": {"text/event-stream"}}, Body: io.NopCloser(strings.NewReader(test.stream))}
+				settings := structuredInputRetryTestConfig()
+				settings.Gateway.StreamKeepaliveInterval = interval
+				gateway := &OpenAIGatewayService{cfg: settings}
+				result, err := gateway.handleChatStreamingResponse(response, requestCtx, structuredInputRetryTestAccount(), "model", "model", "model", time.Now(), 100, true)
+				require.Error(testingT, err)
+				var failover *UpstreamFailoverError
+				require.Equal(testingT, test.retry, errors.As(err, &failover))
+				if test.retry {
+					require.Nil(testingT, result)
+					require.False(testingT, failover.RetryableOnSameAccount)
+					require.False(testingT, requestCtx.Writer.Written())
+				} else {
+					require.NotNil(testingT, result)
+					require.Equal(testingT, test.wantUsage, result.Usage.InputTokens)
+					require.ErrorIs(testingT, err, ErrOpenAIUpstreamStreamTruncated)
+					code, _, ok := OpenAIUpstreamStreamReadErrorDetails(err)
+					require.True(testingT, ok)
+					require.Equal(testingT, OpenAIUpstreamStreamTruncatedCode, code)
+				}
+				require.NotContains(testingT, recorder.Body.String(), "[DONE]")
+				require.NotContains(testingT, recorder.Body.String(), `"finish_reason":"stop"`)
+				diagnostic := requestCtx.GetString(OpsUpstreamErrorMessageKey)
+				require.Contains(testingT, diagnostic, "end="+test.ending)
+				require.NotContains(testingT, diagnostic, "secret_event")
+				require.NotContains(testingT, diagnostic, "private content")
+			})
+		}
+	}
+}
+
+func TestChatBridgeJoinedEventsKeepTerminalAndUsage(suite *testing.T) {
+	const delta = `{"type":"response.output_text.delta","delta":"hello"}`
+	const completed = `{"type":"response.completed","response":{"status":"completed","usage":{"input_tokens":7,"output_tokens":2}}}`
+	for _, separator := range []string{"", "\ndata: ", "\n\ndata: "} {
+		recorder := httptest.NewRecorder()
+		requestCtx, _ := gin.CreateTestContext(recorder)
+		requestCtx.Request = httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
+		stream := "data: " + delta + separator + completed + "\n\ndata: [DONE]\n\n"
+		response := &http.Response{Header: http.Header{"Content-Type": {"text/event-stream"}}, Body: io.NopCloser(strings.NewReader(stream))}
+		gateway := &OpenAIGatewayService{cfg: structuredInputRetryTestConfig()}
+		result, err := gateway.handleChatStreamingResponse(response, requestCtx, structuredInputRetryTestAccount(), "model", "model", "model", time.Now(), 100, true)
+		require.NoError(suite, err)
+		require.Equal(suite, 7, result.Usage.InputTokens)
+		require.Equal(suite, 2, result.Usage.OutputTokens)
+		require.Equal(suite, 1, strings.Count(recorder.Body.String(), "hello"))
+		require.Equal(suite, 1, strings.Count(recorder.Body.String(), "[DONE]"))
 	}
 }
 

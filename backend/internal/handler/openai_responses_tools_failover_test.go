@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/Wei-Shaw/sub2api/internal/service"
@@ -18,6 +19,67 @@ import (
 )
 
 const solToolsTestResponse = `{"id":"resp_tools","object":"response","model":"gpt-6.1-sol","status":"completed","output":[{"id":"fc_lookup","type":"function_call","call_id":"call_lookup","name":"lookup","arguments":"{}","status":"completed"}],"usage":{"input_tokens":1,"output_tokens":1}}`
+
+type slowChatBridgeUpstream struct {
+	*astraProCapturedUpstream
+}
+
+func (upstream *slowChatBridgeUpstream) Do(request *http.Request, proxy string, accountID int64, concurrency int) (*http.Response, error) {
+	if accountID == 1 {
+		time.Sleep(1250 * time.Millisecond)
+	}
+	return upstream.astraProCapturedUpstream.Do(request, proxy, accountID, concurrency)
+}
+
+func TestChatBridgeFailoverAfterHeartbeat(testingT *testing.T) {
+	const request = `{"model":"public-alias","messages":[{"role":"user","content":"hi"}],"stream":true}`
+	const prelude = `data: {"type":"response.created","response":{"id":"resp_first","status":"in_progress"}}` + "\n\n"
+	const partial = `data: {"type":"response.output_text.delta","delta":"partial"}` + "\n\n"
+	const completed = `data: {"type":"response.completed","response":{"status":"completed","usage":{"input_tokens":3,"output_tokens":2}}}` + "\n\n"
+	stream := func(body string) *http.Response {
+		return &http.Response{
+			StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"text/event-stream"}},
+			Body: io.NopCloser(strings.NewReader(body)),
+		}
+	}
+	for _, test := range []struct {
+		name  string
+		first *http.Response
+		retry bool
+	}{
+		{name: "before first output", first: stream(prelude + "data: [DONE]\n\n"), retry: true},
+		{name: "after partial output", first: stream(prelude + partial)},
+		{name: "late invalid request", first: &http.Response{StatusCode: http.StatusBadRequest, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(`{"error":{"type":"invalid_request_error","message":"invalid parameter"}}`))}},
+	} {
+		testingT.Run(test.name, func(subtest *testing.T) {
+			upstream := &slowChatBridgeUpstream{newAstraProCapturedUpstream(test.first, stream(partial+completed))}
+			handler, _ := newSolToolsFailoverHandler(subtest, solToolsTestAccounts(true, true), upstream)
+			handler.cfg.Gateway.StreamKeepaliveInterval = 1
+			requestCtx, recorder := newAstraProFailoverContext(subtest, request)
+			requestCtx.Request.URL.Path = "/v1/chat/completions"
+			requestCtx.Request.Header.Set("User-Agent", "ZCode/4.2.0")
+			handler.ChatCompletions(requestCtx)
+			_, attempts, _ := upstream.snapshot()
+			wire := recorder.Body.String()
+			require.True(subtest, strings.HasPrefix(wire, ": keepalive\n\n"), wire)
+			if test.retry {
+				require.NotContains(subtest, wire, "resp_first", "the first attempt must not deliver its role before any output")
+				require.Equal(subtest, []int64{1, 2}, attempts)
+				require.Equal(subtest, 1, strings.Count(wire, "partial"))
+				require.Equal(subtest, 1, strings.Count(wire, "[DONE]"))
+				require.NotContains(subtest, wire, "event: error")
+			} else {
+				require.Equal(subtest, []int64{1}, attempts)
+				require.Equal(subtest, 1, strings.Count(wire, "event: error"))
+				require.NotContains(subtest, wire, "[DONE]")
+				if test.first.StatusCode == http.StatusOK {
+					require.Contains(subtest, wire, service.OpenAIUpstreamStreamTruncatedCode)
+					require.Equal(subtest, 1, strings.Count(wire, "partial"))
+				}
+			}
+		})
+	}
+}
 
 func TestResponsesSolToolsSwitchAccount(t *testing.T) {
 	gin.SetMode(gin.TestMode)

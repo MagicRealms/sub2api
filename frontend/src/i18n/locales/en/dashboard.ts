@@ -256,6 +256,9 @@ export default {
         systemOne: 'System One',
         opencode: 'OpenCode',
       },
+      zcode: {
+        copyKey: 'Copy API Key'
+      },
       typesafe: {
         description: 'Call Jev through the native TypeSafe System One endpoint.',
         note: 'System One is non-streaming and is not compatible with Chat Completions, Responses, Claude Code, or Codex clients.',

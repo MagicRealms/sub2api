@@ -2,13 +2,29 @@
 
 入口：`/guide`，未登录可阅读；用户侧边栏与默认/简洁首页均提供入口。登录后沿用控制台布局。
 
-内容面向当前站点的 OpenAI 分组：准备额度与密钥、Cherry Studio、Codex（含 CC Switch）、OpenCode、流式 Responses API 示例、完成验证、常见错误。
+教程涵盖密钥和额度准备、客户端接入、完成验证和常见错误，包含 DeepSeek Harness、Codex（含 CC Switch）、Claude Code、OpenCode 和 ZCode。
 
 - API 地址从公开设置 `api_base_url` 读取，未设置时使用当前页面 origin；保留部署路径前缀，统一处理末尾 `/v1`，避免重复路径。
 - 示例模型为当前站点近期使用的 `gpt-6.1-sol`。页面明确提示实际权限以密钥分组和模型目录为准。
 - 教程只包含 `YOUR_API_KEY` 占位符，不读取用户密钥、不自动发起模型调用。Windows 使用 PowerShell，macOS/Linux 使用 bash/zsh。
 - Codex 自定义 provider 使用 Responses、`SUB2API_API_KEY` 环境变量；OpenCode 使用 `@ai-sdk/openai` 的 Responses 协议，避免将 Chat Completions 当作 Responses。
 - 无需后端接口或数据库迁移，不改已有充值、分组和网关配置。
+
+## ZCode
+
+在「API 密钥 → 使用密钥 → ZCode」复制分组对应的 Base URL 和本站 API Key。在 ZCode「设置 → 模型设置」添加自定义供应商，选择显示的 API 格式，再手动添加该密钥分组支持的完整模型 ID。
+
+| 密钥分组 | ZCode API 格式 | Base URL 后缀 |
+| --- | --- | --- |
+| OpenAI、Grok | Responses | `/v1` |
+| Claude | Anthropic Messages | `/v1` |
+| Antigravity | Anthropic Messages | `/antigravity/v1` |
+| Gemini | Google generateContent | `/v1beta` |
+| 聚合、DeepSeek 等其他兼容分组 | Chat Completions | `/v1` |
+
+ZCode 会补全请求路径，不要在 Base URL 附加具体端点。仅限 Claude Code 或 System One 的分组不显示 ZCode 配置。多分组密钥的选择器只改变接入示例，不改变请求的分组顺序、模型权限或计费。
+
+使用命令行发行包时，可以运行 `zcode --web` 并按同样步骤配置。纯终端用户可参考 [ZCode CLI 个人模型配置](https://github.com/zai-org/ZCode/blob/82a618d43999f50b22115cfba5d602ec2c6b9e8b/apps/zcode-cli/docs/usage/03-config.md)，在 `~/.zcode/v2/provider_config.json` 中配置 `api.baseUrl`、`api.type`、密钥和模型。不要覆盖已有供应商配置或把含密钥的文件提交到 Git。
 
 ## 内容参考
 
@@ -27,6 +43,7 @@
 - [Codex 自定义 provider](https://developers.openai.com/codex/config-advanced/)
 - [Cherry Studio 模型服务设置](https://www.cherryai.com/docs/en/pre-basic/settings/providers/)
 - [OpenCode providers](https://opencode.ai/docs/providers/)
+- [ZCode 自定义供应商格式（v4.2.0 源码）](https://github.com/zai-org/ZCode/blob/82a618d43999f50b22115cfba5d602ec2c6b9e8b/packages/ui/src/settings/model-provider-section/ProviderApiFormatSelect.tsx)
 - [CC Switch](https://github.com/farion1231/cc-switch)
 
 ## 验证
