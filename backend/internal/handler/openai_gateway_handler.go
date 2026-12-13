@@ -747,6 +747,9 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 	// D 与计费高峰因子，选号、槽位终检与全部 failover 重入共用同一门与阈值。
 	// 生图意图只影响能力路由与图片计费，不关门：混合 /v1/responses 请求的
 	// token 计费部分仍受利润门保护，独立图片/视频端点才在门外。
+	if requestPlatform == service.PlatformOpenAI && !imageIntent && !requireCompact {
+		c.Request = c.Request.WithContext(service.WithOpenAIRouteBudget(c.Request.Context(), requestStart, len(body)))
+	}
 	pricingCtx, pricingAt := h.gatewayService.WithOpenAIRequestPricingContext(c.Request.Context(), apiKey.GroupID)
 	c.Request = c.Request.WithContext(pricingCtx)
 
@@ -775,7 +778,10 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 		if !openAIRequestAllowsFailoverReplay(c) {
 			return
 		}
-		// Select account supporting the requested model
+		if service.OpenAIRouteBudgetExhausted(c.Request.Context()) {
+			h.openAIWaitTimeout(c, streamStarted)
+			return
+		}
 		reqLog.Debug("openai.account_selecting", zap.Int("excluded_account_count", len(failedAccountIDs)))
 		selection, scheduleDecision, err := h.gatewayService.SelectAccountWithSchedulerForCapability(
 			selectionCtx,
@@ -1080,16 +1086,12 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 				}
 			})
 		}
+		if (result == nil || !result.ClientDisconnect) && (err != nil || openAIForwardSucceededForScheduling(result)) {
+			h.gatewayService.ObserveOpenAIRouteResult(c.Request.Context(), account, openAIAccountScheduleModel(c, account, forwardModel, requireCompact, result), err)
+		}
 		if err != nil {
-			if result != nil && result.ClientDisconnect {
-				reqLog.Info("openai.client_disconnected",
-					zap.Int64("account_id", account.ID),
-					zap.Error(err),
-				)
-				submitResponsesUsage(result)
-				return
-			}
-			if failoverClientGone(c) {
+			if failoverClientGone(c) || (result != nil && result.ClientDisconnect) {
+				markOpenAIInterruptedClient(c)
 				reqLog.Info("openai.client_disconnected",
 					zap.Int64("account_id", account.ID),
 					zap.Error(err),
@@ -4159,7 +4161,27 @@ func (h *OpenAIGatewayHandler) handleConcurrencyError(c *gin.Context, err error,
 	h.handleStreamingAwareErrorWithCode(c, status, errType, code, message, streamStarted, false)
 }
 
+// No more client writes are possible. Preserve the wire status after SSE
+// headers but never label an unfinished request as a recovered attempt.
+func markOpenAIInterruptedClient(c *gin.Context) {
+	committed := service.StopOpenAICompactSSEKeepaliveCommitted(c)
+	if !committed && !c.Writer.Written() {
+		c.Status(statusClientClosedRequest)
+		return
+	}
+	service.MarkOpsStreamFailure(c, "client_error", "client_disconnected", "Client disconnected before completion", statusClientClosedRequest)
+}
+
+func (h *OpenAIGatewayHandler) openAIWaitTimeout(c *gin.Context, streamStarted bool) {
+	errorprivacy.MarkRequestReason(c.Request, errorprivacy.ServiceTimeout)
+	h.handleStreamingAwareErrorWithCode(c, http.StatusGatewayTimeout, "upstream_error", string(service.OpenAIWaitBudgetReason), "Upstream response timed out", streamStarted || c.Writer.Written(), true)
+}
+
 func (h *OpenAIGatewayHandler) handleFailoverExhausted(c *gin.Context, failoverErr *service.UpstreamFailoverError, streamStarted bool) {
+	if failoverErr != nil && failoverErr.Reason == service.OpenAIWaitBudgetReason {
+		h.openAIWaitTimeout(c, streamStarted)
+		return
+	}
 	if c.Request != nil {
 		service.MarkAccountFinalFallbackUpstreamFailure(c.Request.Context(), failoverErr)
 	}

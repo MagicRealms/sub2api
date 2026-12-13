@@ -2233,3 +2233,53 @@ func TestOpsErrorLoggerMiddleware_RecordsClientClosedWhenIgnoreContextCanceledDi
 	job := <-opsErrorLogQueue
 	require.Equal(t, statusClientClosedRequest, job.entry.StatusCode)
 }
+
+func TestOpsInterruptedOpenAIClientAfterHeaders(t *testing.T) {
+	setupOpsErrorLogTestQueue(t, 4)
+	gin.SetMode(gin.TestMode)
+	ops := service.NewOpsService(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	router := gin.New()
+	router.Use(OpsErrorLoggerMiddleware(ops))
+	router.POST("/v1/responses", func(c *gin.Context) {
+		setOpsRequestContext(c, "gpt-5", true)
+		if c.Query("attempt") != "" {
+			c.Set(service.OpsUpstreamErrorsKey, []*service.OpsUpstreamErrorEvent{{AccountID: 7, Kind: "request_error", Message: "timeout awaiting response headers"}})
+		}
+		c.Data(http.StatusOK, "text/event-stream", []byte(": ping\n\n"))
+		markOpenAIInterruptedClient(c)
+	})
+	for _, suffix := range []string{"", "?attempt=1"} {
+		recorder := httptest.NewRecorder()
+		router.ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "/v1/responses"+suffix, nil))
+		require.Equal(t, http.StatusOK, recorder.Code)
+		require.Equal(t, ": ping\n\n", recorder.Body.String())
+	}
+	require.Equal(t, int64(1), OpsErrorLogQueueLength())
+	job := <-opsErrorLogQueue
+	require.Equal(t, statusClientClosedRequest, job.entry.StatusCode)
+	require.NotContains(t, job.entry.ErrorMessage, "Recovered")
+}
+
+func TestOpenAIWaitTimeoutResponse(t *testing.T) {
+	for _, stream := range []bool{true, false} {
+		recorder := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(recorder)
+		c.Request = httptest.NewRequest(http.MethodPost, "/v1/responses", nil)
+		if stream {
+			c.Data(http.StatusOK, "text/event-stream", []byte(": ping\n\n"))
+		}
+		h := &OpenAIGatewayHandler{}
+		h.handleFailoverExhausted(c, &service.UpstreamFailoverError{Reason: service.OpenAIWaitBudgetReason, StatusCode: 504}, false)
+		if stream {
+			require.Equal(t, http.StatusOK, recorder.Code)
+			require.Contains(t, recorder.Body.String(), "response.failed")
+			mark, ok := service.GetOpsStreamError(c)
+			require.True(t, ok)
+			require.Equal(t, 504, mark.IntendedStatus)
+			require.True(t, mark.CountTowardsSLA)
+		} else {
+			require.Equal(t, 504, recorder.Code)
+		}
+		require.NotContains(t, recorder.Body.String(), "http2:")
+	}
+}

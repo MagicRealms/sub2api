@@ -141,6 +141,14 @@ func (s *OpenAIGatewayService) handleOpenAIUpstreamTransportError(ctx context.Co
 		return err
 	}
 
+	if errors.Is(err, errOpenAIWaitBudget) {
+		return &UpstreamFailoverError{StatusCode: http.StatusGatewayTimeout, Reason: OpenAIWaitBudgetReason, NextAccountAction: NextAccountStop, ClientReason: errorprivacy.ServiceTimeout}
+	}
+	// A full response-header timeout already consumed a complete upstream
+	// attempt. Leave the remaining budget for another eligible account.
+	if openAIRouteBudgetFrom(ctx) != nil && strings.Contains(strings.ToLower(err.Error()), "timeout awaiting response headers") {
+		return &UpstreamFailoverError{StatusCode: http.StatusBadGateway, ResponseBody: openAITransportFailoverBody, Reason: openAIHeaderTimeoutReason, ClientReason: errorprivacy.ServiceTimeout}
+	}
 	transportClass := classifyUpstreamTransportError(err)
 	switch transportClass {
 	case upstreamTransportReachability:

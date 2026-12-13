@@ -182,6 +182,9 @@ func (h *OpenAIGatewayHandler) ChatCompletions(c *gin.Context) {
 	var oauth429FailoverState service.OpenAIOAuth429FailoverState
 
 	// 分组利润控制：chat completions 文本入口请求级装门并固定 pricingAt。
+	if requestPlatform == service.PlatformOpenAI {
+		c.Request = c.Request.WithContext(service.WithOpenAIRouteBudget(c.Request.Context(), requestStart, len(body)))
+	}
 	ccPricingCtx, pricingAt := h.gatewayService.WithOpenAIRequestPricingContext(c.Request.Context(), apiKey.GroupID)
 	c.Request = c.Request.WithContext(ccPricingCtx)
 
@@ -194,6 +197,10 @@ func (h *OpenAIGatewayHandler) ChatCompletions(c *gin.Context) {
 
 	for {
 		if failoverClientGone(c) {
+			return
+		}
+		if service.OpenAIRouteBudgetExhausted(c.Request.Context()) {
+			h.openAIWaitTimeout(c, streamStarted)
 			return
 		}
 		reqLog.Debug("openai_chat_completions.account_selecting", zap.Int("excluded_account_count", len(failedAccountIDs)))
@@ -417,8 +424,12 @@ func (h *OpenAIGatewayHandler) ChatCompletions(c *gin.Context) {
 				}
 			})
 		}
+		if (result == nil || !result.ClientDisconnect) && (err != nil || openAIForwardSucceededForScheduling(result)) {
+			h.gatewayService.ObserveOpenAIRouteResult(c.Request.Context(), account, openAIAccountScheduleModel(c, account, forwardModel, false, result), err)
+		}
 		if err != nil {
-			if failoverClientGone(c) {
+			if failoverClientGone(c) || (result != nil && result.ClientDisconnect) {
+				markOpenAIInterruptedClient(c)
 				submitChatUsage(result)
 				return
 			}

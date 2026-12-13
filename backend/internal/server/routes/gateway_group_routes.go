@@ -37,6 +37,7 @@ func orderedKeyGroupRoutingWithSupport(engine *gin.Engine, keys *service.APIKeyS
 			c.Next()
 			return
 		}
+		started := time.Now()
 		path := c.Request.URL.Path
 		isModels := c.Request.Method == http.MethodGet && (path == "/v1/models" || path == "/models")
 		isModelRead := c.Request.Method == http.MethodGet && (strings.HasPrefix(path, "/v1/models/") || strings.HasPrefix(path, "/models/"))
@@ -136,8 +137,12 @@ func orderedKeyGroupRoutingWithSupport(engine *gin.Engine, keys *service.APIKeyS
 		// Apply the same image permission as the handler before discovering model
 		// support or fixing the billing floor. Codex's passive image_gen namespace
 		// does not make a text request eligible for this filter.
-		if service.IsImageGenerationEndpoint(path) ||
-			(strings.HasSuffix(path, "/responses") && service.IsExplicitImageGenerationIntent(path, model, body)) {
+		imageIntent := service.IsImageGenerationEndpoint(path) ||
+			(strings.HasSuffix(path, "/responses") && service.IsExplicitImageGenerationIntent(path, model, body))
+		if !imageIntent && (strings.HasSuffix(path, "/responses") || strings.HasSuffix(path, "/chat/completions")) {
+			c.Request = c.Request.WithContext(service.WithOpenAIRouteBudget(c.Request.Context(), started, len(body)))
+		}
+		if imageIntent {
 			groups = slices.DeleteFunc(groups, func(group *service.Group) bool {
 				return !service.GroupAllowsImageGeneration(group)
 			})
@@ -156,7 +161,7 @@ func orderedKeyGroupRoutingWithSupport(engine *gin.Engine, keys *service.APIKeyS
 		fallbackEligible := false
 		eligibleGroups := make([]*service.Group, 0, len(groups))
 		for _, group := range groups {
-			if c.Request.Context().Err() != nil {
+			if c.Request.Context().Err() != nil || (pending != nil && service.OpenAIRouteBudgetExhausted(c.Request.Context())) {
 				break
 			}
 			// Capability is loaded only as a group is reached. A successful first
@@ -211,7 +216,7 @@ func orderedKeyGroupRoutingWithSupport(engine *gin.Engine, keys *service.APIKeyS
 			engine.ServeHTTP(response, req)
 			release()
 			pending = response
-			if !replay || service.APIKeyGroupRouteBilled(ctx) || service.APIKeyGroupRouteAuditRejected(ctx) || isModels || !response.canRetry() {
+			if !replay || service.OpenAIRouteBudgetExhausted(ctx) || service.APIKeyGroupRouteBilled(ctx) || service.APIKeyGroupRouteAuditRejected(ctx) || isModels || !response.canRetry() {
 				fallbackEligible = false
 				break
 			}
@@ -224,7 +229,7 @@ func orderedKeyGroupRoutingWithSupport(engine *gin.Engine, keys *service.APIKeyS
 		// Reserve attempts have a separate, shared, three-account request budget.
 		if fallbackEligible && finalFallback && len(eligibleGroups) > 0 && c.Request.Context().Err() == nil {
 			for _, group := range eligibleGroups {
-				if c.Request.Context().Err() != nil || fallbackState.Attempts() >= service.MaxAccountFinalFallbackAttempts {
+				if c.Request.Context().Err() != nil || service.OpenAIRouteBudgetExhausted(c.Request.Context()) || fallbackState.Attempts() >= service.MaxAccountFinalFallbackAttempts {
 					break
 				}
 				hasReserve, lookupErr := fallbackChecks[0](c.Request.Context(), []int64{group.ID})

@@ -1472,6 +1472,9 @@ func logOpsStreamErrorValue(c *gin.Context, ops *service.OpsService, wireStatus 
 	if classifyStatus <= 0 {
 		classifyStatus = wireStatus
 	}
+	if shouldSkipOpsClientClosed(c, ops, classifyStatus) {
+		return
+	}
 	normalizedType := normalizeOpsErrorType(streamErr.ErrType, streamErr.Code)
 	var phase, errorOwner, errorSource string
 	var isBusinessLimited bool

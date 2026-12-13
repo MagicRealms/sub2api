@@ -184,7 +184,9 @@ func runMainServer() {
 
 	log.Println("Shutting down server...")
 
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	// The rolling deploy drains long-lived connections before SIGTERM.
+	// Leave time for in-flight usage collection and ordinary HTTP shutdown too.
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 
 	if err := app.Server.Shutdown(ctx); err != nil {

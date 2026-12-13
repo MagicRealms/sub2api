@@ -658,3 +658,21 @@ func TestOrderedGroupImageFallbackKeepsFirstCapableBillingFloor(t *testing.T) {
 	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
 	require.Equal(t, []int64{2, 3}, reached)
 }
+
+func TestOrderedGroupRoutesShareHeaderBudget(t *testing.T) {
+	calls := 0
+	engine := orderedTestEngine(t, orderedTestGroups(), func(c *gin.Context) {
+		calls++
+		// Re-entering a handler cannot move the deadline, even if asked to
+		// start a new clock far in the past.
+		ctx := service.WithOpenAIRouteBudget(c.Request.Context(), time.Now().Add(-time.Hour), 0)
+		require.False(t, service.OpenAIRouteBudgetExhausted(ctx))
+		if calls == 1 {
+			c.JSON(502, gin.H{"error": gin.H{"type": "upstream_error", "message": "upstream timed out"}})
+			return
+		}
+		c.JSON(200, gin.H{"ok": true})
+	})
+	require.Equal(t, 200, orderedTestRequest(engine).Code)
+	require.Equal(t, 2, calls)
+}
