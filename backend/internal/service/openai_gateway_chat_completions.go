@@ -923,9 +923,20 @@ type chatStreamProgress struct {
 	events       int
 	parseErrors  int
 	lastEvent    string
+	tail         chatStreamTail
 }
 
 func (progress *chatStreamProgress) addLine(parser *openAICompatSSEFrameParser, line string) (openAICompatSSEFrame, bool) {
+	if progress.tail.enabled {
+		if line == "" && parser.eventType != "" && strings.TrimSpace(strings.Join(parser.dataLines, "\n")) == "" {
+			progress.tail.blocked = true
+		}
+		if line != "" && !strings.HasPrefix(line, ":") && !strings.HasPrefix(line, "data:") &&
+			!strings.HasPrefix(line, "id:") && !strings.HasPrefix(line, "retry:") &&
+			(!strings.HasPrefix(line, "event:") || parser.eventType != "") {
+			progress.tail.blocked = true
+		}
+	}
 	if progress.metadataOnly && line != "" && !strings.HasPrefix(line, ":") && !strings.HasPrefix(line, "data:") {
 		eventType, named := extractOpenAISSEEventLine(line)
 		if !named || (!chatPreludeEvent(eventType) && eventType != "error" && eventType != "response.failed") || parser.eventType != "" {
@@ -940,6 +951,7 @@ func (progress *chatStreamProgress) addLine(parser *openAICompatSSEFrameParser, 
 
 func (progress *chatStreamProgress) observe(event *apicompat.ResponsesStreamEvent, payload string) {
 	progress.events++
+	progress.tail.observe(event, payload)
 	if progress.metadataOnly {
 		progress.lastEvent, progress.metadataOnly = chatStreamPrelude(event.Type, payload)
 		if progress.metadataOnly {
@@ -994,6 +1006,7 @@ func (s *OpenAIGatewayService) handleChatStreamingResponse(
 	var streamNonFailoverErr error
 	terminalEventType := ""
 	progress := chatStreamProgress{metadataOnly: allowEarlyRetry, lastEvent: "none"}
+	progress.tail.enabled = isZCodeChatClient(c.Request)
 	var parser openAICompatSSEFrameParser
 	// Grok chat bridge reuses Responses SSE; count native search tools for surcharge.
 	searchCount := 0
@@ -1058,6 +1071,9 @@ func (s *OpenAIGatewayService) handleChatStreamingResponse(
 		if err := json.Unmarshal([]byte(payload), &event); err != nil {
 			progress.metadataOnly = false
 			progress.parseErrors++
+			if progress.tail.enabled {
+				progress.tail.push("invalid_json")
+			}
 			logger.L().Warn("openai chat_completions stream: failed to parse event",
 				zap.Error(err),
 				zap.String("request_id", requestID),
@@ -1187,6 +1203,7 @@ func (s *OpenAIGatewayService) handleChatStreamingResponse(
 		}
 
 		chunks := apicompat.ResponsesEventToChatChunks(&event, state)
+		progress.tail.verifyTool(&event, state)
 		if !clientDisconnected {
 			for _, chunk := range chunks {
 				refusalDetector.ObserveChatChunk(chunk)
@@ -1354,6 +1371,9 @@ func (s *OpenAIGatewayService) handleChatStreamingResponse(
 		}
 		diagnostic := fmt.Sprintf("Responses stream interrupted: end=%s last=%s events=%d parse_errors=%d output=%t usage=%t retry=%t",
 			ending, progress.lastEvent, progress.events, progress.parseErrors, clientOutputStarted, openAIUsageHasTokens(&usage), canRetry)
+		if progress.tail.enabled {
+			diagnostic += progress.tail.diagnostic()
+		}
 		s.recordOpenAIStreamUpstreamError(c, account, false, requestID, kind, nil, diagnostic)
 		logger.FromContext(clientCtx).Warn("openai_chat_completions.stream_interrupted",
 			zap.String("diagnostic", diagnostic), zap.Int64("account_id", account.ID))
@@ -1368,7 +1388,22 @@ func (s *OpenAIGatewayService) handleChatStreamingResponse(
 		return resultWithUsage(), newOpenAIUpstreamStreamReadError(cause)
 	}
 	missingTerminal := fmt.Errorf("missing terminal event: %w", ErrOpenAIUpstreamStreamTruncated)
+	finishSentinel := func() (*OpenAIForwardResult, error) {
+		if !clientDisconnected && c.Request.Context().Err() == nil && progress.parseErrors == 0 && progress.tail.complete(state) {
+			terminalEventType = "[DONE]"
+			logger.FromContext(c.Request.Context()).Info("openai_chat_completions.zcode_stream_completed",
+				zap.String("diagnostic", progress.tail.diagnostic()), zap.Int64("account_id", account.ID),
+				zap.Bool("usage", openAIUsageHasTokens(&usage)))
+			return finalizeStream()
+		}
+		return streamInterrupted("done_sentinel", missingTerminal)
+	}
 	processFrame := func(frame openAICompatSSEFrame) bool {
+		if progress.tail.enabled && frame.EventType != "" && frame.EventType != "message" {
+			if typ := gjson.Get(frame.Data, "type").String(); typ != "" && typ != frame.EventType {
+				progress.tail.blocked = true
+			}
+		}
 		if progress.metadataOnly && frame.EventType != "" {
 			if typ := gjson.Get(frame.Data, "type"); !gjson.Valid(frame.Data) || typ.Exists() && typ.String() != frame.EventType {
 				progress.metadataOnly = false
@@ -1391,8 +1426,11 @@ func (s *OpenAIGatewayService) handleChatStreamingResponse(
 		if strings.TrimSpace(frame.Data) == "[DONE]" {
 			if frame.EventType != "" {
 				progress.metadataOnly = false
+				if frame.EventType != "message" && frame.EventType != "done" {
+					progress.tail.blocked = true
+				}
 			}
-			return streamInterrupted("done_sentinel", missingTerminal)
+			return finishSentinel()
 		}
 		trimmed, hasSentinel := strings.CutSuffix(frame.Data, "\n[DONE]")
 		frame.Data = trimmed
@@ -1400,7 +1438,7 @@ func (s *OpenAIGatewayService) handleChatStreamingResponse(
 			return finalizeStream()
 		}
 		if hasSentinel {
-			return streamInterrupted("done_sentinel", missingTerminal)
+			return finishSentinel()
 		}
 		return nil, nil
 	}

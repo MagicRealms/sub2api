@@ -110,7 +110,7 @@ func ResponsesToChatCompletions(resp *ResponsesResponse, model string) *ChatComp
 		FinishReason: finishReason,
 	}}
 
-	out.Usage = chatUsageFromResponsesUsage(resp.Usage)
+	out.Usage = ChatUsageFromResponsesUsage(resp.Usage)
 
 	return out
 }
@@ -417,11 +417,11 @@ func resToChatHandleCompleted(evt *ResponsesStreamEvent, state *ResponsesEventTo
 	finishReason := "stop"
 
 	if evt.Usage != nil {
-		state.Usage = chatUsageFromResponsesUsage(evt.Usage)
+		state.Usage = ChatUsageFromResponsesUsage(evt.Usage)
 	}
 	if evt.Response != nil {
 		if evt.Response.Usage != nil {
-			state.Usage = chatUsageFromResponsesUsage(evt.Response.Usage)
+			state.Usage = ChatUsageFromResponsesUsage(evt.Response.Usage)
 		}
 		if evt.Response.ServiceTier != "" {
 			state.ServiceTier = evt.Response.ServiceTier
@@ -464,7 +464,8 @@ func resToChatHandleCompleted(evt *ResponsesStreamEvent, state *ResponsesEventTo
 	return chunks
 }
 
-func chatUsageFromResponsesUsage(u *ResponsesUsage) *ChatUsage {
+// ChatUsageFromResponsesUsage preserves token details on converted Chat streams.
+func ChatUsageFromResponsesUsage(u *ResponsesUsage) *ChatUsage {
 	if u == nil {
 		return nil
 	}
