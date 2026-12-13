@@ -588,6 +588,7 @@ func (s *GatewayService) handleResponsesBufferedStreamingResponse(
 		return &ForwardResult{
 			UpstreamResponseModel:         observer.Model(),
 			UpstreamResponseModelConflict: observer.Conflict(),
+			upstreamModelAliasOnly:        observer.aliasOnly(),
 			UpstreamResponseServiceTier:   observer.ServiceTier(),
 			RequestID:                     requestID, UpstreamHeaders: resp.Header, Usage: usage,
 			Model: originalModel, UpstreamModel: mappedModel, ReasoningEffort: reasoningEffort,
@@ -633,6 +634,7 @@ func (s *GatewayService) handleResponsesBufferedStreamingResponse(
 	return &ForwardResult{
 		UpstreamResponseModel:         observer.Model(),
 		UpstreamResponseModelConflict: observer.Conflict(),
+		upstreamModelAliasOnly:        observer.aliasOnly(),
 		UpstreamResponseServiceTier:   observer.ServiceTier(),
 		RequestID:                     requestID,
 		UpstreamHeaders:               resp.Header,
@@ -685,6 +687,7 @@ func (s *GatewayService) handleResponsesStreamingResponse(
 		return &ForwardResult{
 			UpstreamResponseModel:         observer.Model(),
 			UpstreamResponseModelConflict: observer.Conflict(),
+			upstreamModelAliasOnly:        observer.aliasOnly(),
 			UpstreamResponseServiceTier:   observer.ServiceTier(),
 			RequestID:                     requestID,
 			UpstreamHeaders:               resp.Header,

@@ -107,7 +107,7 @@ WITH combined AS (
   FROM usage_logs ul
   LEFT JOIN groups g ON g.id = ul.group_id
   LEFT JOIN accounts a ON a.id = ul.account_id
-  WHERE ul.created_at >= $1 AND ul.created_at < $2
+  WHERE ul.created_at >= $1 AND ul.created_at < $2 AND ` + service.OpsSuccessfulUsageSQL + `
 
   UNION ALL
 
@@ -129,7 +129,7 @@ WITH combined AS (
     o.account_id AS account_id,
     o.group_id AS group_id,
     o.stream AS stream
-  FROM ops_error_logs o
+  FROM ` + service.OpsOutcomeSourceSQL + ` o
   LEFT JOIN groups g ON g.id = o.group_id
   LEFT JOIN accounts a ON a.id = o.account_id
   WHERE o.created_at >= $1 AND o.created_at < $2

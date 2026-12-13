@@ -357,7 +357,7 @@ func newOpenAIUpstreamFailoverError(
 		StatusCode:             statusCode,
 		ResponseBody:           responseBody,
 		ResponseHeaders:        upstreamFailoverResponseHeaders(statusCode, responseHeaders, responseBody),
-		RetryableOnSameAccount: retryableOnSameAccount || capacitySameAccountRetry,
+		RetryableOnSameAccount: (!requestScopedCapacity && retryableOnSameAccount) || capacitySameAccountRetry,
 		RequestScopedTransient: requestScopedCapacity,
 		UpstreamRetryAfter:     upstreamRetryAfter,
 	}

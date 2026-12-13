@@ -330,12 +330,14 @@ type LiteLLMRawEntry struct {
 
 // PricingService 动态价格服务
 type PricingService struct {
-	cfg          *config.Config
-	remoteClient PricingRemoteClient
-	mu           sync.RWMutex
-	pricingData  map[string]*LiteLLMModelPricing
-	lastUpdated  time.Time
-	localHash    string
+	fallbackLogMu  sync.Mutex
+	fallbackLogged map[string]time.Time
+	cfg            *config.Config
+	remoteClient   PricingRemoteClient
+	mu             sync.RWMutex
+	pricingData    map[string]*LiteLLMModelPricing
+	lastUpdated    time.Time
+	localHash      string
 	// fallback/override 文件在最近一次成功重建时的内容指纹，定时器据此判断是否
 	// 需要从本地目录缓存重建叠加层。
 	customFilesHash string
@@ -1852,11 +1854,41 @@ func (s *PricingService) matchOpenAIModel(model string) *LiteLLMModelPricing {
 	// 最终回退到 DefaultTestModel
 	defaultModel := strings.ToLower(openai.DefaultTestModel)
 	if pricing, ok := s.pricingData[defaultModel]; ok {
-		logger.LegacyPrintf("service.pricing", "[Pricing] OpenAI fallback to default model %s -> %s", model, defaultModel)
+		if s.shouldLogPriceFallback(model, time.Now()) {
+			logger.LegacyPrintf("service.pricing", "[Pricing] OpenAI fallback to default model %s -> %s", model, defaultModel)
+		}
 		return pricing
 	}
 
 	return nil
+}
+
+// Catalog rendering can look up the same missing price many times. Keep
+// the first diagnostic per model and bound memory for arbitrary model names.
+func (s *PricingService) shouldLogPriceFallback(model string, now time.Time) bool {
+	const limit = 256
+	const interval = 10 * time.Minute
+	s.fallbackLogMu.Lock()
+	defer s.fallbackLogMu.Unlock()
+	if s.fallbackLogged == nil {
+		s.fallbackLogged = make(map[string]time.Time)
+	}
+	model = truncateString(model, 256)
+	if last, ok := s.fallbackLogged[model]; ok && now.Sub(last) < interval {
+		return false
+	}
+	if len(s.fallbackLogged) >= limit {
+		for key, last := range s.fallbackLogged {
+			if now.Sub(last) >= interval {
+				delete(s.fallbackLogged, key)
+			}
+		}
+		if len(s.fallbackLogged) >= limit {
+			return false
+		}
+	}
+	s.fallbackLogged[strings.Clone(model)] = now
+	return true
 }
 
 // generateOpenAIModelVariants 生成 OpenAI 模型的回退变体列表

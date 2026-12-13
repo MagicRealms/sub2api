@@ -177,12 +177,12 @@ func TestOpenAICapacityShedHonorsRetryAfter(t *testing.T) {
 			wantSameAccountTry: false,
 		},
 		{
-			name:               "pool-mode caller retains bounded same-account retry on long hint",
+			name:               "pool-mode caller switches on long hint",
 			body:               `{"type":"error","error":{"code":"server_is_overloaded","message":"Our servers are currently overloaded. Please try again later.","headers":{"retry-after":"315"}}}`,
 			callerSameAccount:  true,
 			wantDelay:          openAIRequestScopedRetryMaxDelay,
 			wantUpstreamHint:   315 * time.Second,
-			wantSameAccountTry: true,
+			wantSameAccountTry: false,
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -213,7 +213,7 @@ func TestOpenAIStreamCapacityShedLongRetryAfterSkipsSameAccountReplay(t *testing
 		}{
 			{name: "short_7s_oauth", retryAfter: "7", wantSameAccount: true, wantHint: 7 * time.Second},
 			{name: "long_315s_oauth_switches", retryAfter: "315", wantSameAccount: false, wantHint: 315 * time.Second},
-			{name: "long_315s_pool_keeps_retry", retryAfter: "315", poolMode: true, wantSameAccount: true, wantHint: 315 * time.Second},
+			{name: "long_315s_pool_switches", retryAfter: "315", poolMode: true, wantSameAccount: false, wantHint: 315 * time.Second},
 		} {
 			t.Run(fmt.Sprintf("passthrough=%t/%s", passthrough, tc.name), func(t *testing.T) {
 				svc := &OpenAIGatewayService{cfg: &config.Config{Gateway: config.GatewayConfig{MaxLineSize: defaultMaxLineSize}}}
@@ -822,4 +822,22 @@ func TestCodexOutboundVersionHasSingleSource(t *testing.T) {
 	require.GreaterOrEqual(t, CompareVersions(codexCLIVersion, codexUpstreamMinVersion), 0,
 		"codexCLIVersion=%q 不得低于上游最低门槛 %q", codexCLIVersion, codexUpstreamMinVersion,
 	)
+}
+
+func TestCapacityHintIsModelScopedAndSurvivesLateSuccess(t *testing.T) {
+	s := &OpenAIGatewayService{}
+	account := &Account{ID: 17, Platform: PlatformOpenAI, Type: AccountTypeAPIKey}
+	now := time.Now()
+	payload := []byte(`{"type":"error","error":{"code":"server_is_overloaded","headers":{"retry-after":"315"}}}`)
+	require.False(t, s.handleOpenAIAccountUpstreamError(context.Background(), account, 503, nil, payload, "gpt-5.4"))
+	state := s.getOpenAIAccountModelTransientState()
+	state.recordCapacityHint(17, "gpt-5.4", now, 6*time.Second)
+	state.recordSuccess(17, "gpt-5.4")
+	require.True(t, s.isOpenAIAccountModelRuntimeBlocked(account, "gpt-5.4"))
+	require.False(t, s.isOpenAIAccountModelRuntimeBlocked(account, "gpt-5.3"))
+	require.False(t, state.isBlocked(18, "gpt-5.4", now))
+	require.True(t, state.isBlocked(17, "gpt-5.4", now.Add(314*time.Second)))
+	require.False(t, state.isBlocked(17, "gpt-5.4", now.Add(316*time.Second)))
+	state.recordCapacityHint(17, "gpt-5.4", now, time.Hour)
+	require.Equal(t, now.Add(10*time.Minute), state.blockedUntil(17, "gpt-5.4", now))
 }

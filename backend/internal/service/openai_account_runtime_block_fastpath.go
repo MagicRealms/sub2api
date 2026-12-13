@@ -102,7 +102,7 @@ func (s *OpenAIGatewayService) handleOpenAIAccountUpstreamError(ctx context.Cont
 		scheduleOpenCodeGoUsageActivity(s.deferredService, account)
 	}
 	// Capacity shedding describes this request, not account health. Keep the
-	// account schedulable while the request-local retry budget handles recovery.
+	// account schedulable for other models while honoring explicit delays.
 	if account != nil && account.Platform == PlatformOpenAI && isOpenAIRequestScopedCapacityShed("", responseBody) {
 		// An explicit model-scoped rule overrides the default retry policy without
 		// turning a request-level overload into an account-wide health failure.
@@ -115,6 +115,9 @@ func (s *OpenAIGatewayService) handleOpenAIAccountUpstreamError(ctx context.Cont
 				defer cancel()
 				return s.rateLimitService.HandleTempUnschedulable(stateCtx, account, statusCode, ruleBody, model)
 			}
+		}
+		if delay, ok := parseUpstreamRetryAfterDelay(headers, responseBody); ok && model != "" {
+			s.getOpenAIAccountModelTransientState().recordCapacityHint(account.ID, model, time.Now(), delay)
 		}
 		return false
 	}

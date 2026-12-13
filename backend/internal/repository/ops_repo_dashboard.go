@@ -851,7 +851,7 @@ func (r *opsRepository) queryUsageCounts(ctx context.Context, filter *service.Op
 
 	q := `
 SELECT
-  COALESCE(COUNT(*), 0) AS success_count,
+  COALESCE(COUNT(*) FILTER (WHERE ` + service.OpsSuccessfulUsageSQL + `), 0) AS success_count,
   COALESCE(SUM(input_tokens + output_tokens + cache_creation_tokens + cache_read_tokens), 0) AS token_consumed
 FROM usage_logs ul
 ` + join + `
@@ -944,7 +944,7 @@ SELECT
   COALESCE(COUNT(*) FILTER (WHERE error_owner = 'provider' AND NOT is_business_limited AND COALESCE(upstream_status_code, status_code, 0) NOT IN (429, 529)), 0) AS upstream_excl,
   COALESCE(COUNT(*) FILTER (WHERE error_owner = 'provider' AND NOT is_business_limited AND COALESCE(upstream_status_code, status_code, 0) = 429), 0) AS upstream_429,
   COALESCE(COUNT(*) FILTER (WHERE error_owner = 'provider' AND NOT is_business_limited AND COALESCE(upstream_status_code, status_code, 0) = 529), 0) AS upstream_529
-FROM ops_error_logs
+FROM ` + service.OpsOutcomeSourceSQL + ` ops_error_logs
 ` + where
 
 	if err := r.db.QueryRowContext(ctx, q, args...).Scan(
@@ -989,7 +989,7 @@ func (r *opsRepository) queryPeakRates(ctx context.Context, filter *service.OpsD
 WITH usage_buckets AS (
   SELECT
     date_trunc('minute', ul.created_at) AS bucket,
-    COUNT(*) AS req_cnt,
+    COUNT(*) FILTER (WHERE ` + service.OpsSuccessfulUsageSQL + `) AS req_cnt,
     COALESCE(SUM(input_tokens + output_tokens + cache_creation_tokens + cache_read_tokens), 0) AS token_cnt
   FROM usage_logs ul
   ` + usageJoin + `
@@ -998,7 +998,7 @@ WITH usage_buckets AS (
 ),
 error_buckets AS (
   SELECT date_trunc('minute', created_at) AS bucket, COUNT(*) AS err_cnt
-  FROM ops_error_logs
+  FROM ` + service.OpsOutcomeSourceSQL + ` ops_error_logs
   ` + errorWhere + `
     AND COALESCE(status_code, 0) >= 400
   GROUP BY 1

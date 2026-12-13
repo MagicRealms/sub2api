@@ -710,6 +710,7 @@ type ForwardResult struct {
 	// response before any client-facing rewrite or protocol conversion.
 	UpstreamResponseModel         string
 	UpstreamResponseModelConflict bool
+	upstreamModelAliasOnly        bool
 	// UpstreamResponseServiceTier is the tier the upstream reports having used
 	// (Anthropic usage.speed: "fast" / "standard"); "" when not declared.
 	UpstreamResponseServiceTier string

@@ -1501,3 +1501,17 @@ func TestKimiK31AliasesUseSitePricingOverride(t *testing.T) {
 		require.Equal(t, data["kimi-"+alias].CacheReadInputTokenCost, price.CacheReadInputTokenCost)
 	}
 }
+
+func TestPricingFallbackLogWindow(t *testing.T) {
+	s := &PricingService{}
+	now := time.Now()
+	require.True(t, s.shouldLogPriceFallback("gpt-reserve", now))
+	require.False(t, s.shouldLogPriceFallback("gpt-reserve", now.Add(time.Minute)))
+	require.True(t, s.shouldLogPriceFallback("another", now.Add(time.Minute)))
+	require.True(t, s.shouldLogPriceFallback("gpt-reserve", now.Add(10*time.Minute)))
+	for i := 0; i < 500; i++ {
+		s.shouldLogPriceFallback(string(rune(100+i)), now)
+	}
+	require.LessOrEqual(t, len(s.fallbackLogged), 256)
+	require.True(t, s.shouldLogPriceFallback("next", now.Add(time.Hour)))
+}

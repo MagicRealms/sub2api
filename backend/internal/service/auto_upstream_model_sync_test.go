@@ -103,7 +103,7 @@ func (f autoUpstreamModelCatalogSyncFunc) SyncUpstreamModelCatalog(ctx context.C
 func TestAutoUpstreamModelSyncUnchangedMappingDoesNotWrite(t *testing.T) {
 	store := &autoUpstreamModelSyncStoreStub{
 		accounts: map[int64]*Account{41: {
-			ID:          41,
+			ID: 41, Status: StatusActive, Schedulable: true,
 			Credentials: map[string]any{"model_mapping": map[string]any{"model-a": "model-a", "model-b": "model-b"}},
 		}},
 	}
@@ -123,7 +123,7 @@ func TestAutoUpstreamModelSyncUnchangedMappingDoesNotWrite(t *testing.T) {
 func TestAutoUpstreamModelSyncPollsShareConcurrencyAndSkipInFlightAccounts(t *testing.T) {
 	store := &autoUpstreamModelSyncStoreStub{accounts: make(map[int64]*Account), claimed: true}
 	for id := int64(1); id <= 5; id++ {
-		store.accounts[id] = &Account{ID: id}
+		store.accounts[id] = &Account{ID: id, Status: StatusActive, Schedulable: true}
 		store.candidates = append(store.candidates, AutoUpstreamModelSyncCandidate{AccountID: id, IntervalHours: AutoUpstreamModelSyncOneMinuteHours})
 	}
 	started := make(chan int64, 5)
@@ -170,7 +170,7 @@ func TestAutoUpstreamModelSyncPollsShareConcurrencyAndSkipInFlightAccounts(t *te
 }
 
 func TestAutoUpstreamModelSyncMinuteAttemptExpiresBeforeNextClaim(t *testing.T) {
-	store := &autoUpstreamModelSyncStoreStub{accounts: map[int64]*Account{41: {ID: 41}}}
+	store := &autoUpstreamModelSyncStoreStub{accounts: map[int64]*Account{41: {ID: 41, Status: StatusActive, Schedulable: true}}}
 	svc := NewAutoUpstreamModelSyncService(store, autoUpstreamModelCatalogSyncFunc(func(ctx context.Context, _ *Account) (*UpstreamModelCatalog, error) {
 		deadline, ok := ctx.Deadline()
 		require.True(t, ok)
@@ -185,7 +185,7 @@ func TestAutoUpstreamModelSyncMinuteAttemptExpiresBeforeNextClaim(t *testing.T) 
 
 func TestAutoUpstreamModelSyncStopCancelsActiveAttempt(t *testing.T) {
 	store := &autoUpstreamModelSyncStoreStub{
-		accounts: map[int64]*Account{41: {ID: 41}}, claimed: true,
+		accounts: map[int64]*Account{41: {ID: 41, Status: StatusActive, Schedulable: true}}, claimed: true,
 		candidates: []AutoUpstreamModelSyncCandidate{{AccountID: 41, IntervalHours: AutoUpstreamModelSyncOneMinuteHours}},
 	}
 	started := make(chan struct{})
@@ -215,7 +215,7 @@ func TestAutoUpstreamModelSyncReplacesOnlyMappingFromLiveCatalog(t *testing.T) {
 	store := &autoUpstreamModelSyncStoreStub{
 		candidates: []AutoUpstreamModelSyncCandidate{{AccountID: 41, IntervalHours: 1}},
 		accounts: map[int64]*Account{41: {
-			ID:          41,
+			ID: 41, Status: StatusActive, Schedulable: true,
 			Platform:    PlatformOpenAI,
 			Type:        AccountTypeAPIKey,
 			Credentials: map[string]any{"base_url": "https://relay.example/v1", "api_key": "sk-test"},
@@ -248,7 +248,7 @@ func TestAutoUpstreamModelSyncKeepsMappingUnlessLiveCatalogIsUsable(t *testing.T
 		t.Run(tc.name, func(t *testing.T) {
 			store := &autoUpstreamModelSyncStoreStub{
 				candidates: []AutoUpstreamModelSyncCandidate{{AccountID: 42, IntervalHours: 0.5}},
-				accounts:   map[int64]*Account{42: {ID: 42}},
+				accounts:   map[int64]*Account{42: {ID: 42, Status: StatusActive, Schedulable: true}},
 				claimed:    true,
 			}
 			svc := NewAutoUpstreamModelSyncService(store, &autoUpstreamModelCatalogSyncerStub{catalog: tc.catalog, err: tc.err})
@@ -261,11 +261,25 @@ func TestAutoUpstreamModelSyncKeepsMappingUnlessLiveCatalogIsUsable(t *testing.T
 func TestAutoUpstreamModelSyncDoesNotRunWhenClaimWasLost(t *testing.T) {
 	store := &autoUpstreamModelSyncStoreStub{
 		candidates: []AutoUpstreamModelSyncCandidate{{AccountID: 43, IntervalHours: 2}},
-		accounts:   map[int64]*Account{43: {ID: 43}},
+		accounts:   map[int64]*Account{43: {ID: 43, Status: StatusActive, Schedulable: true}},
 	}
 	svc := NewAutoUpstreamModelSyncService(store, &autoUpstreamModelCatalogSyncerStub{
 		catalog: &UpstreamModelCatalog{Models: []string{"model-a"}, LiveListAvailable: true},
 	})
 	svc.runOnce(context.Background(), time.Now())
 	require.Zero(t, store.updated)
+}
+
+func TestAutoUpstreamModelSyncSkipsPausedAfterClaim(t *testing.T) {
+	for _, account := range []*Account{nil, {Status: StatusActive}, {Status: "inactive", Schedulable: true}} {
+		store := &autoUpstreamModelSyncStoreStub{accounts: map[int64]*Account{41: account}}
+		syncer := autoUpstreamModelCatalogSyncFunc(func(context.Context, *Account) (*UpstreamModelCatalog, error) {
+			t.Fatal("paused account must not be polled")
+			return nil, nil
+		})
+		service := NewAutoUpstreamModelSyncService(store, syncer)
+		service.syncOne(context.Background(), 41, time.Minute)
+		service.Stop()
+		require.Zero(t, store.updated)
+	}
 }

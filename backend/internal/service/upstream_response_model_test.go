@@ -286,3 +286,21 @@ func TestObservedUpstreamResponseServiceTierFromContext(t *testing.T) {
 	observer.ObserveOpenAI([]byte(`{"type":"response.completed","response":{"id":"resp_1","model":"gpt-5.6-sol","service_tier":"default"}}`), "response.completed")
 	require.Equal(t, "default", observedUpstreamResponseServiceTier(c))
 }
+
+func TestDeepSeekAuditAliasPreservesBillingConflict(t *testing.T) {
+	const sent = "deepseek-v4.1-flash-1017"
+	const reported = "deepseek-ai/DeepSeek-V4.1-Flash-1017"
+	require.False(t, *upstreamModelMismatch(sent, reported))
+	require.False(t, *upstreamModelMismatch(reported, sent))
+	for _, other := range []string{"deepseek-ai/DeepSeek-V4.1-Flash-1018", "other/" + sent, "deepseek-ai/DeepSeek-V4.1-Flash"} {
+		require.True(t, *upstreamModelMismatch(sent, other))
+	}
+	var obs upstreamResponseModelObserver
+	obs.Observe(sent, false)
+	obs.Observe(reported, true)
+	require.Equal(t, reported, obs.Model())
+	require.True(t, obs.Conflict())
+	require.True(t, obs.aliasOnly())
+	obs.Observe("different-model", false)
+	require.False(t, obs.aliasOnly())
+}

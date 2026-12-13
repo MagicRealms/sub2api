@@ -122,3 +122,78 @@ func TestOpsOutputTPSQueryDeadline(t *testing.T) {
 	require.ErrorIs(t, err, context.DeadlineExceeded)
 	require.Nil(t, stats)
 }
+
+func TestOpsFinalHTTPOutcomes(t *testing.T) {
+	ctx := context.Background()
+	client := testEntClient(t)
+	user := mustCreateUser(t, client, &service.User{})
+	key := mustCreateApiKey(t, client, &service.APIKey{UserID: user.ID})
+	account := mustCreateAccount(t, client, &service.Account{Name: "ops-final", Platform: service.PlatformOpenAI})
+	backup := mustCreateAccount(t, client, &service.Account{Name: "ops-backup", Platform: service.PlatformOpenAI})
+	group := mustCreateGroup(t, client, &service.Group{Name: "ops-final", Platform: service.PlatformOpenAI})
+	start := time.Date(2021, 2, 15, 0, 0, 0, 0, time.UTC)
+	end := start.Add(time.Hour)
+	t.Cleanup(func() {
+		_, _ = integrationDB.ExecContext(ctx, "DELETE FROM ops_metrics_hourly WHERE bucket_start >= $1 AND bucket_start < $2", start, end)
+		_, _ = integrationDB.ExecContext(ctx, "DELETE FROM ops_error_logs WHERE user_id = $1", user.ID)
+		_, _ = integrationDB.ExecContext(ctx, "DELETE FROM usage_logs WHERE user_id = $1", user.ID)
+		_, _ = integrationDB.ExecContext(ctx, "DELETE FROM api_keys WHERE id = $1", key.ID)
+		_, _ = integrationDB.ExecContext(ctx, "DELETE FROM accounts WHERE id IN ($1,$2)", account.ID, backup.ID)
+		_, _ = integrationDB.ExecContext(ctx, "DELETE FROM groups WHERE id = $1", group.ID)
+		_, _ = integrationDB.ExecContext(ctx, "DELETE FROM users WHERE id = $1", user.ID)
+	})
+	addUsage := func(id string, accountID int64, tokens, kind int) {
+		t.Helper()
+		_, err := integrationDB.ExecContext(ctx, `INSERT INTO usage_logs
+			(user_id,api_key_id,account_id,group_id,request_id,model,input_tokens,output_tokens,request_type,created_at)
+			VALUES ($1,$2,$3,$4,$5,'test',0,$6,$7,$8)`, user.ID, key.ID, accountID, group.ID, "client:"+id, tokens, kind, start.Add(2*time.Minute))
+		require.NoError(t, err)
+	}
+	addError := func(id string, code int, limited bool, message string) {
+		t.Helper()
+		_, err := integrationDB.ExecContext(ctx, `INSERT INTO ops_error_logs
+			(user_id,api_key_id,account_id,group_id,client_request_id,error_type,severity,stream,request_type,error_phase,error_owner,status_code,is_business_limited,error_message,upstream_errors,created_at)
+			VALUES ($1,$2,$3,$4,$5,'api_error','error',true,2,'routing','platform',$6,$7,$8,'[{"kind":"http_error"}]',$9)`,
+			user.ID, key.ID, account.ID, group.ID, id, code, limited, message, start.Add(time.Minute))
+		require.NoError(t, err)
+	}
+	addUsage("free", account.ID, 0, 2)
+	addUsage("partial", account.ID, 7, 2)
+	addError("partial", 502, false, "partial response")
+	addUsage("empty", account.ID, 0, 2)
+	addError("empty", 502, false, "truncated")
+	addError("retry", 502, false, "first route")
+	addUsage("retry", backup.ID, 3, 2)
+	addError("unavailable", 502, false, "first route failed")
+	addError("unavailable", 503, true, "Service temporarily unavailable")
+	addError("expired", 403, true, "key expired")
+	addError("recovered", 200, false, "recovered")
+	addUsage("recovered", account.ID, 1, 2)
+	addUsage("multiplex", account.ID, 2, 3)
+	addError("multiplex", 502, false, "one failed WS turn")
+	repo := NewOpsRepository(integrationDB).(*opsRepository)
+	filter := &service.OpsDashboardFilter{StartTime: start, EndTime: end, GroupID: &group.ID, QueryMode: service.OpsQueryModeRaw}
+	success, tokens, err := repo.queryUsageCounts(ctx, filter, start, end)
+	require.NoError(t, err)
+	require.EqualValues(t, 4, success)
+	require.EqualValues(t, 13, tokens)
+	total, business, failed, _, _, _, err := repo.queryErrorCounts(ctx, filter, start, end)
+	require.NoError(t, err)
+	require.EqualValues(t, 5, total)
+	require.EqualValues(t, 1, business)
+	require.EqualValues(t, 4, failed)
+	require.NoError(t, repo.UpsertHourlyMetrics(ctx, start, end))
+	var hourlySuccess, hourlyFailed int64
+	require.NoError(t, integrationDB.QueryRowContext(ctx, `SELECT SUM(success_count),SUM(error_count_sla) FROM ops_metrics_hourly WHERE bucket_start=$1 AND group_id=$2`, start, group.ID).Scan(&hourlySuccess, &hourlyFailed))
+	require.Equal(t, success, hourlySuccess)
+	require.Equal(t, failed, hourlyFailed)
+	_, count, err := repo.ListRequestDetails(ctx, &service.OpsRequestDetailFilter{StartTime: &start, EndTime: &end, GroupID: &group.ID})
+	require.NoError(t, err)
+	require.Equal(t, success+total, count)
+	_, err = repo.GetThroughputTrend(ctx, filter, 60)
+	require.NoError(t, err)
+	_, err = repo.GetErrorTrend(ctx, filter, 60)
+	require.NoError(t, err)
+	_, err = repo.GetRealtimeTrafficSummary(ctx, filter)
+	require.NoError(t, err)
+}

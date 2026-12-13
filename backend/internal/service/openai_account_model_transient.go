@@ -35,6 +35,7 @@ type openAIAccountModelTransientEntry struct {
 	failureStreak int
 	lastFailure   time.Time
 	blockUntil    time.Time
+	capacityUntil time.Time
 	lastTouched   time.Time
 }
 
@@ -128,14 +129,45 @@ func (s *openAIAccountModelTransientState) recordFailure(accountID int64, model 
 	}
 }
 
+// Keep capacity hints separate from the transport failure streak. A late
+// success on a concurrent request cannot revoke an upstream Retry-After.
+func (s *openAIAccountModelTransientState) recordCapacityHint(accountID int64, model string, now time.Time, delay time.Duration) {
+	key, ok := openAIAccountModelTransientKey(accountID, model)
+	if s == nil || !ok || delay <= 0 {
+		return
+	}
+	until := now.Add(min(delay, 10*time.Minute))
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.entries == nil {
+		s.entries = make(map[openAIAccountModelKey]openAIAccountModelTransientEntry)
+	}
+	if s.maxEntries <= 0 {
+		s.maxEntries = openAIModelTransientDefaultMax
+	}
+	entry, exists := s.entries[key]
+	if !exists {
+		s.evictOldestLocked()
+	}
+	if until.After(entry.capacityUntil) {
+		entry.capacityUntil = until
+		entry.lastTouched = now
+		s.entries[key] = entry
+	}
+}
+
 func (s *openAIAccountModelTransientState) recordSuccess(accountID int64, model string) {
 	key, ok := openAIAccountModelTransientKey(accountID, model)
 	if s == nil || !ok {
 		return
 	}
 	s.mu.Lock()
-	delete(s.entries, key)
-	s.mu.Unlock()
+	defer s.mu.Unlock()
+	if until := s.entries[key].capacityUntil; until.After(time.Now()) {
+		s.entries[key] = openAIAccountModelTransientEntry{capacityUntil: until, lastTouched: time.Now()}
+	} else {
+		delete(s.entries, key)
+	}
 }
 
 func (s *openAIAccountModelTransientState) isBlocked(accountID int64, model string, now time.Time) bool {
@@ -157,7 +189,10 @@ func (s *openAIAccountModelTransientState) blockedUntil(accountID int64, model s
 	if !exists {
 		return time.Time{}
 	}
-	if !entry.lastFailure.IsZero() && now.Sub(entry.lastFailure) > openAIModelTransientStreakTTL {
+	if entry.capacityUntil.After(now) && entry.capacityUntil.After(entry.blockUntil) {
+		return entry.capacityUntil
+	}
+	if entry.lastFailure.IsZero() || now.Sub(entry.lastFailure) > openAIModelTransientStreakTTL {
 		delete(s.entries, key)
 		return time.Time{}
 	}

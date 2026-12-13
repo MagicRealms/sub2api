@@ -449,6 +449,7 @@ handleSuccess:
 		UpstreamModel:                 forwardedModel,
 		UpstreamResponseModel:         observedUpstreamResponseModel(c),
 		UpstreamResponseModelConflict: observedUpstreamResponseModelConflict(c),
+		upstreamModelAliasOnly:        upstreamResponseModelObserverFromContext(c).aliasOnly(),
 		Stream:                        stream,
 		ReasoningEffort:               extractGeminiReasoningEffortFromBody(injectedBody),
 		Duration:                      time.Since(startTime),

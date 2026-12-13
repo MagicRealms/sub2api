@@ -1164,6 +1164,10 @@ func TestForwardAsChatCompletions_StreamBareErrorAfterOutputDoesNotFailOver(t *t
 	require.False(t, errors.As(err, &failoverErr))
 	require.Contains(t, rec.Body.String(), "partial")
 	require.Contains(t, rec.Body.String(), "temporary upstream failure")
+	mark, ok := GetOpsStreamError(c)
+	require.True(t, ok)
+	require.True(t, mark.CountTowardsSLA)
+	require.Equal(t, http.StatusBadGateway, mark.IntendedStatus)
 	require.NotContains(t, rec.Body.String(), "[DONE]")
 }
 
@@ -1604,12 +1608,25 @@ func TestChatBridgeInterruptedStream(suite *testing.T) {
 		{name: "early eof", retry: true, ending: "eof"},
 		{name: "role then sentinel", stream: created + done, retry: true, ending: "done_sentinel"},
 		{name: "role then eof", stream: created, retry: true, ending: "eof"},
+		{name: "named ping", stream: "event: ping\ndata: {}\n\n", retry: true, ending: "eof"},
+		{name: "metadata", stream: `data: {"type":"response.metadata","metadata":{"id":"x"}}` + "\n\n" + done, retry: true, ending: "done_sentinel"},
+		{name: "role chunk", stream: `data: {"object":"chat.completion.chunk","choices":[{"index":0,"delta":{"role":"assistant","content":""},"finish_reason":null}],"usage":null}` + "\n\n", retry: true, ending: "eof"},
+		{name: "empty message", stream: created + `data: {"type":"response.output_item.added","item":{"type":"message","role":"assistant","status":"in_progress","content":[]}}` + "\n\n", retry: true, ending: "eof"},
+		{name: "empty text", stream: created + `data: {"type":"response.output_text.delta","delta":""}` + "\n\n", retry: true, ending: "eof"},
+		{name: "tool chunk", stream: `data: {"object":"chat.completion.chunk","choices":[{"delta":{"role":"assistant","tool_calls":[]}}]}` + "\n\n", ending: "eof"},
+		{name: "unknown field", stream: created + `data: {"type":"ping","extra":"private content"}` + "\n\n", ending: "eof"},
+		{name: "duplicate key", stream: `data: {"type":"response.output_text.delta","delta":"","delta":"text"}` + "\n\n", ending: "eof"},
+		{name: "reasoning", stream: `data: {"type":"response.output_item.added","item":{"type":"reasoning","summary":[]}}` + "\n\n", ending: "eof"},
+		{name: "zero usage", stream: `data: {"type":"response.metadata","usage":{"output_tokens":0}}` + "\n\n", ending: "eof"},
+		{name: "mismatched event", stream: "event: ping\n" + created, ending: "eof"},
 		{name: "partial text", stream: created + partial + done, ending: "done_sentinel"},
 		{name: "partial tool", stream: created + `data: {"type":"response.output_item.added","item":{"type":"function_call","call_id":"call_one","name":"lookup"}}` + "\n\n", ending: "eof"},
 		{name: "progressive usage", stream: created + `data: {"type":"response.in_progress","response":{"usage":{"input_tokens":8}}}` + "\n\n", ending: "eof", wantUsage: 8},
 		{name: "hidden output", stream: `data: {"type":"response.created","response":{"output":[{"type":"function_call"}]}}` + "\n\n", ending: "eof"},
 		{name: "malformed", stream: "data: invalid\n\n" + done, ending: "done_sentinel"},
 		{name: "invalid transport", stream: "unexpected\n\n", ending: "eof"},
+		{name: "error sentinel", stream: "event: error\n" + done, ending: "done_sentinel"},
+		{name: "empty error data", stream: "event: error\ndata:\n\n", ending: "eof"},
 		{name: "empty error event", stream: "event: error\n\n", ending: "eof"},
 		{name: "unknown", stream: `data: {"type":"secret_event","text":"private content"}` + "\n\n", ending: "eof"},
 	} {
@@ -1953,4 +1970,45 @@ func TestGPT61SolOnlyChatFallbackRejectsToolsAndDisabledReasoning(t *testing.T) 
 			require.Contains(t, rec.Body.String(), "gpt-6.1-sol")
 		}
 	}
+}
+
+func TestChatBridgeReplaySafe(t *testing.T) {
+	for _, body := range []string{`{"store":true}`, `{"background":true}`, `{"previous_response_id":"id"}`, `{"conversation":{"id":"id"}}`, `{"tools":[{"type":"web_search"}]}`} {
+		require.False(t, chatBridgeReplaySafe([]byte(body)))
+	}
+	require.True(t, chatBridgeReplaySafe([]byte(`{"store":false,"tools":[{"type":"function"}]}`)))
+}
+
+func TestChatBridgeUnknownFrameCoolsFutureRequestsWithoutReplay(t *testing.T) {
+	s := &OpenAIGatewayService{cfg: structuredInputRetryTestConfig()}
+	account := structuredInputRetryTestAccount()
+	for n := 1; n <= 2; n++ {
+		ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+		ctx.Request = httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
+		resp := &http.Response{Header: http.Header{"Content-Type": {"text/event-stream"}}, Body: io.NopCloser(strings.NewReader(`data: {"type":"not_recognized"}` + "\n\n"))}
+		result, err := s.handleChatStreamingResponse(resp, ctx, account, "model", "model", "model", time.Now(), 100, true)
+		require.NotNil(t, result)
+		var retry *UpstreamFailoverError
+		require.False(t, errors.As(err, &retry))
+		require.Equal(t, n == 2, s.getOpenAIAccountModelTransientState().isBlocked(account.ID, "model", time.Now()))
+		require.False(t, s.getOpenAIAccountModelTransientState().isBlocked(account.ID, "another", time.Now()))
+	}
+}
+
+func TestChatBridgePolicyAfterHeartbeatIsNotRecovered(t *testing.T) {
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	c.Request = httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
+	c.Writer.Header().Set("Content-Type", "text/event-stream")
+	_, _ = c.Writer.WriteString(": heartbeat\n\n")
+	body := `data: {"type":"response.failed","response":{"status":"failed","error":{"code":"content_policy_violation","message":"Invalid prompt: potentially violating our usage policy"}}}` + "\n\n"
+	resp := &http.Response{Header: http.Header{"Content-Type": {"text/event-stream"}}, Body: io.NopCloser(strings.NewReader(body))}
+	s := &OpenAIGatewayService{cfg: structuredInputRetryTestConfig()}
+	_, err := s.handleChatStreamingResponse(resp, c, structuredInputRetryTestAccount(), "model", "model", "model", time.Now(), 100, true)
+	require.Error(t, err)
+	mark, ok := GetOpsStreamError(c)
+	require.True(t, ok)
+	require.True(t, mark.RequestScoped)
+	require.Equal(t, http.StatusBadRequest, mark.IntendedStatus)
+	_, exists := c.Get(OpsUpstreamErrorsKey)
+	require.False(t, exists)
 }

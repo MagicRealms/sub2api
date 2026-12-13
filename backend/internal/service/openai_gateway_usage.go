@@ -486,7 +486,7 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 		requestedModel = input.OriginalModel
 	}
 	sentModel := upstreamSentModel(result.Model, result.UpstreamModel)
-	if result.UpstreamResponseModelConflict {
+	if result.UpstreamResponseModelConflict && !result.upstreamModelAliasOnly {
 		logger.L().Warn("upstream_response_model_conflict",
 			zap.String("platform", account.Platform),
 			zap.Int64("account_id", account.ID),

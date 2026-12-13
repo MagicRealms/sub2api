@@ -257,6 +257,7 @@ func (s *OpenAIGatewayService) forwardGrokResponses(
 		UpstreamModel:                 upstreamModel,
 		UpstreamResponseModel:         observedUpstreamResponseModel(c),
 		UpstreamResponseModelConflict: observedUpstreamResponseModelConflict(c),
+		upstreamModelAliasOnly:        upstreamResponseModelObserverFromContext(c).aliasOnly(),
 		ReasoningEffort:               reasoningEffort,
 		Stream:                        reqStream,
 		OpenAIWSMode:                  false,

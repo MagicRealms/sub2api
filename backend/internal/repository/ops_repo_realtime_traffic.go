@@ -41,7 +41,7 @@ func (r *opsRepository) GetRealtimeTrafficSummary(ctx context.Context, filter *s
 WITH usage_buckets AS (
   SELECT
     date_trunc('minute', ul.created_at) AS bucket,
-    COALESCE(COUNT(*), 0) AS success_count,
+    COALESCE(COUNT(*) FILTER (WHERE ` + service.OpsSuccessfulUsageSQL + `), 0) AS success_count,
     COALESCE(SUM(input_tokens + output_tokens + cache_creation_tokens + cache_read_tokens), 0) AS token_sum
   FROM usage_logs ul
   ` + usageJoin + `
@@ -52,7 +52,7 @@ error_buckets AS (
   SELECT
     date_trunc('minute', created_at) AS bucket,
     COALESCE(COUNT(*), 0) AS error_count
-  FROM ops_error_logs
+  FROM ` + service.OpsOutcomeSourceSQL + ` ops_error_logs
   ` + errorWhere + `
     AND COALESCE(status_code, 0) >= 400
   GROUP BY 1

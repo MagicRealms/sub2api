@@ -535,6 +535,7 @@ func (s *OpenAIGatewayService) forwardOpenAIPassthrough(
 		UpstreamModel:                 upstreamPassthroughModel,
 		UpstreamResponseModel:         observedUpstreamResponseModel(c),
 		UpstreamResponseModelConflict: observedUpstreamResponseModelConflict(c),
+		upstreamModelAliasOnly:        upstreamResponseModelObserverFromContext(c).aliasOnly(),
 		UpstreamResponseServiceTier:   observedUpstreamResponseServiceTier(c),
 		ServiceTier:                   resolvedOpenAIUpstreamServiceTier(c, serviceTier),
 		ReasoningEffort:               reasoningEffort,
@@ -2019,12 +2020,10 @@ func openAIStreamFailedEventRetryableOnSameAccountWithHeaders(account *Account, 
 		return false
 	}
 	// 容量降载是请求级信号，不是账号级故障：短时过载先在同一账号上做有界重试；
-	// 若上游明确建议等待时长超过单次同号重试预算上限，非池模式单凭据账号不再盲目原地重放，直接优先尝试其他可用账号。
+	// 若上游明确建议等待时长超过单次同号重试预算上限，池模式也优先尝试其他可用账号。
 	if isOpenAIUpstreamCapacityShedEvent(payload) {
 		upstreamRetryAfter, _ := parseUpstreamRetryAfterDelay(headers, payload)
-		if openAICapacityShedAllowsSameAccountRetry(upstreamRetryAfter) {
-			return true
-		}
+		return openAICapacityShedAllowsSameAccountRetry(upstreamRetryAfter)
 	}
 	if !account.IsPoolMode() {
 		return false

@@ -26,9 +26,10 @@ const (
 // separate from the final outbound request tier until usage recording resolves
 // the billable tier for the selected credential protocol.
 type upstreamResponseModelObserver struct {
-	first    string
-	terminal string
-	conflict bool
+	first            string
+	terminal         string
+	conflict         bool
+	nonAliasConflict bool
 
 	// firstTier holds the first non-terminal tier declaration; it is discarded
 	// when later non-terminal declarations disagree. terminalTier comes from a
@@ -46,6 +47,9 @@ func (o *upstreamResponseModelObserver) Observe(model string, terminal bool) {
 	current := o.Model()
 	if current != "" && !strings.EqualFold(current, model) {
 		o.conflict = true
+		if !sameDeepSeekModelAlias(current, model) {
+			o.nonAliasConflict = true
+		}
 	}
 	if terminal {
 		o.terminal = model
@@ -185,6 +189,11 @@ func (o *upstreamResponseModelObserver) Conflict() bool {
 	return o != nil && o.conflict
 }
 
+// Billing still requires the original strict declaration agreement.
+func (o *upstreamResponseModelObserver) aliasOnly() bool {
+	return o.Conflict() && !o.nonAliasConflict
+}
+
 func beginUpstreamResponseModelObservation(c *gin.Context) *upstreamResponseModelObserver {
 	observer := &upstreamResponseModelObserver{}
 	if c != nil {
@@ -281,8 +290,17 @@ func upstreamModelMismatch(sentModel, responseModel string) *bool {
 	return &mismatch
 }
 
+func sameDeepSeekModelAlias(a, b string) bool {
+	const namespace = "deepseek-ai/"
+	a, b = strings.ToLower(a), strings.ToLower(b)
+	if strings.HasPrefix(b, namespace) {
+		a, b = b, a
+	}
+	return strings.HasPrefix(b, "deepseek-") && !strings.Contains(b, "/") && a == namespace+b
+}
+
 func upstreamModelsMatchForAudit(sentModel, responseModel string) bool {
-	if strings.EqualFold(sentModel, responseModel) {
+	if strings.EqualFold(sentModel, responseModel) || sameDeepSeekModelAlias(sentModel, responseModel) {
 		return true
 	}
 

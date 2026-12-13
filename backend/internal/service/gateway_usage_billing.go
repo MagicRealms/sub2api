@@ -1473,7 +1473,7 @@ func (s *GatewayService) buildRecordUsageLog(
 	durationMs := int(result.Duration.Milliseconds())
 	requestID := resolveUsageBillingRequestID(ctx, result.RequestID)
 	sentModel := upstreamSentModel(result.Model, result.UpstreamModel)
-	if result.UpstreamResponseModelConflict {
+	if result.UpstreamResponseModelConflict && !result.upstreamModelAliasOnly {
 		slog.Warn("upstream_response_model_conflict",
 			"platform", account.Platform,
 			"account_id", account.ID,

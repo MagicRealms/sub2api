@@ -224,6 +224,10 @@ func (s *AutoUpstreamModelSyncService) syncOne(parent context.Context, accountID
 		slog.Warn("auto_upstream_model_sync_account_read_failed", "account_id", accountID, "error", err)
 		return
 	}
+	// The account can be paused after the worker claimed it.
+	if account == nil || !account.IsActive() || !account.Schedulable {
+		return
+	}
 	catalog, err := s.catalogSync.SyncUpstreamModelCatalog(ctx, account)
 	if err != nil {
 		kind := "unknown"

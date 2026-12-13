@@ -41,7 +41,7 @@ func (r *opsRepository) GetThroughputTrend(ctx context.Context, filter *service.
 	q := `
 WITH usage_buckets AS (
   SELECT ` + usageBucketExpr + ` AS bucket,
-         COUNT(*) AS success_count,
+         COUNT(*) FILTER (WHERE ` + service.OpsSuccessfulUsageSQL + `) AS success_count,
          COALESCE(SUM(input_tokens + output_tokens + cache_creation_tokens + cache_read_tokens), 0) AS token_consumed
   FROM usage_logs ul
   ` + usageJoin + `
@@ -51,7 +51,7 @@ WITH usage_buckets AS (
 error_buckets AS (
   SELECT ` + errorBucketExpr + ` AS bucket,
          COUNT(*) AS error_count
-  FROM ops_error_logs
+  FROM ` + service.OpsOutcomeSourceSQL + ` ops_error_logs
   ` + errorWhere + `
     AND COALESCE(status_code, 0) >= 400
   GROUP BY 1
@@ -188,7 +188,7 @@ func (r *opsRepository) getThroughputBreakdownByPlatform(ctx context.Context, st
 	q := `
 WITH usage_totals AS (
   SELECT COALESCE(NULLIF(g.platform,''), a.platform) AS platform,
-         COUNT(*) AS success_count,
+         COUNT(*) FILTER (WHERE ` + service.OpsSuccessfulUsageSQL + `) AS success_count,
          COALESCE(SUM(input_tokens + output_tokens + cache_creation_tokens + cache_read_tokens), 0) AS token_consumed
   FROM usage_logs ul
   LEFT JOIN groups g ON g.id = ul.group_id
@@ -200,7 +200,7 @@ WITH usage_totals AS (
 error_totals AS (
   SELECT platform,
          COUNT(*) AS error_count
-  FROM ops_error_logs
+  FROM ` + service.OpsOutcomeSourceSQL + ` ops_error_logs
   WHERE created_at >= $1 AND created_at < $2
     AND ` + service.OpsIncludedGroupSQL("ops_error_logs.group_id") + `
     AND COALESCE(status_code, 0) >= 400
@@ -262,7 +262,7 @@ func (r *opsRepository) getThroughputTopGroupsByPlatform(ctx context.Context, st
 WITH usage_totals AS (
   SELECT ul.group_id AS group_id,
          g.name AS group_name,
-         COUNT(*) AS success_count,
+         COUNT(*) FILTER (WHERE ` + service.OpsSuccessfulUsageSQL + `) AS success_count,
          COALESCE(SUM(input_tokens + output_tokens + cache_creation_tokens + cache_read_tokens), 0) AS token_consumed
   FROM usage_logs ul
   JOIN groups g ON g.id = ul.group_id
@@ -274,7 +274,7 @@ WITH usage_totals AS (
 error_totals AS (
   SELECT group_id,
          COUNT(*) AS error_count
-  FROM ops_error_logs
+  FROM ` + service.OpsOutcomeSourceSQL + ` ops_error_logs
   WHERE created_at >= $1 AND created_at < $2
     AND platform = $3
     AND group_id IS NOT NULL
@@ -461,7 +461,7 @@ SELECT
   COUNT(*) FILTER (WHERE error_owner = 'provider' AND NOT is_business_limited AND COALESCE(upstream_status_code, status_code, 0) NOT IN (429, 529)) AS upstream_excl,
   COUNT(*) FILTER (WHERE error_owner = 'provider' AND NOT is_business_limited AND COALESCE(upstream_status_code, status_code, 0) = 429) AS upstream_429,
   COUNT(*) FILTER (WHERE error_owner = 'provider' AND NOT is_business_limited AND COALESCE(upstream_status_code, status_code, 0) = 529) AS upstream_529
-FROM ops_error_logs
+FROM ` + service.OpsOutcomeSourceSQL + ` ops_error_logs
 ` + where + `
 GROUP BY 1
 ORDER BY 1 ASC`
@@ -570,7 +570,7 @@ SELECT
   COUNT(*) AS total,
   COUNT(*) FILTER (WHERE NOT is_business_limited) AS sla,
   COUNT(*) FILTER (WHERE is_business_limited) AS business_limited
-FROM ops_error_logs
+FROM ` + service.OpsOutcomeSourceSQL + ` ops_error_logs
 ` + where + `
   AND COALESCE(status_code, 0) >= 400
 GROUP BY 1

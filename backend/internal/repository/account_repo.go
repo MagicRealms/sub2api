@@ -1106,6 +1106,7 @@ const listDueAutoUpstreamModelSyncSQL = `SELECT id,
 	` + autoUpstreamModelSyncLastAttemptMSExpr + ` AS last_attempt_ms
 FROM accounts
 WHERE deleted_at IS NULL
+	AND status = 'active' AND schedulable
 	AND extra ->> 'auto_sync_upstream_models_enabled' = 'true'
 	AND extra ->> 'auto_sync_upstream_models_interval_hours' IN ('0.016666666666666666', '0.5', '1', '1.5', '2', '3', '4', '5')
 	AND ` + autoUpstreamModelSyncLastAttemptMSExpr + ` <= $1::bigint - (` + autoUpstreamModelSyncIntervalMSExpr + `)
@@ -1121,6 +1122,7 @@ SET extra = jsonb_set(
 )
 WHERE id = $1
 	AND deleted_at IS NULL
+	AND status = 'active' AND schedulable
 	AND extra ->> 'auto_sync_upstream_models_enabled' = 'true'
 	AND extra ->> 'auto_sync_upstream_models_interval_hours' = $3
 	AND ` + autoUpstreamModelSyncLastAttemptMSExpr + ` <= $2::bigint - $4::bigint`
