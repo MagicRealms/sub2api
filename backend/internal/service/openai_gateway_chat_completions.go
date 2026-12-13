@@ -458,6 +458,11 @@ func (s *OpenAIGatewayService) forwardAsChatCompletions(
 		if streamingBridge && ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
+		if completeErrorBody && account.IsOpenAI() && isChatContentPolicy(respBody, upstreamMsg) {
+			if hit, _, _ := detectOpenAICyberPolicy(respBody); !hit {
+				return nil, writeChatContentPolicy(c, upstreamMsg, originalModel, clientStream, nil)
+			}
+		}
 		if !agentIdentityTaskRecoveryWasTried(ctx) && s.isAgentIdentityAccount(ctx, account) && isAgentIdentityTaskInvalidHTTPResponse(resp.StatusCode, respBody) {
 			expectedTaskID := account.GetCredential("task_id")
 			if err := s.recoverAgentIdentityTask(ctx, account, expectedTaskID); err != nil {
@@ -799,6 +804,9 @@ func (s *OpenAIGatewayService) handleChatBufferedStreamingResponse(
 			return nil, fmt.Errorf("openai cyber_policy: %s", msg)
 		}
 		message := openAICompatFailedResponseMessage(finalResponse)
+		if isChatContentPolicy(payload, message) {
+			return nil, writeChatContentPolicy(c, message, originalModel, false, nil)
+		}
 		if openAIStreamFailedEventShouldFailover(payload, message) {
 			return nil, s.newOpenAIStreamFailoverErrorWithModel(c, account, false, requestID, payload, message, upstreamModel, resp.Header)
 		}
@@ -1120,6 +1128,16 @@ func (s *OpenAIGatewayService) handleChatStreamingResponse(
 				}
 				return true
 			}
+			// Policy refusals sometimes contain "please try again". Classify them
+			// before the generic transient-error and account failover rules.
+			if isChatContentPolicy(payloadBytes, message) {
+				if clientDisconnected {
+					streamNonFailoverErr = context.Canceled
+					return true
+				}
+				streamNonFailoverErr = writeChatContentPolicy(c, message, originalModel, !state.SawText && !state.SawToolCall && searchCount == 0, state)
+				return true
+			}
 			shouldFailover := openAIStreamFailedEventShouldFailover(payloadBytes, message)
 			if strings.TrimSpace(event.Type) == "error" {
 				shouldFailover = openAIStreamErrorEventShouldFailover(payloadBytes, message)
@@ -1129,15 +1147,8 @@ func (s *OpenAIGatewayService) handleChatStreamingResponse(
 				return true
 			}
 			code := openAIStreamFailedEventErrorCode(payloadBytes)
-			contentRejected := code == "content_policy_violation" || strings.Contains(strings.ToLower(message), "violating our usage policy")
-			if contentRejected {
-				// A request policy decision is not a recovered upstream attempt.
-				message = sanitizeUpstreamErrorMessage(message)
-				MarkOpsStreamErrorValue(c, OpsStreamError{ErrType: "invalid_request_error", Code: "content_policy_violation", Message: message, IntendedStatus: http.StatusBadRequest, RequestScoped: true})
-			} else {
-				s.handleOpenAIStreamTerminalAccountSideEffects(c, account, payloadBytes, message, resp.Header, upstreamModel)
-				message = s.recordOpenAIStreamUpstreamError(c, account, false, requestID, "http_error", payloadBytes, message)
-			}
+			s.handleOpenAIStreamTerminalAccountSideEffects(c, account, payloadBytes, message, resp.Header, upstreamModel)
+			message = s.recordOpenAIStreamUpstreamError(c, account, false, requestID, "http_error", payloadBytes, message)
 			defaultStatus, defaultErrType, defaultMsg := http.StatusBadGateway, "upstream_error", message
 			// 统一走语义状态推断 + body 归一化（与 /v1/responses 路径一致），
 			// 使按错误码配置的透传规则可命中。
@@ -1160,9 +1171,7 @@ func (s *OpenAIGatewayService) handleChatStreamingResponse(
 				writeChatCompletionsError(c, defaultStatus, defaultErrType, defaultMsg)
 				clientOutputStarted = true
 			} else if c != nil && c.Writer != nil && !clientDisconnected {
-				if !contentRejected {
-					MarkOpsStreamFailure(c, defaultErrType, code, defaultMsg, defaultStatus)
-				}
+				MarkOpsStreamFailure(c, defaultErrType, code, defaultMsg, defaultStatus)
 				if _, err := fmt.Fprintf(c.Writer, "data: %s\n\n", errorPayload); err != nil {
 					clientDisconnected = true
 					logger.L().Info("openai chat_completions stream: client disconnected while writing upstream error",

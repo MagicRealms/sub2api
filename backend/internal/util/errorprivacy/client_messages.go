@@ -138,3 +138,13 @@ func ConfiguredCloseReason(ctx context.Context, reason ClientReason, fallback st
 	message = strings.TrimSpace(strings.TrimSuffix(message, suffix))
 	return truncateCloseReason(message, 120-len(suffix)) + suffix
 }
+
+// ContentPolicyMessage renders the same public notice for nested Chat
+// finish metadata as for ordinary error envelopes. No upstream prose enters it.
+func ContentPolicyMessage(ctx context.Context) string {
+	message := MessageLookupFromContext(ctx).message(ContentPolicy)
+	if message == "" {
+		message = publicErrors[ContentPolicy].message
+	}
+	return Site + "：" + message
+}

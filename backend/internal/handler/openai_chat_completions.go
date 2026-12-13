@@ -183,7 +183,11 @@ func (h *OpenAIGatewayHandler) ChatCompletions(c *gin.Context) {
 
 	// 分组利润控制：chat completions 文本入口请求级装门并固定 pricingAt。
 	if requestPlatform == service.PlatformOpenAI {
-		c.Request = c.Request.WithContext(service.WithOpenAIRouteBudget(c.Request.Context(), requestStart, len(body)))
+		ctx := service.WithOpenAIRouteBudget(c.Request.Context(), requestStart, len(body))
+		if reqStream {
+			ctx = service.WithZCodeChatRouting(ctx, c.Request, body)
+		}
+		c.Request = c.Request.WithContext(ctx)
 	}
 	ccPricingCtx, pricingAt := h.gatewayService.WithOpenAIRequestPricingContext(c.Request.Context(), apiKey.GroupID)
 	c.Request = c.Request.WithContext(ccPricingCtx)
@@ -430,6 +434,12 @@ func (h *OpenAIGatewayHandler) ChatCompletions(c *gin.Context) {
 		if err != nil {
 			if failoverClientGone(c) || (result != nil && result.ClientDisconnect) {
 				markOpenAIInterruptedClient(c)
+				submitChatUsage(result)
+				return
+			}
+			if errors.Is(err, service.ErrChatContentPolicy) {
+				// A definitive refusal cannot benefit from another account or group.
+				// Preserve any upstream-reported usage, including a zero-token verdict.
 				submitChatUsage(result)
 				return
 			}

@@ -112,6 +112,9 @@ func (s *OpenAIGatewayService) ObserveOpenAIRouteResult(ctx context.Context, acc
 	}
 	var failure *UpstreamFailoverError
 	if errors.As(err, &failure) && failure.Reason == openAIHeaderTimeoutReason {
+		if hints := s.zcodeTimeoutState(ctx); hints != nil && account.IsOpenAIApiKey() {
+			hints.recordCapacityHint(account.ID, model, time.Now(), zcodeHeaderBackoff)
+		}
 		if host := openAIRouteHost(account); host != "" {
 			b.mu.Lock()
 			if b.timedOut == nil {
@@ -137,7 +140,8 @@ func (s *OpenAIGatewayService) preferHealthyOpenAIRoutes(ctx context.Context, re
 	state := &s.openaiRouteFailures[b.sizeClass]
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	history := state.size() > 0
+	hints := s.zcodeTimeoutState(ctx)
+	history := state.size() > 0 || hints.size() > 0
 	if len(b.timedOut) == 0 && !history {
 		return
 	}
@@ -146,7 +150,15 @@ func (s *OpenAIGatewayService) preferHealthyOpenAIRoutes(ctx context.Context, re
 	n := 0
 	for _, item := range order {
 		a := item.account
-		if a != nil && a.IsOpenAI() && (len(b.timedOut) > 0 && b.timedOut[openAIRouteHost(a)] || history && state.isBlocked(a.ID, canonicalOpenAIAccountSchedulingModel(a, req.RequestedModel), now)) {
+		deferRoute := false
+		if a != nil && a.IsOpenAI() {
+			deferRoute = len(b.timedOut) > 0 && b.timedOut[openAIRouteHost(a)]
+			if history && !deferRoute {
+				canonical := canonicalOpenAIAccountSchedulingModel(a, req.RequestedModel)
+				deferRoute = state.isBlocked(a.ID, canonical, now) || hints.isBlocked(a.ID, canonical, now)
+			}
+		}
+		if deferRoute {
 			deferred = append(deferred, item)
 			continue
 		}
@@ -154,4 +166,56 @@ func (s *OpenAIGatewayService) preferHealthyOpenAIRoutes(ctx context.Context, re
 		n++
 	}
 	copy(order[n:], deferred)
+}
+
+type zcodeChatRoutingKey struct{}
+
+// WithZCodeChatRouting scopes the short timeout backoff to stateless
+// ZCode streaming Chat requests. It never grants permission to replay.
+func WithZCodeChatRouting(ctx context.Context, req *http.Request, body []byte) context.Context {
+	if !isZCodeChatClient(req) || !chatBridgeReplaySafe(body) {
+		return ctx
+	}
+	return context.WithValue(ctx, zcodeChatRoutingKey{}, true)
+}
+
+const zcodeHeaderBackoff = 30 * time.Second
+
+func (s *OpenAIGatewayService) zcodeTimeoutState(ctx context.Context) *openAIAccountModelTransientState {
+	if s == nil || ctx == nil || ctx.Value(zcodeChatRoutingKey{}) != true || IsAccountFinalFallbackAttempt(ctx) {
+		return nil
+	}
+	if b := openAIRouteBudgetFrom(ctx); b != nil {
+		return &s.zcodeHeaderTimeouts[b.sizeClass]
+	}
+	return nil
+}
+
+// Retain the original account as a last resort. A single full header
+// timeout can cost 90s, so the next ZCode turn need not wait for a second
+// consecutive timeout to discover the outage. Ordinary concurrent successes
+// do not invalidate this brief hint. Preserve ordering within each pass.
+func (s *OpenAIGatewayService) zcodePreferredAccounts(ctx context.Context, req OpenAIAccountScheduleRequest, accounts []*Account) []*Account {
+	if len(accounts) < 2 || req.RequireCompact || req.RequiredImageCapability != "" || req.PreviousResponseID != "" || req.GuardianParentAccountID > 0 || req.DisableStickyEscape || req.PreserveStickyBinding {
+		return nil
+	}
+	hints := s.zcodeTimeoutState(ctx)
+	if hints == nil || hints.size() == 0 {
+		return nil
+	}
+	now := time.Now()
+	var available []*Account
+	for i, a := range accounts {
+		if a != nil && a.IsOpenAIApiKey() && hints.isBlocked(a.ID, canonicalOpenAIAccountSchedulingModel(a, req.RequestedModel), now) {
+			if available == nil {
+				available = make([]*Account, 0, len(accounts)-1)
+				available = append(available, accounts[:i]...)
+			}
+			continue
+		}
+		if available != nil {
+			available = append(available, a)
+		}
+	}
+	return available
 }

@@ -1668,6 +1668,7 @@ func (s *defaultOpenAIAccountScheduler) trySelectByLoadBalancePool(
 		loadReq := buildOpenAIAccountLoadRequest(filtered)
 		if freshLoadMap, loadErr := s.service.concurrencyService.GetAccountsLoadBatchFresh(ctx, loadReq); loadErr == nil {
 			freshPlan := s.buildOpenAIAccountLoadPlan(ctx, req, filtered, freshLoadMap)
+			s.service.preferHealthyOpenAIRoutes(ctx, req, freshPlan.selectionOrder)
 			if openAICostOverflowExpanded(req, freshPlan) {
 				budget.enableLimit()
 			}
