@@ -59,6 +59,8 @@ export interface TrendParams {
   test_session?: boolean
   start_date?: string
   end_date?: string
+  start_time?: string
+  end_time?: string
   granularity?: 'day' | 'hour' | 'week'
   api_key_id?: number
   model?: string
@@ -286,6 +288,8 @@ export async function getDashboardModels(params?: {
   test_session?: boolean
   start_date?: string
   end_date?: string
+  start_time?: string
+  end_time?: string
   api_key_id?: number
   model?: string
   model_source?: 'requested'

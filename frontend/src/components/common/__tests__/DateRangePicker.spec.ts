@@ -117,3 +117,60 @@ describe('DateRangePicker', () => {
   })
 
 })
+
+describe('minute range selection', () => {
+  const open = async () => {
+    const wrapper = mount(DateRangePicker, {
+      props: { startDate: '2026-12-14', endDate: '2026-12-14', withTime: true },
+      attachTo: document.body,
+      global: { stubs: { Teleport: true } },
+    })
+    await wrapper.get('.date-picker-trigger').trigger('click')
+    return wrapper
+  }
+
+  it('displays minutes, rejects missing or reversed times and allows a single minute', async () => {
+    const wrapper = await open()
+    expect(wrapper.get('.date-picker-value').text()).toBe('2026:12:14:00:00-2026:12:14:23:59')
+    const inputs = () => wrapper.findAll<HTMLInputElement>('input[type="datetime-local"]')
+    const submit = () => wrapper.get<HTMLButtonElement>('.date-picker-apply')
+    await inputs()[0].setValue('2026-12-14T17:30')
+    await inputs()[1].setValue('')
+    expect(submit().element.disabled).toBe(true)
+    await inputs()[1].setValue('2026-12-14T17:29')
+    expect(submit().element.disabled).toBe(true)
+    expect(wrapper.find('[role="alert"]').exists()).toBe(true)
+    expect(wrapper.emitted('change')).toBeUndefined()
+    await inputs()[1].setValue('2026-12-14T17:30')
+    await submit().trigger('click')
+    expect(wrapper.emitted('change')).toEqual([[{
+      startDate: '2026-12-14', startClock: '17:30', endDate: '2026-12-14', endClock: '17:30', preset: null,
+    }]])
+    wrapper.unmount()
+  })
+
+  it('accepts a pasted range in the displayed format without applying it automatically', async () => {
+    const wrapper = await open()
+    await wrapper.get('input[type="datetime-local"]').trigger('paste', {
+      clipboardData: { getData: () => '2026:12:13:23:59-2026:12:14:00:04' },
+    })
+    expect(wrapper.emitted('change')).toBeUndefined()
+    await wrapper.get('.date-picker-apply').trigger('click')
+    expect(wrapper.emitted('change')?.[0]).toEqual([{
+      startDate: '2026-12-13', startClock: '23:59', endDate: '2026-12-14', endClock: '00:04', preset: null,
+    }])
+    wrapper.unmount()
+  })
+
+  it('resets the selected dates to whole days without submitting until apply', async () => {
+    const wrapper = await open()
+    const inputs = () => wrapper.findAll<HTMLInputElement>('input[type="datetime-local"]')
+    await inputs()[0].setValue('2026-12-13T23:30')
+    await inputs()[1].setValue('2026-12-14T00:30')
+    await wrapper.findAll('button').find(b => b.text() === 'dates.wholeDays')!.trigger('click')
+    expect(inputs()[0].element.value).toBe('2026-12-13T00:00')
+    expect(inputs()[1].element.value).toBe('2026-12-14T23:59')
+    expect(wrapper.emitted('change')).toBeUndefined()
+    wrapper.unmount()
+  })
+})

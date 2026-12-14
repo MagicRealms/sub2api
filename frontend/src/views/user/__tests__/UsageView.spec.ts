@@ -174,6 +174,26 @@ function mountUsageView() {
 }
 
 describe('user UsageView', () => {
+  it('sends one exact Beijing range for records, totals, models and charts across midnight', async () => {
+    const wrapper = mountUsageView()
+    await flushPromises()
+    const picker = wrapper.findComponent(DateRangePicker)
+    expect(picker.props('withTime')).toBe(true)
+    picker.vm.$emit('change', {
+      startDate: '2026-12-13', startClock: '23:59', endDate: '2026-12-14', endClock: '00:04', preset: null,
+    })
+    await flushPromises()
+    for (const request of [query, getStats, getDashboardModels, getDashboardSnapshotV2]) {
+      const params = request.mock.calls.at(-1)![0]
+      expect(params).toMatchObject({
+        start_time: '2026-12-13T15:59:00.000Z', end_time: '2026-12-13T16:05:00.000Z',
+      })
+      expect(params.start_date).toBeUndefined()
+      expect(params.end_date).toBeUndefined()
+    }
+    wrapper.unmount()
+  })
+
   it('opens the interactive trend in the unified usage records view', async () => {
     const wrapper = mountUsageView()
     await flushPromises()

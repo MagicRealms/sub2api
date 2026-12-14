@@ -2,6 +2,7 @@ import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { defineComponent, ref } from 'vue'
 
+import DateRangePicker from '@/components/common/DateRangePicker.vue'
 import UsageView from '../UsageView.vue'
 
 afterEach(() => { routeMeta.usageAnalytics = false })
@@ -177,6 +178,28 @@ const mountRouteFilteredUsageView = () => mount(UsageView, {
 })
 
 describe('admin UsageView route filters', () => {
+  it('sends one exact Beijing range for records, totals, models and charts across midnight', async () => {
+    const wrapper = mountRouteFilteredUsageView()
+    await flushPromises()
+    const picker = wrapper.findComponent(DateRangePicker)
+    expect(picker.props('withTime')).toBe(true)
+    picker.vm.$emit('change', {
+      startDate: '2026-12-13', startClock: '23:59', endDate: '2026-12-14', endClock: '00:04', preset: null,
+    })
+    await flushPromises()
+    vi.advanceTimersByTime(120)
+    await flushPromises()
+    for (const request of [list, getStats, getModelStats, getSnapshotV2]) {
+      const params = request.mock.calls.at(-1)![0]
+      expect(params).toMatchObject({
+        start_time: '2026-12-13T15:59:00.000Z', end_time: '2026-12-13T16:05:00.000Z',
+      })
+      expect(params.start_date).toBeUndefined()
+      expect(params.end_date).toBeUndefined()
+    }
+    wrapper.unmount()
+  })
+
   it('cancels an obsolete model query when switching back to a cached source', async () => {
     const wrapper = mountRouteFilteredUsageView()
     await flushPromises()
@@ -765,6 +788,11 @@ describe('admin UsageView errors tab filter forwarding', () => {
     vm.filters.group_id = 3
     await flushPromises()
 
+    const picker = wrapper.findComponent(DateRangePicker)
+    picker.vm.$emit('change', {
+      startDate: '2026-12-14', startClock: '17:30', endDate: '2026-12-14', endClock: '17:30',
+    })
+    await flushPromises()
     // 切换到「错误请求」标签（第二个 tab 按钮）触发 loadAdminErrors
     const tabs = wrapper.findAll('[data-testid="usage-detail-tab"]')
     await tabs[1].trigger('click')
@@ -775,7 +803,15 @@ describe('admin UsageView errors tab filter forwarding', () => {
       model: 'gpt-5.3-codex',
       account_id: 7,
       group_id: 3,
+      start_time: '2026-12-14T09:30:00.000Z',
+      end_time: '2026-12-14T09:31:00.000Z',
     }))
+    listErrorLogs.mockClear()
+    picker.vm.$emit('change', { startDate: '2026-11-01', endDate: '2026-12-14' })
+    await flushPromises()
+    expect(listErrorLogs).not.toHaveBeenCalled()
+    expect(wrapper.text()).toContain('dates.errorRangeLimit')
+    wrapper.unmount()
   })
 })
 

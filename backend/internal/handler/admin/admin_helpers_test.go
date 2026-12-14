@@ -17,6 +17,35 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestDashboardUsageMinuteRange(t *testing.T) {
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	c.Request = httptest.NewRequest(http.MethodGet, "/?start_time=2026-12-14T15:59:00Z&end_time=2026-12-14T16:01:00Z", nil)
+	start, end, valid := parseDashboardUsageRange(c)
+	require.True(t, valid)
+	require.Equal(t, "2026-12-14T23:59:00+08:00", start.Format(time.RFC3339))
+	require.Equal(t, "2026-12-15T00:01:00+08:00", end.Format(time.RFC3339))
+	require.Equal(t, 2*time.Minute, end.Sub(start))
+}
+
+func TestUsageMinuteRangeRejectsInvalidQueries(t *testing.T) {
+	dashboard := &DashboardHandler{}
+	for _, handler := range []gin.HandlerFunc{(&UsageHandler{}).List, (&UsageHandler{}).Stats, dashboard.GetSnapshotV2,
+		dashboard.GetModelStats, dashboard.GetUserBreakdown, dashboard.GetUsageTrend, dashboard.GetGroupStats} {
+		for _, query := range []string{
+			"start_time=2026-12-14T09:00:00Z",
+			"start_time=2026-12-14T09:00:00Z&end_time=2026-12-14T09:00:00Z",
+			"start_date=2026-12-14&start_time=2026-12-14T09:00:00Z&end_time=2026-12-14T09:01:00Z",
+		} {
+			w := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(w)
+			c.Request = httptest.NewRequest(http.MethodGet, "/?"+query, nil)
+			handler(c)
+			require.Equal(t, http.StatusBadRequest, w.Code, query)
+		}
+	}
+}
+
 func TestParseTimeRange(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	w := httptest.NewRecorder()

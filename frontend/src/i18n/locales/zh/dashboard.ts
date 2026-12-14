@@ -1229,6 +1229,15 @@ export default {
 
   // Dates
   dates: {
+    selectMinuteRange: '时间段（北京时间）',
+    startTime: '开始时间',
+    endTime: '结束时间',
+    minuteHint: '按北京时间查询，包含结束时间所在的整分钟。',
+    invalidMinuteRange: '请填写完整时间，结束时间不能早于开始时间。',
+    wholeDays: '设为整天',
+    query: '查询',
+    errorRangeLimit: '错误请求每次最多查询 30 天，请缩短时间段。',
+    cleanupWholeDays: '清理记录仅支持整天，请先切换为整天查询。',
     today: '今天',
     yesterday: '昨天',
     thisWeek: '本周',

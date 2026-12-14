@@ -220,6 +220,7 @@ func parseUsageListTimeRange(startDateStr, endDateStr, startTimeStr, endTimeStr,
 		if err != nil || !end.After(start) {
 			return nil, nil, fmt.Errorf("invalid end_time: it must be RFC3339 and later than start_time")
 		}
+		start, end = start.In(usagestats.DashboardLocation()), end.In(usagestats.DashboardLocation())
 		return &start, &end, nil
 	}
 
@@ -341,20 +342,13 @@ func (h *UsageHandler) Stats(c *gin.Context) {
 	startDateStr := c.Query("start_date")
 	endDateStr := c.Query("end_date")
 
-	if startDateStr != "" && endDateStr != "" {
-		var err error
-		startTime, err = timezone.ParseInUserLocation("2006-01-02", startDateStr, userTZ)
-		if err != nil {
-			response.BadRequest(c, "Invalid start_date format, use YYYY-MM-DD")
+	if c.Query("start_time") != "" || c.Query("end_time") != "" || (startDateStr != "" && endDateStr != "") {
+		start, end, err := parseUsageListTimeRange(startDateStr, endDateStr, c.Query("start_time"), c.Query("end_time"), userTZ)
+		if err != nil || start == nil || end == nil {
+			response.BadRequest(c, "Invalid usage time range")
 			return
 		}
-		endTime, err = timezone.ParseInUserLocation("2006-01-02", endDateStr, userTZ)
-		if err != nil {
-			response.BadRequest(c, "Invalid end_date format, use YYYY-MM-DD")
-			return
-		}
-		// 与 SQL 条件 created_at < end 对齐，使用次日 00:00 作为上边界（DST-safe）。
-		endTime = endTime.AddDate(0, 0, 1)
+		startTime, endTime = *start, *end
 	} else {
 		period := c.DefaultQuery("period", "today")
 		switch period {

@@ -571,6 +571,16 @@ func TestUsageLogRepositoryUsageAggregatesFilterNativeCompactionV2(t *testing.T)
 	})
 }
 
+func TestUsageTrendCoversWholeBuckets(t *testing.T) {
+	start := time.Date(2026, 12, 14, 10, 0, 0, 0, usagestats.DashboardLocation())
+	end := start.Add(2 * time.Hour)
+	require.True(t, usageTrendCoversWholeBuckets(start, end, "hour"))
+	require.False(t, usageTrendCoversWholeBuckets(start.Add(time.Minute), end, "hour"))
+	require.False(t, usageTrendCoversWholeBuckets(start, end.Add(time.Minute), "hour"))
+	require.False(t, usageTrendCoversWholeBuckets(start, end, "day"))
+	require.False(t, usageTrendCoversWholeBuckets(start, end.Add(-time.Nanosecond), "hour"))
+}
+
 func TestShouldUsePreaggregatedTrendRejectsNativeCompactionV2Filter(t *testing.T) {
 	nativeCompactionV2 := true
 	require.True(t, shouldUsePreaggregatedTrend("day", 0, 0, 0, 0, "", nil, nil, nil, "", nil, nil))

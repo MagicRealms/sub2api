@@ -6,12 +6,14 @@
       <div class="space-y-4">
         <div class="card p-4">
           <div class="flex flex-wrap items-center gap-4">
-            <div class="flex items-center gap-2">
-              <span class="text-sm font-medium text-gray-700 dark:text-gray-300">{{ t('admin.dashboard.timeRange') }}:</span>
+            <div class="flex min-w-0 flex-wrap items-center gap-2">
+              <span class="text-sm font-medium text-gray-700 dark:text-gray-300">{{ t('dates.selectMinuteRange') }}</span>
               <DateRangePicker
-                :time-zone="filters.timezone"
-                v-model:start-date="startDate"
-                v-model:end-date="endDate"
+                with-time
+                :start-date="startDate"
+                :end-date="endDate"
+                :start-clock="startClock"
+                :end-clock="endClock"
                 @change="onDateRangeChange"
               />
             </div>
@@ -48,7 +50,7 @@
           </button>
         </div>
 
-        <UsageFilters compact v-model="filters" ref="usageFiltersRef" flat :mode="activeTab" class="border-b border-gray-100 dark:border-dark-700/50" :start-date="startDate" :end-date="endDate" :exporting="exporting" :model-options="modelNameOptions" @change="applyFilters" @refresh="refreshData" @reset="resetFilters" @cleanup="openCleanupDialog" @export="exportToExcel">
+        <UsageFilters compact v-model="filters" ref="usageFiltersRef" flat :mode="activeTab" :partial-day-range="minuteRange" class="border-b border-gray-100 dark:border-dark-700/50" :start-date="startDate" :end-date="endDate" :exporting="exporting" :model-options="modelNameOptions" @change="applyFilters" @refresh="refreshData" @reset="resetFilters" @cleanup="openCleanupDialog" @export="exportToExcel">
           <template #after-reset>
             <button v-if="activeTab === 'usage'" type="button" data-testid="usage-density" class="btn btn-secondary" @click="toggleCompactView">{{ t(compactView ? 'workspace.compactView' : 'workspace.expandedView') }}</button>
             <div v-if="activeTab !== 'ranking'" class="relative" ref="columnDropdownRef">
@@ -105,7 +107,10 @@
           <Pagination v-if="pagination.total > 0" :page="pagination.page" :total="pagination.total" :page-size="pagination.page_size" @update:page="handlePageChange" @update:pageSize="handlePageSizeChange" />
         </div>
         <div v-show="activeTab === 'errors'" class="overflow-hidden rounded-b-2xl">
-          <OpsErrorLogTable
+          <p v-if="errorRangeTooLong" class="p-4 text-sm text-gray-600 dark:text-dark-300" role="status">
+            {{ t('dates.errorRangeLimit') }}
+          </p>
+          <OpsErrorLogTable v-else
             flat
             :rows="errRows" :total="errTotal" :loading="errLoading"
             :page="errPage" :page-size="errPageSize"
@@ -122,8 +127,8 @@
         <div v-if="rankingMounted" v-show="activeTab === 'ranking'" class="overflow-hidden rounded-b-2xl">
           <UserTokenRanking
             ref="rankingRef"
-            :start-date="startDate"
-            :end-date="endDate"
+            :start-date="rangeParams.start_date"
+            :end-date="rangeParams.end_date"
             :filters="breakdownFilters"
             :model="filters.model"
             @select-user="handleRankingSelectUser"
@@ -134,7 +139,7 @@
     </div>
   </AppLayout>
   <BaseDialog :show="activeInsight !== null" :title="insightTitle" width="extra-wide" :close-on-click-outside="true" @close="closeInsight">
-    <div class="mb-3 text-xs text-gray-500 dark:text-gray-400">{{ startDate }} — {{ endDate }}</div>
+    <div class="mb-3 text-xs text-gray-500 dark:text-gray-400">{{ rangeLabel }}</div>
           <ModelDistributionChart v-if="activeInsight === 'models'" compact
             :title="t('admin.dashboard.consumptionDistribution')"
             v-model:source="modelDistributionSource"
@@ -145,8 +150,8 @@
             :loading="modelStatsLoading"
             :show-source-toggle="true"
             :show-metric-toggle="true"
-            :start-date="startDate"
-            :end-date="endDate"
+            :start-date="rangeParams.start_date"
+            :end-date="rangeParams.end_date"
             :filters="breakdownFilters"
           />
           <GroupDistributionChart v-if="activeInsight === 'groups'" compact
@@ -154,8 +159,8 @@
             :group-stats="groupStats"
             :loading="chartsLoading"
             :show-metric-toggle="true"
-            :start-date="startDate"
-            :end-date="endDate"
+            :start-date="rangeParams.start_date"
+            :end-date="rangeParams.end_date"
             :filters="breakdownFilters"
           />
           <EndpointDistributionChart v-if="activeInsight === 'endpoints'" compact
@@ -168,8 +173,8 @@
             :show-source-toggle="true"
             :show-metric-toggle="true"
             :title="t('usage.endpointDistribution')"
-            :start-date="startDate"
-            :end-date="endDate"
+            :start-date="rangeParams.start_date"
+            :end-date="rangeParams.end_date"
             :filters="breakdownFilters"
           />
           <TokenUsageTrend v-if="activeInsight === 'trends'"
@@ -235,7 +240,8 @@ import { formatReasoningEffort } from '@/utils/format'
 import { resolveUsageRequestType, requestTypeToLegacyStream } from '@/utils/usageRequestType'
 import { getTrendPointRange } from '@/utils/trendPointRange'
 import UsageInsightCards, { type UsageInsight } from '@/components/admin/usage/UsageInsightCards.vue'
-import { DASHBOARD_TIMEZONE, dashboardDate, reportingTimestamp } from '@/utils/dashboardTime'
+import { useUsageRange, type UsageRange } from '@/composables/useUsageRange'
+import { DASHBOARD_TIMEZONE, reportingTimestamp } from '@/utils/dashboardTime'
 import AppLayout from '@/components/layout/AppLayout.vue'; import Pagination from '@/components/common/Pagination.vue'; import Select from '@/components/common/Select.vue'; import DateRangePicker from '@/components/common/DateRangePicker.vue'
 import UsageStatsCards from '@/components/admin/usage/UsageStatsCards.vue'; import UsageFilters from '@/components/admin/usage/UsageFilters.vue'
 import UsageTable from '@/components/admin/usage/UsageTable.vue'; import UsageExportProgress from '@/components/admin/usage/UsageExportProgress.vue'
@@ -302,7 +308,7 @@ const showBalanceHistoryModal = ref(false)
 const balanceHistoryUser = ref<AdminUser | null>(null)
 
 const breakdownFilters = computed(() => {
-  const f: Record<string, any> = {}
+  const f: Record<string, any> = { ...rangeParams.value }
   if (filters.value.timezone) f.timezone = filters.value.timezone
   if (filters.value.user_id) f.user_id = filters.value.user_id
   if (filters.value.api_key_id) f.api_key_id = filters.value.api_key_id
@@ -338,24 +344,17 @@ const handleRankingSelectUser = (userId: number, email: string) => {
 }
 
 const granularityOptions = computed(() => [{ value: 'day', label: t('admin.dashboard.day') }, { value: 'hour', label: t('admin.dashboard.hour') }])
-// Every reporting date is a Beijing calendar date.
-const formatLD = (d: Date) => dashboardDate(d)
-const getLast24HoursRangeDates = (): { start: string; end: string } => {
-  const end = new Date()
-  const start = new Date(end.getTime() - 24 * 60 * 60 * 1000)
-  return {
-    start: formatLD(start),
-    end: formatLD(end)
-  }
-}
+const {
+  startDate, endDate, startClock, endClock, rangeParams, rangeLabel, exportRange,
+  setRange, resetRange, clipTrendPoint, minuteRange, bounds,
+} = useUsageRange()
+
 const getGranularityForRange = (start: string, end: string): 'day' | 'hour' => {
   const startTime = new Date(`${start}T00:00:00Z`).getTime()
   const endTime = new Date(`${end}T00:00:00Z`).getTime()
   const daysDiff = Math.ceil((endTime - startTime) / (1000 * 60 * 60 * 24))
   return daysDiff <= 1 ? 'hour' : 'day'
 }
-const defaultRange = getLast24HoursRangeDates()
-const startDate = ref(defaultRange.start); const endDate = ref(defaultRange.end)
 const filters = ref<AdminUsageQueryParams>({ timezone: DASHBOARD_TIMEZONE, user_id: undefined, model: undefined, group_id: undefined, request_type: undefined, native_compaction_v2: null, billing_type: null, start_date: startDate.value, end_date: endDate.value })
 const pagination = reactive({ page: 1, page_size: getPersistedPageSize(), total: 0 })
 const sortState = reactive({
@@ -417,17 +416,17 @@ const loadRouteUserFilterLabel = async () => {
   }
 }
 
-const onDateRangeChange = (range: { startDate: string; endDate: string; preset: string | null }) => {
-  startDate.value = range.startDate
-  endDate.value = range.endDate
-  filters.value = {
-    ...filters.value,
-    start_date: range.startDate,
-    end_date: range.endDate
-  }
+const onDateRangeChange = (range: UsageRange) => {
+  setRange(range)
   granularity.value = getGranularityForRange(range.startDate, range.endDate)
   applyFilters()
 }
+
+// Calendar fields in UsageFilters also seed the separate whole-day cleanup dialog.
+const queryFilters = computed(() => {
+  const { start_date: _start, end_date: _end, ...other } = filters.value
+  return { ...other, ...rangeParams.value }
+})
 
 const buildUsageListParams = (
   page: number,
@@ -440,7 +439,7 @@ const buildUsageListParams = (
     page,
     page_size: pageSize,
     exact_total: exactTotal,
-    ...filters.value,
+    ...queryFilters.value,
     stream: legacyStream === null ? undefined : legacyStream,
     sort_by: sortState.sort_by,
     sort_order: sortState.sort_order
@@ -467,7 +466,7 @@ const loadStats = async (force = false) => {
     const requestType = filters.value.request_type
     const legacyStream = requestType ? requestTypeToLegacyStream(requestType) : filters.value.stream
     const s = await adminAPI.usage.getStats({
-      ...filters.value,
+      ...queryFilters.value,
       stream: legacyStream === null ? undefined : legacyStream,
       ...(force ? { nocache: 1 } : {}),
     }, { signal: controller.signal })
@@ -510,8 +509,7 @@ const loadModelStats = async (source: ModelDistributionSource, force = false) =>
     const requestType = filters.value.request_type
     const legacyStream = requestType ? requestTypeToLegacyStream(requestType) : filters.value.stream
     const baseParams = {
-      start_date: filters.value.start_date || startDate.value,
-      end_date: filters.value.end_date || endDate.value,
+      ...rangeParams.value,
       timezone: filters.value.timezone,
       user_id: filters.value.user_id,
       model: filters.value.model,
@@ -564,8 +562,7 @@ const loadChartData = async () => {
     const requestType = filters.value.request_type
     const legacyStream = requestType ? requestTypeToLegacyStream(requestType) : filters.value.stream
     const snapshot = await adminAPI.dashboard.getSnapshotV2({
-      start_date: filters.value.start_date || startDate.value,
-      end_date: filters.value.end_date || endDate.value,
+      ...rangeParams.value,
       timezone: filters.value.timezone,
       granularity: granularity.value,
       user_id: filters.value.user_id,
@@ -595,7 +592,7 @@ const loadChartData = async () => {
 
 const loadTrendPointLogs = async () => {
   if (!selectedTrendPoint.value) return
-  const range = getTrendPointRange(selectedTrendPoint.value.date, granularity.value, trendTimezone.value)
+  const range = clipTrendPoint(getTrendPointRange(selectedTrendPoint.value.date, granularity.value, trendTimezone.value))
   if (!range) {
     appStore.showError(t('usage.failedToLoad'))
     return
@@ -672,6 +669,8 @@ const applyFilters = () => {
   if (activeTab.value === 'errors') {
     loadAdminErrors()
   } else {
+    ++errorRequest
+    errLoading.value = false
     errRows.value = []
   }
 }
@@ -685,9 +684,7 @@ const refreshData = () => {
   if (rankingMounted.value) rankingRef.value?.reload()
 }
 const resetFilters = () => {
-  const range = getLast24HoursRangeDates()
-  startDate.value = range.start
-  endDate.value = range.end
+  resetRange()
   filters.value = { timezone: filters.value.timezone, start_date: startDate.value, end_date: endDate.value, request_type: undefined, native_compaction_v2: null, billing_type: null, billing_mode: undefined }
   granularity.value = getGranularityForRange(startDate.value, endDate.value)
   applyFilters()
@@ -721,6 +718,8 @@ const exportToExcel = async () => {
   const c = new AbortController(); exportAbortController = c
   try {
     let p = 1; let total = pagination.total; let exportedCount = 0
+    const exportParams = buildUsageListParams(1, 100, true)
+    const fileRange = exportRange.value
     const XLSX = await import('xlsx')
     const headers = [
       t('usage.time'), t('admin.usage.user'), t('admin.usage.username'), t('usage.apiKeyFilter'),
@@ -739,7 +738,7 @@ const exportToExcel = async () => {
     const ws = XLSX.utils.aoa_to_sheet([headers])
     while (true) {
       const res = await adminUsageAPI.list(
-        buildUsageListParams(p, 100, true),
+        { ...exportParams, page: p },
         { signal: c.signal }
       )
       if (c.signal.aborted) break; if (p === 1) { total = res.total; exportProgress.total = total }
@@ -767,7 +766,7 @@ const exportToExcel = async () => {
     if(!c.signal.aborted) {
       const wb = XLSX.utils.book_new()
       XLSX.utils.book_append_sheet(wb, ws, 'Usage')
-      saveAs(new Blob([XLSX.write(wb, { bookType: 'xlsx', type: 'array' })], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), `usage_${filters.value.start_date}_to_${filters.value.end_date}.xlsx`)
+      saveAs(new Blob([XLSX.write(wb, { bookType: 'xlsx', type: 'array' })], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), `usage_${fileRange}.xlsx`)
       appStore.showSuccess(t('usage.exportSuccess'))
     }
   } catch (error) { console.error('Failed to export:', error); appStore.showError('Export Failed') }
@@ -969,19 +968,26 @@ const errSortOrder = ref<'asc' | 'desc'>('desc')
 const showErrorModal = ref(false)
 const selectedErrorId = ref<number | null>(null)
 
-// Date-only reporting filters use Beijing midnight, including the errors tab.
-const toRFC3339 = (d: string | undefined, endOfDay = false): string | undefined =>
-  d ? new Date(d + (endOfDay ? 'T23:59:59.999+08:00' : 'T00:00:00+08:00')).toISOString() : undefined
-
+// The admin operations endpoint accepts windows of at most 30 days.
+const errorRangeTooLong = computed(() => !!bounds.value &&
+  bounds.value.end.getTime() - bounds.value.start.getTime() > 30 * 86_400_000)
+let errorRequest = 0
 const loadAdminErrors = async () => {
+  const seq = ++errorRequest
+  if (errorRangeTooLong.value) {
+    errRows.value = []
+    errTotal.value = 0
+    errLoading.value = false
+    return
+  }
   errLoading.value = true
   try {
     const resp = await listErrorLogs({
       page: errPage.value,
       page_size: errPageSize.value,
       view: 'all',
-      start_time: toRFC3339(filters.value.start_date),
-      end_time: toRFC3339(filters.value.end_date, true),
+      start_time: bounds.value?.start.toISOString(),
+      end_time: bounds.value?.end.toISOString(),
       user_id: filters.value.user_id ?? undefined,
       api_key_id: filters.value.api_key_id ?? undefined,
       account_id: filters.value.account_id ?? undefined,
@@ -993,13 +999,17 @@ const loadAdminErrors = async () => {
       sort_by: errSortBy.value,
       sort_order: errSortOrder.value,
     })
+    if (seq !== errorRequest) return
     errRows.value = resp.items
     errTotal.value = resp.total
   } catch (error) {
+    if (seq !== errorRequest) return
+    errRows.value = []
+    errTotal.value = 0
     console.error('Failed to load admin errors:', error)
     appStore.showError(t('usage.errors.failedToLoad'))
   } finally {
-    errLoading.value = false
+    if (seq === errorRequest) errLoading.value = false
   }
 }
 

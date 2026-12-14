@@ -1,15 +1,19 @@
 <template>
-  <div class="relative" ref="containerRef">
+  <div class="relative min-w-0" ref="containerRef">
     <button
       type="button"
+      :aria-expanded="isOpen"
+      :aria-label="withTime ? t('dates.selectMinuteRange') + ' ' + displayValue : undefined"
+      :class="{ 'date-picker-minute': withTime, 'date-picker-trigger-open': isOpen }"
       @click="toggle"
-      :class="['date-picker-trigger', isOpen && 'date-picker-trigger-open']"
+      class="date-picker-trigger"
     >
       <span class="date-picker-icon">
         <Icon name="calendar" size="sm" />
       </span>
       <span class="date-picker-value">
-        {{ displayValue }}
+        <template v-if="withTime">{{ displayValue.slice(0, 16) }}-<wbr>{{ displayValue.slice(17) }}</template>
+        <template v-else>{{ displayValue }}</template>
       </span>
       <span class="date-picker-chevron">
         <Icon
@@ -19,11 +23,12 @@
         />
       </span>
     </button>
-    <FloatingPanel :open="isOpen" :anchor="containerRef" align="start" :min-width="320" @close="isOpen = false" class="date-picker-dropdown">
+    <FloatingPanel :open="isOpen" :anchor="containerRef" align="start" :min-width="withTime ? 350 : 320" @close="isOpen = false" class="date-picker-dropdown">
         <!-- Quick presets -->
         <div class="date-picker-presets">
           <button
             v-for="preset in presets"
+            type="button"
             :key="preset.value"
             @click="selectPreset(preset)"
             :class="['date-picker-preset', isPresetActive(preset) && 'date-picker-preset-active']"
@@ -35,7 +40,21 @@
         <div class="date-picker-divider"></div>
 
         <!-- Custom date range inputs -->
-        <div class="date-picker-custom">
+        <div v-if="withTime" class="space-y-3 p-3">
+          <label class="block">
+            <span class="date-picker-label">{{ t('dates.startTime') }}</span>
+            <input v-model="localStart" type="datetime-local" step="60" required
+              class="date-picker-input" @input="activePreset = null" @paste="pasteMinuteRange" @keydown.enter.prevent="apply" />
+          </label>
+          <label class="block">
+            <span class="date-picker-label">{{ t('dates.endTime') }}</span>
+            <input v-model="localEnd" type="datetime-local" step="60" required
+              class="date-picker-input" @input="activePreset = null" @paste="pasteMinuteRange" @keydown.enter.prevent="apply" />
+          </label>
+          <p v-if="!validMinutes" role="alert" class="text-xs text-red-600 dark:text-red-400">{{ t('dates.invalidMinuteRange') }}</p>
+          <p v-else class="text-xs text-gray-500 dark:text-dark-400">{{ t('dates.minuteHint') }}</p>
+        </div>
+        <div v-else class="date-picker-custom">
           <div class="date-picker-field">
             <label class="date-picker-label">{{ t('dates.startDate') }}</label>
             <input
@@ -64,8 +83,11 @@
 
         <!-- Apply button -->
         <div class="date-picker-actions">
-          <button @click="apply" class="date-picker-apply">
-            {{ t('dates.apply') }}
+          <button v-if="withTime" type="button" class="mr-auto px-2 text-sm text-primary-600 dark:text-primary-400" @click="wholeDays">
+            {{ t('dates.wholeDays') }}
+          </button>
+          <button type="button" @click="apply" class="date-picker-apply disabled:cursor-not-allowed disabled:opacity-50" :disabled="withTime && !validMinutes">
+            {{ t(withTime ? 'dates.query' : 'dates.apply') }}
           </button>
         </div>
       </FloatingPanel>
@@ -74,7 +96,8 @@
 
 <script setup lang="ts">
 import FloatingPanel from '@/components/common/FloatingPanel.vue'
-import { DASHBOARD_TIMEZONE, dateInTimeZone } from '@/utils/dashboardTime'
+import { DASHBOARD_TIMEZONE, dateInTimeZone, reportingDateTimeInput } from '@/utils/dashboardTime'
+import { formatUsageRange, usageMinuteBounds, type UsageRange } from '@/composables/useUsageRange'
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
@@ -85,16 +108,15 @@ interface DatePreset {
   getRange: () => { start: string; end: string }
 }
 
-interface Props {
-  startDate: string
-  endDate: string
+interface Props extends UsageRange {
+  withTime?: boolean
   timeZone?: string
 }
 
 interface Emits {
   (e: 'update:startDate', value: string): void
   (e: 'update:endDate', value: string): void
-  (e: 'change', range: { startDate: string; endDate: string; preset: string | null }): void
+  (e: 'change', range: UsageRange & { preset: string | null }): void
 }
 
 const props = withDefaults(defineProps<Props>(), { timeZone: DASHBOARD_TIMEZONE })
@@ -106,7 +128,34 @@ const isOpen = ref(false)
 const containerRef = ref<HTMLElement | null>(null)
 const localStartDate = ref(props.startDate)
 const localEndDate = ref(props.endDate)
+const localStart = ref('')
+const localEnd = ref('')
 const activePreset = ref<string | null>('last24Hours')
+const draft = computed(() => ({
+  startDate: localStart.value.slice(0, 10),
+  startClock: localStart.value.slice(11),
+  endDate: localEnd.value.slice(0, 10),
+  endClock: localEnd.value.slice(11),
+}))
+const validMinutes = computed(() => !!usageMinuteBounds(draft.value))
+
+// Support pasting the displayed range into either time field.
+function pasteMinuteRange(event: ClipboardEvent) {
+  const text = event.clipboardData?.getData('text')?.trim()
+  if (!text || !/^\d{4}(:\d{2}){4}-\d{4}(:\d{2}){4}$/.test(text)) return
+  event.preventDefault()
+  const [start, end] = text.split('-').map(value =>
+    value.slice(0, 10).replace(/:/g, '-') + 'T' + value.slice(11))
+  localStart.value = start
+  localEnd.value = end
+  activePreset.value = null
+}
+
+function wholeDays() {
+  localStart.value = (draft.value.startDate || props.startDate) + 'T00:00'
+  localEnd.value = (draft.value.endDate || props.endDate) + 'T23:59'
+  activePreset.value = null
+}
 
 // Use a local calendar carrier so preset arithmetic follows the selected reporting day.
 const calendarNow = () => props.timeZone
@@ -226,6 +275,7 @@ const presets: DatePreset[] = [
 ]
 
 const displayValue = computed(() => {
+  if (props.withTime) return formatUsageRange(props)
   if (activePreset.value) {
     const preset = presets.find((p) => p.value === activePreset.value)
     if (preset) return t(preset.labelKey)
@@ -256,6 +306,16 @@ const selectPreset = (preset: DatePreset) => {
   localStartDate.value = range.start
   localEndDate.value = range.end
   activePreset.value = preset.value
+  if (props.withTime) {
+    if (preset.value === 'last24Hours') {
+      const now = new Date()
+      localStart.value = reportingDateTimeInput(new Date(now.getTime() - (24 * 60 - 1) * 60_000))
+      localEnd.value = reportingDateTimeInput(now)
+    } else {
+      localStart.value = range.start + 'T00:00'
+      localEnd.value = range.end + 'T23:59'
+    }
+  }
 }
 
 const onDateChange = () => {
@@ -278,6 +338,12 @@ const toggle = () => {
 }
 
 const apply = () => {
+  if (props.withTime) {
+    if (!validMinutes.value) return
+    emit('change', { ...draft.value, preset: activePreset.value })
+    isOpen.value = false
+    return
+  }
   emit('update:startDate', localStartDate.value)
   emit('update:endDate', localEndDate.value)
   emit('change', {
@@ -302,6 +368,20 @@ const handleEscape = (event: KeyboardEvent) => {
 
 // Restore the applied range after dismissal, including parent updates from Apply.
 watch(isOpen, (open) => {
+  if (props.withTime) {
+    if (open) {
+      localStart.value = props.startDate + 'T' + (props.startClock ?? '00:00')
+      localEnd.value = props.endDate + 'T' + (props.endClock ?? '23:59')
+      activePreset.value = null
+      if (localStart.value.endsWith('T00:00') && localEnd.value.endsWith('T23:59')) {
+        activePreset.value = presets.find(preset => {
+          const range = preset.getRange()
+          return preset.value !== 'last24Hours' && range.start === props.startDate && range.end === props.endDate
+        })?.value ?? null
+      }
+    }
+    return
+  }
   if (open) return
   localStartDate.value = props.startDate
   localEndDate.value = props.endDate
@@ -353,6 +433,25 @@ onUnmounted(() => {
 
 .date-picker-trigger-open {
   @apply border-primary-500 ring-2 ring-primary-500/30;
+}
+
+.date-picker-minute {
+  @apply max-w-full text-left tabular-nums;
+}
+
+.date-picker-minute .date-picker-value {
+  @apply min-w-0 whitespace-normal;
+  overflow-wrap: anywhere;
+}
+
+.date-picker-input[type='datetime-local'] {
+  @apply block min-w-0;
+  min-height: 2.5rem;
+  color-scheme: light;
+}
+
+:global(.dark .date-picker-input[type='datetime-local']) {
+  color-scheme: dark;
 }
 
 .date-picker-icon {

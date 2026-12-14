@@ -14,11 +14,14 @@
       <div class="space-y-4">
         <div class="card p-4">
           <div class="flex flex-wrap items-center gap-4">
-            <div class="flex items-center gap-2">
-              <span class="text-sm font-medium text-gray-700 dark:text-gray-300">{{ t('admin.dashboard.timeRange') }}:</span>
+            <div class="flex min-w-0 flex-wrap items-center gap-2">
+              <span class="text-sm font-medium text-gray-700 dark:text-gray-300">{{ t('dates.selectMinuteRange') }}</span>
               <DateRangePicker
-                v-model:start-date="startDate"
-                v-model:end-date="endDate"
+                with-time
+                :start-date="startDate"
+                :end-date="endDate"
+                :start-clock="startClock"
+                :end-clock="endClock"
                 @change="onDateRangeChange"
               />
             </div>
@@ -195,7 +198,7 @@
     </div>
   </AppLayout>
   <BaseDialog :show="activeInsight !== null" :title="insightTitle" width="extra-wide" :close-on-click-outside="true" @close="activeInsight = null">
-    <div class="mb-3 text-xs text-gray-500 dark:text-gray-400">{{ startDate }} — {{ endDate }}</div>
+    <div class="mb-3 text-xs text-gray-500 dark:text-gray-400">{{ rangeLabel }}</div>
           <ModelDistributionChart v-if="activeInsight === 'models'" compact
             :title="t('admin.dashboard.consumptionDistribution')"
             v-model:metric="modelDistributionMetric"
@@ -263,7 +266,8 @@
 </template>
 
 <script setup lang="ts">
-import { DASHBOARD_TIMEZONE, dashboardDate, reportingTimestamp } from '@/utils/dashboardTime'
+import { useUsageRange, type UsageRange } from '@/composables/useUsageRange'
+import { DASHBOARD_TIMEZONE, reportingTimestamp } from '@/utils/dashboardTime'
 import FloatingPanel from '@/components/common/FloatingPanel.vue'
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -399,13 +403,10 @@ let modelStatsReqSeq = 0
 let pointReqSeq = 0
 let pointAbortController: AbortController | null = null
 
-const formatLocalDate = (date: Date): string => dashboardDate(date)
-
-const getLast24HoursRangeDates = () => {
-  const end = new Date()
-  const start = new Date(end.getTime() - 24 * 60 * 60 * 1000)
-  return { start: formatLocalDate(start), end: formatLocalDate(end) }
-}
+const {
+  startDate, endDate, startClock, endClock, rangeParams, rangeLabel, exportRange,
+  setRange, resetRange, clipTrendPoint,
+} = useUsageRange()
 
 const getGranularityForRange = (start: string, end: string): 'day' | 'hour' => {
   const startTime = new Date(`${start}T00:00:00Z`).getTime()
@@ -413,9 +414,6 @@ const getGranularityForRange = (start: string, end: string): 'day' | 'hour' => {
   return Math.ceil((endTime - startTime) / (1000 * 60 * 60 * 24)) <= 1 ? 'hour' : 'day'
 }
 
-const defaultRange = getLast24HoursRangeDates()
-const startDate = ref(defaultRange.start)
-const endDate = ref(defaultRange.end)
 const granularity = ref<'day' | 'hour'>(getGranularityForRange(startDate.value, endDate.value))
 
 const modelDistributionMetric = ref<DistributionMetric>('tokens')
@@ -427,8 +425,6 @@ const errorViewEnabled = computed(() => authStore.isTester || (appStore.cachedPu
 
 const filters = ref<UsageQueryParams>({
   timezone: DASHBOARD_TIMEZONE,
-  start_date: startDate.value,
-  end_date: endDate.value,
   request_type: undefined,
   native_compaction_v2: null,
   billing_type: null,
@@ -497,8 +493,7 @@ const normalizedFilters = computed<UsageQueryParams>(() => {
   const legacyStream = requestType ? requestTypeToLegacyStream(requestType) : filters.value.stream
   return {
     ...filters.value,
-    start_date: startDate.value,
-    end_date: endDate.value,
+    ...rangeParams.value,
     stream: legacyStream === null ? undefined : legacyStream,
   }
 })
@@ -611,7 +606,7 @@ const loadChartData = async () => {
 
 const loadTrendPointLogs = async () => {
   if (!selectedTrendPoint.value) return
-  const range = getTrendPointRange(selectedTrendPoint.value.date, granularity.value, trendTimezone.value)
+  const range = clipTrendPoint(getTrendPointRange(selectedTrendPoint.value.date, granularity.value, trendTimezone.value))
   if (!range) {
     appStore.showError(t('usage.failedToLoad'))
     return
@@ -704,18 +699,15 @@ const refreshData = () => {
 }
 
 const resetFilters = () => {
-  const range = getLast24HoursRangeDates()
-  startDate.value = range.start
-  endDate.value = range.end
+  resetRange()
   filters.value = {
-    start_date: range.start,
-    end_date: range.end,
+    timezone: DASHBOARD_TIMEZONE,
     request_type: undefined,
     native_compaction_v2: null,
     billing_type: null,
     billing_mode: null,
   }
-  granularity.value = getGranularityForRange(range.start, range.end)
+  granularity.value = getGranularityForRange(startDate.value, endDate.value)
   applyFilters()
   if (activeTab.value === 'errors') {
     errorFilter.value = { model: '', category: '', api_key_id: null, status_code: null }
@@ -723,11 +715,8 @@ const resetFilters = () => {
   }
 }
 
-const onDateRangeChange = (range: { startDate: string; endDate: string; preset: string | null }) => {
-  startDate.value = range.startDate
-  endDate.value = range.endDate
-  filters.value.start_date = range.startDate
-  filters.value.end_date = range.endDate
+const onDateRangeChange = (range: UsageRange) => {
+  setRange(range)
   granularity.value = getGranularityForRange(range.startDate, range.endDate)
   applyFilters()
 }
@@ -808,6 +797,7 @@ const exportToCSV = async () => {
   appStore.showInfo(t('usage.preparingExport'))
   try {
     const allLogs: UsageLog[] = []
+    const fileRange = exportRange.value
     const exportParams = buildUsageListParams(1, EXPORT_PAGE_SIZE)
     const totalPages = Math.ceil(pagination.total / EXPORT_PAGE_SIZE)
     for (let page = 1; page <= totalPages; page++) {
@@ -864,7 +854,7 @@ const exportToCSV = async () => {
     const url = window.URL.createObjectURL(blob)
     const link = document.createElement('a')
     link.href = url
-    link.download = `usage_${exportParams.start_date}_to_${exportParams.end_date}.csv`
+    link.download = `usage_${fileRange}.csv`
     link.click()
     window.URL.revokeObjectURL(url)
     appStore.showSuccess(t('usage.exportSuccess'))
@@ -1036,8 +1026,7 @@ const loadErrors = async () => {
     const resp = await usageAPI.listMyErrorRequests({
       page: errorPage.value,
       page_size: errorPageSize.value,
-      start_date: startDate.value,
-      end_date: endDate.value,
+      ...rangeParams.value,
       model: (errorFilter.value.model ?? '').trim() || undefined,
       category: errorFilter.value.category || undefined,
       api_key_id: errorFilter.value.api_key_id ?? undefined,

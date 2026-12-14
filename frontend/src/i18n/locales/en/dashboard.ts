@@ -1225,6 +1225,15 @@ export default {
 
   // Dates
   dates: {
+    selectMinuteRange: 'Time range (Beijing)',
+    startTime: 'Start time',
+    endTime: 'End time',
+    minuteHint: 'Times are in Beijing time (UTC+8). The entire last minute is included.',
+    invalidMinuteRange: 'Enter both times. The end must be at or after the start.',
+    wholeDays: 'Set full days',
+    query: 'Search',
+    errorRangeLimit: 'Error requests cover up to 30 days at a time. Select a shorter range.',
+    cleanupWholeDays: 'Select full days before cleaning up records.',
     today: 'Today',
     yesterday: 'Yesterday',
     thisWeek: 'This Week',

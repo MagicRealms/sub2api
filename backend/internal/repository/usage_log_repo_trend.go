@@ -288,7 +288,7 @@ func (r *usageLogRepository) GetUsageTrendWithUsageFilters(ctx context.Context, 
 }
 
 func (r *usageLogRepository) getUsageTrendWithFilters(ctx context.Context, startTime, endTime time.Time, granularity string, userID, apiKeyID, accountID, groupID int64, model string, modelSource string, requestType *int16, stream *bool, billingType *int8, billingMode string, upstreamModelMismatch *bool, nativeCompactionV2 *bool) (results []TrendDataPoint, err error) {
-	if (granularity == "hour" || usageTrendTimezone(startTime) == timezone.Name()) && shouldUsePreaggregatedTrend(granularity, userID, apiKeyID, accountID, groupID, model, requestType, stream, billingType, billingMode, upstreamModelMismatch, nativeCompactionV2) {
+	if usageTrendCoversWholeBuckets(startTime, endTime, granularity) && shouldUsePreaggregatedTrend(granularity, userID, apiKeyID, accountID, groupID, model, requestType, stream, billingType, billingMode, upstreamModelMismatch, nativeCompactionV2) {
 		aggregated, aggregatedErr := r.getUsageTrendFromAggregates(ctx, startTime, endTime, granularity)
 		if aggregatedErr == nil && len(aggregated) > 0 {
 			return aggregated, nil
@@ -360,6 +360,19 @@ func (r *usageLogRepository) getUsageTrendWithFilters(ctx context.Context, start
 		return nil, err
 	}
 	return results, nil
+}
+
+// An aggregate cannot represent a partially selected first or last bucket.
+func usageTrendCoversWholeBuckets(start, end time.Time, granularity string) bool {
+	switch granularity {
+	case "hour":
+		return start.Equal(start.Truncate(time.Hour)) && end.Equal(end.Truncate(time.Hour))
+	case "day":
+		return usageTrendTimezone(start) == timezone.Name() &&
+			start.Equal(usagestats.DashboardDay(start)) && end.Equal(usagestats.DashboardDay(end))
+	default:
+		return false
+	}
 }
 
 func shouldUsePreaggregatedTrend(granularity string, userID, apiKeyID, accountID, groupID int64, model string, requestType *int16, stream *bool, billingType *int8, billingMode string, upstreamModelMismatch *bool, nativeCompactionV2 *bool) bool {

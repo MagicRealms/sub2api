@@ -188,7 +188,8 @@
         </button>
         <slot name="after-reset" />
         <template v-if="mode === 'usage'">
-          <button type="button" @click="$emit('cleanup')" class="btn btn-danger">
+          <span v-if="partialDayRange" class="text-xs text-gray-500 dark:text-dark-400">{{ t('dates.cleanupWholeDays') }}</span>
+          <button type="button" @click="$emit('cleanup')" :disabled="partialDayRange" class="btn btn-danger disabled:opacity-50">
             {{ t('admin.usage.cleanup.button') }}
           </button>
           <button type="button" @click="$emit('export')" :disabled="exporting" class="btn btn-primary">
@@ -213,6 +214,7 @@ type ModelValue = Record<string, any>
 
 interface Props {
   compact?: boolean
+  partialDayRange?: boolean
   modelValue: ModelValue
   exporting: boolean
   startDate: string
