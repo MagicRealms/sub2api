@@ -66,6 +66,37 @@ func TestPolicyEndpoints(t *testing.T) {
 	}
 }
 
+func TestPolicyDNSDeadline(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	defer listener.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	client, err := dialPolicyDNS(ctx, listener.Addr().String())
+	require.NoError(t, err)
+	defer client.Close()
+	server, err := listener.Accept()
+	require.NoError(t, err)
+	defer server.Close()
+
+	// Simulate the resolver applying a system deadline that already expired.
+	require.NoError(t, client.SetDeadline(time.Now().Add(-time.Second)))
+	end, _ := ctx.Deadline()
+	require.Equal(t, end, client.(*policyDNSConn).deadline)
+	_, err = server.Write([]byte{1})
+	require.NoError(t, err)
+	var b [1]byte
+	_, err = io.ReadFull(client, b[:])
+	require.NoError(t, err)
+	require.Equal(t, byte(1), b[0])
+
+	cancel()
+	_, err = client.Read(b[:])
+	require.ErrorIs(t, err, net.ErrClosed)
+	_, err = dialPolicyDNS(ctx, listener.Addr().String())
+	require.ErrorIs(t, err, context.Canceled)
+}
+
 // Reply over a local stream so the resolver tests don't rely on public DNS.
 func testDNS(answers ...[4]byte) *net.Resolver {
 	return &net.Resolver{PreferGo: true, Dial: func(context.Context, string, string) (net.Conn, error) {
