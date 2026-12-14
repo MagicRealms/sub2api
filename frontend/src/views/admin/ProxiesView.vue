@@ -73,6 +73,9 @@
               <Icon name="trash" size="md" class="mr-2" />
               {{ t('admin.proxies.batchDeleteAction') }}
             </button>
+            <button @click="showClash = true" class="btn btn-secondary">
+              {{ t('admin.proxies.clash.title') }}
+            </button>
             <button @click="showImportData = true" class="btn btn-secondary">
               {{ t('admin.proxies.dataImport') }}
             </button>
@@ -843,6 +846,7 @@
       @cancel="showExportDataDialog = false"
     />
 
+    <ClashImportModal :show="showClash" @close="showClash = false" @imported="handleDataImported" />
     <ImportDataModal
       :show="showImportData"
       @close="showImportData = false"
@@ -987,6 +991,7 @@ import Pagination from '@/components/common/Pagination.vue'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
+import ClashImportModal from '@/components/admin/proxy/ClashImportModal.vue'
 import ImportDataModal from '@/components/admin/proxy/ImportDataModal.vue'
 import Select from '@/components/common/Select.vue'
 import ProxyAdBanner from '@/components/common/ProxyAdBanner.vue'
@@ -1072,6 +1077,7 @@ const createPasswordVisible = ref(false)
 const showEditModal = ref(false)
 const editPasswordVisible = ref(false)
 const editPasswordDirty = ref(false)
+const showClash = ref(false)
 const showImportData = ref(false)
 const showDeleteDialog = ref(false)
 const showBatchDeleteDialog = ref(false)
@@ -1286,6 +1292,7 @@ const closeCreateModal = () => {
 }
 
 const handleDataImported = () => {
+  showClash.value = false
   showImportData.value = false
   loadProxies()
 }

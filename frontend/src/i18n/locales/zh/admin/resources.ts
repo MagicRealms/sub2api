@@ -42,6 +42,26 @@ export default {
 
     // Proxies Management
     proxies: {
+      clash: {
+        title: '导入 Clash',
+        hint: '选择配置文件或订阅链接，预览后勾选需要的节点。',
+        file: 'YAML 文件',
+        link: 'HTTPS 订阅链接',
+        privacy: '仅提取 proxies 中的节点。订阅链接仅用于本次读取，不保存、不自动刷新。请使用可信来源。',
+        found: '可选 {total} 个，已跳过重复或不支持的节点 {skipped} 个',
+        again: '重新选择',
+        filter: '搜索节点名称或协议',
+        count: '已选 {selected} 个，每次最多 {limit} 个',
+        unselect: '取消选择筛选结果',
+        select: '选择筛选结果',
+        empty: '没有匹配的节点',
+        next: '每个节点使用独立端口，重复导入会复用相同配置。导入后请先测试，再到账号管理选择代理。',
+        size: '文件大小不能超过 2 MiB',
+        reading: '读取中…',
+        preview: '预览节点',
+        confirm: '导入选中的 {count} 个节点',
+        done: '已新增 {created} 个代理，复用 {reused} 个。请测试后再绑定账号。'
+      },
       title: 'IP管理',
       description: '管理代理服务器配置',
       createProxy: '添加代理',

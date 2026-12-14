@@ -1,0 +1,35 @@
+# Run as a separate Compose project. No host ports, Docker socket, TUN or control API over TCP.
+services:
+  mihomo:
+    image: docker.io/metacubex/mihomo:v1.19.35@sha256:7f176a7a6d3f7b6a96aef3c3c811962c58e95e2508f30f6d5fc4a1d9f5936c40
+    command: ["-d", "/tmp/mihomo", "-f", "/state/config.json"]
+    restart: unless-stopped
+    user: "1000:1000"
+    read_only: true
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    pids_limit: 128
+    mem_limit: 384m
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,noexec,size=32m,mode=1777
+      - /root/.config/mihomo:rw,nosuid,nodev,noexec,size=1m
+    volumes:
+      - ${MIHOMO_STATE:?Set MIHOMO_STATE to the absolute path of data/mihomo}:/state:ro
+      - ${MIHOMO_STATE}/run:/state/run:rw
+    networks:
+      gateway:
+        aliases: [sub2api-mihomo]
+    healthcheck:
+      test: ["CMD-SHELL", "test -S /state/run/control.sock && kill -0 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+    logging:
+      driver: local
+      options:
+        max-size: 2m
+        max-file: "2"
+networks:
+  gateway:
+    external: true
+    name: ${SUB2API_NETWORK:?Set SUB2API_NETWORK to the application bridge}

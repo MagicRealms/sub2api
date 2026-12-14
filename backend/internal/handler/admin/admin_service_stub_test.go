@@ -6,6 +6,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Wei-Shaw/sub2api/internal/pkg/clash"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 )
 
@@ -687,6 +688,10 @@ func (s *stubAdminService) UpdateProxy(ctx context.Context, id int64, input *ser
 	s.mu.Unlock()
 	proxy := service.Proxy{ID: id, Name: input.Name, Status: service.StatusActive}
 	return &proxy, nil
+}
+
+func (s *stubAdminService) ImportClash(ctx context.Context, nodes []clash.Node) (service.ClashImportResult, error) {
+	return service.ClashImportResult{Created: len(nodes)}, nil
 }
 
 func (s *stubAdminService) DeleteProxy(ctx context.Context, id int64) error {

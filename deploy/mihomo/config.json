@@ -1,0 +1,8 @@
+{
+  "mode": "rule",
+  "log-level": "silent",
+  "external-controller-unix": "/state/run/control.sock",
+  "rules": ["MATCH,REJECT"],
+  "proxies": [],
+  "listeners": []
+}

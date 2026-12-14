@@ -42,6 +42,26 @@ export default {
 
     // Proxies
     proxies: {
+      clash: {
+        title: 'Import Clash',
+        hint: 'Preview a profile or subscription, then choose the nodes to import.',
+        file: 'YAML file',
+        link: 'HTTPS subscription URL',
+        privacy: 'Use a trusted source. Only nodes under proxies are read. The URL is used once and is never saved or automatically refreshed.',
+        found: '{total} available · {skipped} duplicate or unsupported',
+        again: 'Change source',
+        filter: 'Search by name or protocol',
+        count: '{selected} selected · limit {limit} per import',
+        unselect: 'Clear filtered',
+        select: 'Select filtered',
+        empty: 'No matching nodes',
+        next: 'Each node gets a dedicated port. Identical configurations are reused. Test the proxy before assigning it in Accounts.',
+        size: 'File size exceeds 2 MiB',
+        reading: 'Reading…',
+        preview: 'Preview nodes',
+        confirm: 'Import selected ({count})',
+        done: 'Created {created}, reused {reused}. Test the proxies before assigning them.'
+      },
       title: 'Proxy Management',
       description: 'Manage proxy servers for accounts',
       createProxy: 'Create Proxy',

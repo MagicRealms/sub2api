@@ -16,6 +16,7 @@ import (
 // ProxyHandler handles admin proxy management
 type ProxyHandler struct {
 	adminService service.AdminService
+	previews     clashPreviews
 }
 
 // NewProxyHandler creates a new admin proxy handler

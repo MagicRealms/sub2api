@@ -264,7 +264,28 @@ export async function importData(payload: {
   return data
 }
 
+export interface ClashPreview {
+  ticket: string
+  limit: number
+  skipped: number
+  nodes: { id: number, name: string, type: string }[]
+}
+
+export async function previewClash(payload: { content: string } | { url: string }) {
+  const { data } = await apiClient.post<ClashPreview>('/admin/proxies/clash/preview', payload)
+  return data
+}
+
+export async function importClash(payload: { ticket: string, ids: number[] }) {
+  const { data } = await apiClient.post<{ created: number, reused: number }>(
+    '/admin/proxies/clash/import', payload, { timeout: 55000 }
+  )
+  return data
+}
+
 export const proxiesAPI = {
+  previewClash,
+  importClash,
   list,
   getAll,
   getAllWithCount,
