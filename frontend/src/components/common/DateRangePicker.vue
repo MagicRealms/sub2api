@@ -25,7 +25,7 @@
     </button>
     <FloatingPanel :open="isOpen" :anchor="containerRef" align="start" :min-width="withTime ? 350 : 320" @close="isOpen = false" class="date-picker-dropdown">
         <!-- Quick presets -->
-        <div class="date-picker-presets">
+        <div class="date-picker-presets" :class="{ 'date-picker-minute-presets': withTime }">
           <button
             v-for="preset in presets"
             type="button"
@@ -82,7 +82,7 @@
         </div>
 
         <!-- Apply button -->
-        <div class="date-picker-actions">
+        <div class="date-picker-actions" :class="{ 'date-picker-minute-actions': withTime }">
           <button v-if="withTime" type="button" class="mr-auto px-2 text-sm text-primary-600 dark:text-primary-400" @click="wholeDays">
             {{ t('dates.wholeDays') }}
           </button>
@@ -489,6 +489,14 @@ onUnmounted(() => {
   @apply transition-colors duration-150;
 }
 
+.date-picker-minute-presets {
+  @apply grid-cols-3;
+}
+
+.date-picker-minute-presets .date-picker-preset {
+  @apply min-h-8 px-1;
+}
+
 .date-picker-preset-active {
   @apply bg-primary-100 dark:bg-primary-900/30;
   @apply text-primary-700 dark:text-primary-300;
@@ -533,6 +541,10 @@ onUnmounted(() => {
 
 .date-picker-actions {
   @apply flex justify-end p-2 pt-0;
+}
+
+.date-picker-minute-actions {
+  @apply sticky bottom-0 border-t border-gray-100 bg-white pt-2 dark:border-dark-700 dark:bg-dark-800;
 }
 
 .date-picker-apply {
