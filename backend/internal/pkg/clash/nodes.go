@@ -1,5 +1,5 @@
-// Package clash imports individual outbound nodes, never a subscriber's rules,
-// providers, controllers, scripts, DNS configuration or inbound listeners.
+// Package clash imports individual outbound nodes. Matching DNS policies
+// are used only to resolve selected endpoints during import.
 package clash
 
 import (
@@ -28,6 +28,8 @@ const MaxBatch = 100
 var (
 	ErrSource = errors.New("invalid clash subscription")
 	ErrNode   = errors.New("invalid clash node")
+	ErrLookup = errors.New("node DNS lookup failed")
+	ErrPolicy = errors.New("node DNS policy failed")
 	ErrLimit  = errors.New("too many nodes")
 )
 
@@ -36,6 +38,7 @@ type Node struct {
 	Type    string
 	Key     string
 	Options map[string]any
+	policy  string
 }
 
 var special = []netip.Prefix{
@@ -61,6 +64,10 @@ func public(ip netip.Addr) bool {
 }
 
 func resolve(ctx context.Context, host string) (string, error) {
+	return resolveWith(ctx, host, net.DefaultResolver)
+}
+
+func resolveWith(ctx context.Context, host string, resolver *net.Resolver) (string, error) {
 	if ip, err := netip.ParseAddr(host); err == nil {
 		if !public(ip) {
 			return "", ErrNode
@@ -70,9 +77,9 @@ func resolve(ctx context.Context, host string) (string, error) {
 	if !strings.Contains(host, ".") || len(host) > 253 || strings.ContainsAny(host, ":/\\%@ \t\r\n") {
 		return "", ErrNode
 	}
-	ips, err := net.DefaultResolver.LookupNetIP(ctx, "ip", strings.TrimSuffix(host, ".")+".")
+	ips, err := resolver.LookupNetIP(ctx, "ip", strings.TrimSuffix(host, ".")+".")
 	if err != nil || len(ips) == 0 {
-		return "", ErrNode
+		return "", ErrLookup
 	}
 	chosen := ips[0].Unmap()
 	for _, ip := range ips {
@@ -241,10 +248,12 @@ func Parse(raw []byte) ([]Node, int, error) {
 	}
 	var doc struct {
 		Proxies []map[string]any `yaml:"proxies"`
+		DNS     profileDNS       `yaml:"dns"`
 	}
 	if yaml.Unmarshal(raw, &doc) != nil || len(doc.Proxies) == 0 || len(doc.Proxies) > 3000 {
 		return nil, 0, ErrSource
 	}
+	policies := doc.DNS.policies()
 	seen := make(map[string]bool)
 	var out []Node
 	for _, m := range doc.Proxies {
@@ -253,6 +262,7 @@ func Parse(raw []byte) ([]Node, int, error) {
 			continue
 		}
 		seen[n.Key] = true
+		n.policy = policies.match(n.Options["server"].(string))
 		out = append(out, n)
 	}
 	if len(out) == 0 {
@@ -264,9 +274,9 @@ func Parse(raw []byte) ([]Node, int, error) {
 // Pin the checked endpoint. Preserve TLS identity for protocols that infer SNI.
 func (n Node) Outbound(ctx context.Context) (map[string]any, error) {
 	host := n.Options["server"].(string)
-	ip, err := resolve(ctx, host)
+	ip, err := n.resolveServer(ctx, host)
 	if err != nil {
-		return nil, ErrNode
+		return nil, err
 	}
 	out := make(map[string]any, len(n.Options)+2)
 	for k, v := range n.Options {

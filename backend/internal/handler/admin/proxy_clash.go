@@ -149,8 +149,12 @@ func (h *ProxyHandler) ImportClash(c *gin.Context) {
 	case err == nil:
 		h.previews.drop(req.Ticket)
 		response.Success(c, result)
+	case errors.Is(err, clash.ErrPolicy):
+		response.BadRequest(c, "订阅指定的 TCP DNS 无法解析节点，请检查 nameserver-policy 和解析服务器的公网可用性")
+	case errors.Is(err, clash.ErrLookup):
+		response.BadRequest(c, "系统 DNS 未能解析节点域名。若订阅有专用 DNS，请导入包含 dns.nameserver-policy 的完整 YAML")
 	case errors.Is(err, clash.ErrNode):
-		response.BadRequest(c, "所选节点中存在无法解析或非公网地址，请检查节点")
+		response.BadRequest(c, "所选节点的地址格式无效或解析结果含非公网 IP，请更换节点")
 	case errors.Is(err, clash.ErrLimit):
 		response.BadRequest(c, "Clash 节点数量已达上限")
 	case errors.Is(err, clash.ErrApply):

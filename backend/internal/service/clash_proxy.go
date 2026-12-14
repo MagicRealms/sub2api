@@ -11,6 +11,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/ent/proxy"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/clash"
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
+	"golang.org/x/sync/errgroup"
 )
 
 var errClashManaged = infraerrors.Conflict("CLASH_MANAGED", "Clash 节点由网关管理，请保留其连接参数")
@@ -39,12 +40,20 @@ func (s *adminServiceImpl) ImportClash(ctx context.Context, nodes []clash.Node) 
 	// Resolve outside the database transaction and never call an imported proxy
 	// during the import. The operator can test connectivity separately.
 	outbounds := make([]map[string]any, len(nodes))
+	group, lookupCtx := errgroup.WithContext(ctx)
+	group.SetLimit(8)
 	for i, n := range nodes {
-		outbound, err := n.Outbound(ctx)
-		if err != nil {
-			return result, clash.ErrNode
-		}
-		outbounds[i] = outbound
+		group.Go(func() error {
+			if err := lookupCtx.Err(); err != nil {
+				return err
+			}
+			outbound, err := n.Outbound(lookupCtx)
+			outbounds[i] = outbound
+			return err
+		})
+	}
+	if err := group.Wait(); err != nil {
+		return result, err
 	}
 	tx, err := s.entClient.Tx(ctx)
 	if err != nil {
@@ -68,20 +77,31 @@ func (s *adminServiceImpl) ImportClash(ctx context.Context, nodes []clash.Node) 
 		registered[p.Port] = p
 		occupied[p.Port] = true
 	}
-	byKey := make(map[string]clash.Listener)
-	for _, l := range cfg.Listeners {
-		byKey[l.Proxy] = l
+	byKey := make(map[string]int)
+	for index, l := range cfg.Listeners {
+		byKey[l.Proxy] = index
 		occupied[l.Port] = true
 	}
 	var checks []clash.Listener
 	for i, n := range nodes {
-		l, ok := byKey[n.Key]
+		var l clash.Listener
+		index, ok := byKey[n.Key]
 		if ok {
+			l = cfg.Listeners[index]
+			// Load checks that each listener and outbound share the same
+			// index and key. Refresh only the pinned IP on explicit reimport.
+			changed := cfg.Proxies[index]["server"] != outbounds[i]["server"]
+			if changed {
+				cfg.Proxies[index]["server"] = outbounds[i]["server"]
+			}
 			if p := registered[l.Port]; p != nil {
 				if !clashMatch(p, l) {
 					return result, errClashManaged
 				}
 				result.Reused++
+				if changed {
+					checks = append(checks, l)
+				}
 				continue
 			}
 		} else {
@@ -89,7 +109,7 @@ func (s *adminServiceImpl) ImportClash(ctx context.Context, nodes []clash.Node) 
 			if err != nil {
 				return result, err
 			}
-			byKey[n.Key] = l
+			byKey[n.Key] = len(cfg.Listeners) - 1
 		}
 		name := n.Name
 		for len(name) > 90 {
@@ -105,7 +125,7 @@ func (s *adminServiceImpl) ImportClash(ctx context.Context, nodes []clash.Node) 
 		checks = append(checks, l)
 		result.Created++
 	}
-	if result.Created == 0 {
+	if len(checks) == 0 {
 		return result, tx.Commit()
 	}
 	return result, clash.Apply(ctx, old, cfg, checks, tx.Commit)
