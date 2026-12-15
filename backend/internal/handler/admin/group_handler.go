@@ -34,6 +34,10 @@ func (h *GroupHandler) adminGroupDTO(group *service.Group) *dto.AdminGroup {
 	if out == nil || group == nil {
 		return out
 	}
+	if group.BalancedSchedulingEnabled {
+		out.StrictPriorityEnabled = false
+		return out
+	}
 	if group.StrictPriorityEnabled != nil {
 		out.StrictPriorityEnabled = *group.StrictPriorityEnabled
 		return out
@@ -251,10 +255,11 @@ type CreateGroupRequest struct {
 	FallbackGroupID                 *int64                        `json:"fallback_group_id"`
 	FallbackGroupIDOnInvalidRequest *int64                        `json:"fallback_group_id_on_invalid_request"`
 	// 模型路由配置（仅 anthropic 平台使用）
-	ModelRouting          map[string][]int64 `json:"model_routing"`
-	ModelRoutingEnabled   bool               `json:"model_routing_enabled"`
-	StrictPriorityEnabled bool               `json:"strict_priority_enabled"`
-	MCPXMLInject          *bool              `json:"mcp_xml_inject"`
+	ModelRouting              map[string][]int64 `json:"model_routing"`
+	ModelRoutingEnabled       bool               `json:"model_routing_enabled"`
+	StrictPriorityEnabled     bool               `json:"strict_priority_enabled"`
+	BalancedSchedulingEnabled bool               `json:"balanced_scheduling_enabled"`
+	MCPXMLInject              *bool              `json:"mcp_xml_inject"`
 	// 支持的模型系列（仅 antigravity 平台使用）
 	SupportedModelScopes []string `json:"supported_model_scopes"`
 	// OpenAI Messages 调度配置（仅 openai 平台使用）
@@ -335,6 +340,7 @@ type UpdateGroupRequest struct {
 	ModelRouting              map[string][]int64              `json:"model_routing"`
 	ModelRoutingEnabled       *bool                           `json:"model_routing_enabled"`
 	StrictPriorityEnabled     *bool                           `json:"strict_priority_enabled"`
+	BalancedSchedulingEnabled *bool                           `json:"balanced_scheduling_enabled"`
 	ExcludeFromOps            *bool                           `json:"exclude_from_ops"`
 	SecurityProtectionEnabled *bool                           `json:"security_protection_enabled"`
 	SecurityProtection        service.GroupSecurityProtection `json:"security_protection"`
@@ -745,6 +751,7 @@ func (h *GroupHandler) Create(c *gin.Context) {
 		ModelRouting:                    req.ModelRouting,
 		ModelRoutingEnabled:             req.ModelRoutingEnabled,
 		StrictPriorityEnabled:           req.StrictPriorityEnabled,
+		BalancedSchedulingEnabled:       req.BalancedSchedulingEnabled,
 		MCPXMLInject:                    req.MCPXMLInject,
 		SupportedModelScopes:            req.SupportedModelScopes,
 		AllowMessagesDispatch:           req.AllowMessagesDispatch,
@@ -898,6 +905,7 @@ func (h *GroupHandler) Update(c *gin.Context) {
 		ModelRouting:                    req.ModelRouting,
 		ModelRoutingEnabled:             req.ModelRoutingEnabled,
 		StrictPriorityEnabled:           req.StrictPriorityEnabled,
+		BalancedSchedulingEnabled:       req.BalancedSchedulingEnabled,
 		MCPXMLInject:                    req.MCPXMLInject,
 		SupportedModelScopes:            req.SupportedModelScopes,
 		AllowMessagesDispatch:           req.AllowMessagesDispatch,

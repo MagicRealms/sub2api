@@ -248,6 +248,8 @@ export default {
         quotaExceeded: 'Quota Exceeded',
         unschedulable: 'Unschedulable',
         rateLimitedUntil: 'Rate limited and removed from scheduling. Auto resumes at {time}',
+        modelCapacity: '{model} overloaded · {time}',
+        modelCapacityHint: 'The upstream reported temporary model overload. Balanced groups can retry during the countdown. Other groups wait for it to end.',
         rateLimitedAutoResume: 'Auto resumes in {time}',
         modelRateLimitedUntil: '{model} rate limited until {time}',
         modelCreditOveragesUntil: '{model} using AI Credits until {time}',

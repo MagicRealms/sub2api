@@ -970,6 +970,11 @@ export default {
         privacySetOnlyEnabled: 'Enabled — accounts with unset Privacy will be excluded',
         disabled: 'Disabled'
       },
+      balancedScheduling: {
+        title: 'Balanced scheduling',
+        active: 'Balanced scheduling is active. Strict priority is off.',
+        hint: 'Prefer fewer active requests, shorter queues and more remaining quota. Rotate ties and switch on overload. Later requests can retry models during a capacity cooldown. Required context bindings, quota and concurrency limits still apply.'
+      },
       strictPriority: {
         title: 'Strict primary and backup priority',
         enabled: 'Enabled — use accounts by priority tier; try backups only when higher-priority accounts are unavailable',

@@ -114,6 +114,8 @@ const (
 	FieldModelRouting = "model_routing"
 	// FieldModelRoutingEnabled holds the string denoting the model_routing_enabled field in the database.
 	FieldModelRoutingEnabled = "model_routing_enabled"
+	// FieldBalancedSchedulingEnabled holds the string denoting the balanced_scheduling_enabled field in the database.
+	FieldBalancedSchedulingEnabled = "balanced_scheduling_enabled"
 	// FieldStrictPriorityEnabled holds the string denoting the strict_priority_enabled field in the database.
 	FieldStrictPriorityEnabled = "strict_priority_enabled"
 	// FieldMcpXMLInject holds the string denoting the mcp_xml_inject field in the database.
@@ -290,6 +292,7 @@ var Columns = []string{
 	FieldFallbackGroupIDOnInvalidRequest,
 	FieldModelRouting,
 	FieldModelRoutingEnabled,
+	FieldBalancedSchedulingEnabled,
 	FieldStrictPriorityEnabled,
 	FieldMcpXMLInject,
 	FieldSupportedModelScopes,
@@ -421,6 +424,8 @@ var (
 	DefaultClaudeCodeOnly bool
 	// DefaultModelRoutingEnabled holds the default value on creation for the "model_routing_enabled" field.
 	DefaultModelRoutingEnabled bool
+	// DefaultBalancedSchedulingEnabled holds the default value on creation for the "balanced_scheduling_enabled" field.
+	DefaultBalancedSchedulingEnabled bool
 	// DefaultMcpXMLInject holds the default value on creation for the "mcp_xml_inject" field.
 	DefaultMcpXMLInject bool
 	// DefaultSupportedModelScopes holds the default value on creation for the "supported_model_scopes" field.
@@ -710,6 +715,11 @@ func ByFallbackGroupIDOnInvalidRequest(opts ...sql.OrderTermOption) OrderOption 
 // ByModelRoutingEnabled orders the results by the model_routing_enabled field.
 func ByModelRoutingEnabled(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldModelRoutingEnabled, opts...).ToFunc()
+}
+
+// ByBalancedSchedulingEnabled orders the results by the balanced_scheduling_enabled field.
+func ByBalancedSchedulingEnabled(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldBalancedSchedulingEnabled, opts...).ToFunc()
 }
 
 // ByStrictPriorityEnabled orders the results by the strict_priority_enabled field.

@@ -571,6 +571,10 @@ func (s *OpenAIGatewayService) clearOpenAIAccountRuntimeBlockIfUnchanged(account
 // are left alone. This is fail-open if a DB write failed or the snapshot has
 // not caught up yet: empty cooldown fields drop the local account-level block.
 func (s *OpenAIGatewayService) isOpenAIAccountRequestRuntimeBlocked(account *Account, requestedModel string) bool {
+	return s.openAISelectionRuntimeBlocked(context.Background(), account, requestedModel)
+}
+
+func (s *OpenAIGatewayService) openAISelectionRuntimeBlocked(ctx context.Context, account *Account, requestedModel string) bool {
 	if s == nil {
 		return false
 	}
@@ -580,6 +584,19 @@ func (s *OpenAIGatewayService) isOpenAIAccountRequestRuntimeBlocked(account *Acc
 			return true
 		}
 		s.clearOpenAIAccountRuntimeBlockIfUnchanged(account.ID, snapshot)
+	}
+	// Only a 503 capacity hint becomes advisory. Transport failures, hard
+	// limits and model policies remain enforced. Never clear shared hints.
+	if balanced, _ := ctx.Value(balancedSelectionKey{}).(bool); balanced && account != nil && account.Platform == PlatformOpenAI {
+		state := s.getOpenAIAccountModelTransientState()
+		key, ok := openAIAccountModelTransientKey(account.ID, canonicalOpenAIAccountSchedulingModel(account, requestedModel))
+		if !ok {
+			return false
+		}
+		state.mu.Lock()
+		until := state.entries[key].blockUntil
+		state.mu.Unlock()
+		return time.Now().Before(until)
 	}
 	return s.isOpenAIAccountModelRuntimeBlocked(account, requestedModel)
 }

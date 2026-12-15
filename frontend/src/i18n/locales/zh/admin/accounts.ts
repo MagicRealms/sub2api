@@ -477,6 +477,8 @@ export default {
         quotaExceeded: '配额超限',
         unschedulable: '不可调度',
         rateLimitedUntil: '限流中，当前不参与调度，预计 {time} 自动恢复',
+        modelCapacity: '{model} 过载 · {time}',
+        modelCapacityHint: '上游提示模型暂时过载。均衡调度分组在倒计时内仍可尝试，其他分组等待冷却结束。',
         rateLimitedAutoResume: '{time} 自动恢复',
         modelRateLimitedUntil: '{model} 限流至 {time}',
         modelCreditOveragesUntil: '{model} 正在使用 AI Credits，至 {time}',

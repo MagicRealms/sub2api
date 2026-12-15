@@ -1918,7 +1918,9 @@
               </label>
               <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
                 {{
-                  createForm.strict_priority_enabled
+                  createForm.balanced_scheduling_enabled
+                    ? t("admin.groups.balancedScheduling.active")
+                    : createForm.strict_priority_enabled
                     ? t("admin.groups.strictPriority.enabled")
                     : t("admin.groups.strictPriority.disabled")
                 }}
@@ -1927,7 +1929,26 @@
                 {{ t("admin.groups.strictPriority.hint") }}
               </p>
             </div>
-            <Toggle v-model="createForm.strict_priority_enabled" />
+            <Toggle
+              v-model="createForm.strict_priority_enabled"
+              :aria-label="t('admin.groups.strictPriority.title')"
+              @update:model-value="value => { if (value) createForm.balanced_scheduling_enabled = false }"
+            />
+          </div>
+          <div class="mt-4 flex items-start justify-between gap-4">
+            <div>
+              <label class="text-sm font-medium text-gray-700 dark:text-gray-300">
+                {{ t("admin.groups.balancedScheduling.title") }}
+              </label>
+              <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                {{ t("admin.groups.balancedScheduling.hint") }}
+              </p>
+            </div>
+            <Toggle
+              v-model="createForm.balanced_scheduling_enabled"
+              :aria-label="t('admin.groups.balancedScheduling.title')"
+              @update:model-value="value => { if (value) createForm.strict_priority_enabled = false }"
+            />
           </div>
         </div>
 
@@ -3627,7 +3648,9 @@
               </label>
               <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
                 {{
-                  editForm.strict_priority_enabled
+                  editForm.balanced_scheduling_enabled
+                    ? t("admin.groups.balancedScheduling.active")
+                    : editForm.strict_priority_enabled
                     ? t("admin.groups.strictPriority.enabled")
                     : t("admin.groups.strictPriority.disabled")
                 }}
@@ -3636,7 +3659,26 @@
                 {{ t("admin.groups.strictPriority.hint") }}
               </p>
             </div>
-            <Toggle v-model="editForm.strict_priority_enabled" />
+            <Toggle
+              v-model="editForm.strict_priority_enabled"
+              :aria-label="t('admin.groups.strictPriority.title')"
+              @update:model-value="value => { if (value) editForm.balanced_scheduling_enabled = false }"
+            />
+          </div>
+          <div class="mt-4 flex items-start justify-between gap-4">
+            <div>
+              <label class="text-sm font-medium text-gray-700 dark:text-gray-300">
+                {{ t("admin.groups.balancedScheduling.title") }}
+              </label>
+              <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                {{ t("admin.groups.balancedScheduling.hint") }}
+              </p>
+            </div>
+            <Toggle
+              v-model="editForm.balanced_scheduling_enabled"
+              :aria-label="t('admin.groups.balancedScheduling.title')"
+              @update:model-value="value => { if (value) editForm.strict_priority_enabled = false }"
+            />
           </div>
         </div>
 
@@ -5155,6 +5197,7 @@ const createForm = reactive({
   require_oauth_only: false,
   require_privacy_set: false,
   strict_priority_enabled: false,
+  balanced_scheduling_enabled: false,
   // 模型路由开关
   model_routing_enabled: false,
   // 支持的模型系列（仅 antigravity 平台）
@@ -5527,6 +5570,7 @@ const editForm = reactive({
   require_oauth_only: false,
   require_privacy_set: false,
   strict_priority_enabled: false,
+  balanced_scheduling_enabled: false,
   // 模型路由开关
   model_routing_enabled: false,
   // 支持的模型系列（仅 antigravity 平台）
@@ -5992,6 +6036,8 @@ const closeCreateModal = () => {
   createForm.allow_live = false;
   createForm.require_oauth_only = false;
   createForm.require_privacy_set = false;
+  createForm.strict_priority_enabled = false;
+  createForm.balanced_scheduling_enabled = false;
   createForm.supported_model_scopes = ["claude", "gemini_text", "gemini_image"];
   createForm.mcp_xml_inject = true;
   createForm.copy_accounts_from_group_ids = [];
@@ -6310,6 +6356,7 @@ const handleEdit = async (group: AdminGroup) => {
   editForm.require_oauth_only = group.require_oauth_only ?? false;
   editForm.require_privacy_set = group.require_privacy_set ?? false;
   editForm.strict_priority_enabled = group.strict_priority_enabled ?? false;
+  editForm.balanced_scheduling_enabled = group.balanced_scheduling_enabled ?? false;
   editForm.model_routing_enabled = group.model_routing_enabled || false;
   editForm.supported_model_scopes = group.supported_model_scopes || [
     "claude",

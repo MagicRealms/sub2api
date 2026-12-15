@@ -56,6 +56,17 @@
       </HelpTooltip>
     </div>
 
+    <div v-if="capacityHints.length" class="flex flex-col gap-1">
+      <span
+        v-for="hint in capacityHints"
+        :key="hint.model"
+        class="badge badge-warning max-w-48 break-all whitespace-normal text-[11px]"
+        :title="t('admin.accounts.status.modelCapacityHint')"
+      >
+        {{ t('admin.accounts.status.modelCapacity', { model: hint.model, time: hint.time }) }}
+      </span>
+    </div>
+
     <!-- Rate Limit Indicator (429) -->
     <div v-if="isRateLimited" class="group relative">
       <HelpTooltip class="!ml-0 gap-1" width-class="w-72">
@@ -140,7 +151,8 @@
 
 <script setup lang="ts">
 import HelpTooltip from '@/components/common/HelpTooltip.vue'
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
+import { useIntervalFn } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
 import type { Account } from '@/types'
@@ -155,6 +167,18 @@ const props = defineProps<{
 const emit = defineEmits<{
   (e: 'show-temp-unsched', account: Account): void
 }>()
+
+const nowMs = ref(Date.now())
+const capacityHints = computed(() =>
+  Object.entries(props.account.model_capacity_until ?? {})
+    .filter(([, until]) => Date.parse(until) > nowMs.value)
+    .map(([model, until]) => {
+      const seconds = Math.ceil((Date.parse(until) - nowMs.value) / 1000)
+      return { model, time: `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}` }
+    })
+)
+const { pause, resume } = useIntervalFn(() => { nowMs.value = Date.now() }, 1000, { immediate: false })
+watch(() => capacityHints.value.length, count => count ? resume() : pause(), { immediate: true })
 
 // Computed: is rate limited (429)
 const isRateLimited = computed(() => {

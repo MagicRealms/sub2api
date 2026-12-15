@@ -244,6 +244,7 @@ func (r *apiKeyRepository) GetByKeyForAuth(ctx context.Context, key string) (*se
 				// OpenAI 选号从 ctx 分组读取隐私门，漏选会放行未设置隐私的账号。
 				group.FieldRequirePrivacySet,
 				group.FieldStrictPriorityEnabled,
+				group.FieldBalancedSchedulingEnabled,
 			)
 		}).
 		Only(ctx)
@@ -1074,6 +1075,7 @@ func groupEntityToService(g *dbent.Group) *service.Group {
 		ModelRouting:                    g.ModelRouting,
 		ModelRoutingEnabled:             g.ModelRoutingEnabled,
 		StrictPriorityEnabled:           g.StrictPriorityEnabled,
+		BalancedSchedulingEnabled:       g.BalancedSchedulingEnabled,
 		ExcludeFromOps:                  &g.ExcludeFromOps,
 		SecurityProtection:              groupSecurityProtectionFromEntity(g),
 		MCPXMLInject:                    g.McpXMLInject,

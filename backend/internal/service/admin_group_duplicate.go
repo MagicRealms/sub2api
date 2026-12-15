@@ -142,6 +142,7 @@ func cloneGroupForDuplicate(source *Group, operationID string) *Group {
 		ModelRouting:                    cloneGroupModelRouting(source.ModelRouting),
 		ModelRoutingEnabled:             source.ModelRoutingEnabled,
 		StrictPriorityEnabled:           cloneGroupValuePointer(source.StrictPriorityEnabled),
+		BalancedSchedulingEnabled:       source.BalancedSchedulingEnabled,
 		ExcludeFromOps:                  cloneGroupValuePointer(source.ExcludeFromOps),
 		SecurityProtection:              source.SecurityProtection,
 		MCPXMLInject:                    source.MCPXMLInject,
@@ -252,6 +253,9 @@ func (s *adminServiceImpl) DuplicateGroup(ctx context.Context, id int64, actorSc
 
 func (s *adminServiceImpl) effectiveGroupStrictPriorityEnabled(group *Group) bool {
 	if group == nil {
+		return false
+	}
+	if group.BalancedSchedulingEnabled {
 		return false
 	}
 	if group.StrictPriorityEnabled != nil {

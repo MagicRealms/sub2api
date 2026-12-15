@@ -26,6 +26,7 @@ const (
 	openAIAccountScheduleLayerSessionSticky    = "session_hash"
 	openAIAccountScheduleLayerLoadBalance      = "load_balance"
 	openAIAccountScheduleLayerStrictPriority   = "strict_priority"
+	openAIAccountScheduleLayerBalanced         = "balanced"
 	openAIAdvancedSchedulerSettingKey          = "openai_advanced_scheduler_enabled"
 )
 
@@ -79,6 +80,8 @@ type OpenAIAccountScheduleRequest struct {
 	StickyWeighted          bool
 	SubscriptionPriority    bool
 	StrictPriority          bool
+	Balanced                bool
+	balancedAfter           int64
 	PreserveStickyBinding   bool
 	// DisableStickyEscape keeps task-owner lookups on their account even when
 	// generic sticky health or concurrency heuristics would prefer another.
@@ -113,7 +116,7 @@ type OpenAIAccountScheduleDecision struct {
 // priority tier. Hard response/guardian ownership uses its own decision layer
 // and retains the existing state-safe retry policy.
 func (d OpenAIAccountScheduleDecision) PreferOrderedFailover() bool {
-	return d.Layer == openAIAccountScheduleLayerStrictPriority
+	return d.Layer == openAIAccountScheduleLayerStrictPriority || d.Layer == openAIAccountScheduleLayerBalanced
 }
 
 type OpenAIAccountSchedulerMetricsSnapshot struct {
@@ -186,7 +189,7 @@ func (m *openAIAccountSchedulerMetrics) recordSelect(decision OpenAIAccountSched
 	if decision.StickyPreviousHit || decision.StickySessionHit {
 		m.stickyHitTotal.Add(1)
 	}
-	if decision.Layer == openAIAccountScheduleLayerLoadBalance || decision.Layer == openAIAccountScheduleLayerStrictPriority {
+	if decision.Layer == openAIAccountScheduleLayerLoadBalance || decision.PreferOrderedFailover() {
 		m.loadBalanceSelectTotal.Add(1)
 	}
 }
@@ -309,6 +312,7 @@ type defaultOpenAIAccountScheduler struct {
 	service                *OpenAIGatewayService
 	metrics                openAIAccountSchedulerMetrics
 	stats                  *openAIAccountRuntimeStats
+	balancedTurns          sync.Map // group ID -> *balancedGroupTurn
 	grokFreeQuotaGateCache sync.Map // key: int64(accountID), value: grokFreeQuotaGateCacheEntry
 }
 
@@ -401,11 +405,11 @@ func (s *defaultOpenAIAccountScheduler) attemptPreviousResponseLayer(
 ) (*AccountSelectionResult, bool, error) {
 	previousResponseID := strings.TrimSpace(req.PreviousResponseID)
 	if previousResponseID == "" || NormalizeOpenAICompatiblePlatform(req.Platform) != PlatformOpenAI ||
-		((req.StickyWeighted || req.StrictPriority) && req.PreviousResponseCanMove) {
+		((req.StickyWeighted || req.StrictPriority || req.Balanced) && req.PreviousResponseCanMove) {
 		return nil, false, nil
 	}
 	var boundOwnerID int64
-	if req.StrictPriority && !req.PreviousResponseCanMove {
+	if (req.StrictPriority || req.Balanced) && !req.PreviousResponseCanMove {
 		if store := s.service.getOpenAIWSStateStore(); store != nil {
 			boundOwnerID, _ = store.GetResponseAccount(ctx, derefGroupID(req.GroupID), previousResponseID)
 		}
@@ -493,7 +497,7 @@ func (s *defaultOpenAIAccountScheduler) Select(
 		}
 	}
 
-	if !req.StickyWeighted && !req.StrictPriority {
+	if !req.StickyWeighted && !req.StrictPriority && !req.Balanced {
 		selection, escapedSticky, err := s.selectBySessionHash(ctx, req)
 		if err != nil {
 			return nil, decision, err
@@ -514,6 +518,8 @@ func (s *defaultOpenAIAccountScheduler) Select(
 	decision.Layer = openAIAccountScheduleLayerLoadBalance
 	if req.StrictPriority {
 		decision.Layer = openAIAccountScheduleLayerStrictPriority
+	} else if req.Balanced {
+		decision.Layer = openAIAccountScheduleLayerBalanced
 	}
 	decision.CandidateCount = candidateCount
 	decision.TopK = topK
@@ -932,6 +938,11 @@ func (s *defaultOpenAIAccountScheduler) buildOpenAIAccountLoadPlan(
 		candidates:                candidates,
 		staleSnapshotCompactRetry: staleSnapshotCompactRetry,
 		candidateCount:            len(candidates),
+	}
+	if req.Balanced {
+		plan.topK = len(candidates)
+		plan.selectionOrder = s.balancedOrder(req, plan)
+		return plan
 	}
 	if len(candidates) == 0 {
 		plan.selectionOrder = s.buildOpenAISelectionOrder(req, plan)
@@ -1466,6 +1477,10 @@ func (s *defaultOpenAIAccountScheduler) selectByLoadBalance(
 	ctx context.Context,
 	req OpenAIAccountScheduleRequest,
 ) (*AccountSelectionResult, int, int, float64, error) {
+	if req.Balanced {
+		ctx = context.WithValue(ctx, balancedSelectionKey{}, true)
+		req.StickyWeighted = false
+	}
 	budget := newOpenAISelectionProbeBudget()
 	accounts, err := s.service.listSchedulableAccounts(ctx, req.GroupID, req.Platform)
 	if err != nil {
@@ -1516,7 +1531,7 @@ func (s *defaultOpenAIAccountScheduler) selectByLoadBalance(
 			filterStats.exclude("platform_mismatch")
 			continue
 		}
-		if s.service.isOpenAIAccountRequestRuntimeBlocked(account, req.RequestedModel) {
+		if s.service.openAISelectionRuntimeBlocked(ctx, account, req.RequestedModel) {
 			filterStats.exclude("runtime_blocked")
 			continue
 		}
@@ -1548,6 +1563,9 @@ func (s *defaultOpenAIAccountScheduler) selectByLoadBalance(
 	}
 	if req.StrictPriority {
 		return s.selectByStrictPriority(ctx, req, filtered, budget, filterStats)
+	}
+	if req.Balanced {
+		return s.selectBalanced(ctx, req, filtered, budget, filterStats)
 	}
 
 	loadMap := map[int64]*AccountLoadInfo{}
@@ -1861,7 +1879,7 @@ func (s *defaultOpenAIAccountScheduler) isAccountRequestCompatibleReason(ctx con
 	if openAICompositePoolActive(ctx) && !openAICompositePoolAllowsAccount(ctx, account) {
 		return false, "platform_mismatch"
 	}
-	if s != nil && s.service != nil && s.service.isOpenAIAccountRequestRuntimeBlocked(account, req.RequestedModel) {
+	if s != nil && s.service != nil && s.service.openAISelectionRuntimeBlocked(ctx, account, req.RequestedModel) {
 		return false, "runtime_blocked"
 	}
 	if s != nil && s.service != nil && s.service.isOpenAIProxyStreamQuarantined(ctx, account) {
@@ -2319,6 +2337,7 @@ type openAIGroupPrivacyRequirement struct {
 	groupID               int64
 	required              bool
 	strictPriorityEnabled *bool
+	balanced              bool
 }
 
 func (s *OpenAIGatewayService) withOpenAIGroupPrivacyRequirement(ctx context.Context, groupID *int64) context.Context {
@@ -2333,6 +2352,7 @@ func (s *OpenAIGatewayService) withOpenAIGroupPrivacyRequirement(ctx context.Con
 		groupID:               derefGroupID(groupID),
 		required:              required,
 		strictPriorityEnabled: strictPriorityEnabled,
+		balanced:              err == nil && group != nil && group.BalancedSchedulingEnabled,
 	})
 }
 
@@ -2472,7 +2492,8 @@ func (s *OpenAIGatewayService) selectAccountWithSchedulerOnce(
 	}
 	platform = NormalizeOpenAICompatiblePlatform(platform)
 	RecordAccountFallbackPlatform(ctx, groupID, platform)
-	strictPriority := s.useOpenAIStrictPriority(ctx, groupID, platform, requiredImageCapability, useUpstreamTokenCost)
+	balanced := useOpenAIBalancedScheduling(ctx, groupID, platform, requiredImageCapability, useUpstreamTokenCost)
+	strictPriority := !balanced && s.useOpenAIStrictPriority(ctx, groupID, platform, requiredImageCapability, useUpstreamTokenCost)
 	decision := OpenAIAccountScheduleDecision{}
 	preserveStickyBinding := preserveOpenAIGuardianParentBinding(ctx, sessionHash) || openAIImageSizeSpilloverPass(ctx)
 	guardianParentAccountID := int64(0)
@@ -2480,7 +2501,7 @@ func (s *OpenAIGatewayService) selectAccountWithSchedulerOnce(
 		guardianParentAccountID = s.resolveOpenAIGuardianParentAccountID(ctx, groupID)
 	}
 	scheduler := s.getOpenAIAccountScheduler(ctx)
-	if scheduler == nil && strictPriority {
+	if scheduler == nil && (strictPriority || balanced) {
 		scheduler = s.ensureOpenAIAccountScheduler()
 	}
 	if scheduler == nil {
@@ -2622,7 +2643,7 @@ func (s *OpenAIGatewayService) selectAccountWithSchedulerOnce(
 			stickyAccountID = accountID
 		}
 	}
-	stickyWeighted := s.isOpenAIAdvancedSchedulerStickyWeightedEnabled(ctx)
+	stickyWeighted := !balanced && s.isOpenAIAdvancedSchedulerStickyWeightedEnabled(ctx)
 	subscriptionPriority := s.isOpenAIAdvancedSchedulerSubscriptionPriorityEnabled(ctx)
 	stickyPreviousAccountID := int64(0)
 	if stickyWeighted && previousResponseCanMove && strings.TrimSpace(previousResponseID) != "" && platform == PlatformOpenAI {
@@ -2639,6 +2660,7 @@ func (s *OpenAIGatewayService) selectAccountWithSchedulerOnce(
 		StickyWeighted:          stickyWeighted,
 		SubscriptionPriority:    subscriptionPriority,
 		StrictPriority:          strictPriority,
+		Balanced:                balanced,
 		PreserveStickyBinding:   preserveStickyBinding,
 		RequirePrivacySet:       s.openAIGroupRequiresPrivacySet(ctx, groupID),
 		PreviousResponseID:      previousResponseID,

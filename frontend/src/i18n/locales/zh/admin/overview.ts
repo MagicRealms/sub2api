@@ -1090,6 +1090,11 @@ export default {
         privacySetOnlyEnabled: '已启用 — Privacy 未设置的账号将被排除',
         disabled: '未启用'
       },
+      balancedScheduling: {
+        title: '均衡调度',
+        active: '已启用均衡调度，主备优先级暂停生效',
+        hint: '优先选并发少、排队短、可用额度多的账号，条件相同则轮换。上游过载时换号，后续请求仍可尝试冷却中的模型。保留必要的上下文绑定、额度和并发限制。'
+      },
       strictPriority: {
         title: '主备严格优先级',
         enabled: '已启用 — 按账号优先级逐层使用，高优先级账号不可用时才尝试备线',

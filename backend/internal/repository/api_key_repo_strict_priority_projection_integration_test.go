@@ -18,7 +18,7 @@ func TestGetByKeyForAuthCarriesGroupStrictPrioritySetting(t *testing.T) {
 	enabled := false
 	group := mustCreateGroup(t, integrationEntClient, &service.Group{
 		Name: fmt.Sprintf("strict-priority-proj-group-%d", suffix), Platform: service.PlatformOpenAI,
-		RateMultiplier: 1, StrictPriorityEnabled: &enabled,
+		RateMultiplier: 1, StrictPriorityEnabled: &enabled, BalancedSchedulingEnabled: true,
 	})
 	user := mustCreateUser(t, integrationEntClient, &service.User{
 		Email: fmt.Sprintf("strict-priority-proj-%d@example.com", suffix), Concurrency: 5,
@@ -44,4 +44,5 @@ func TestGetByKeyForAuthCarriesGroupStrictPrioritySetting(t *testing.T) {
 	require.NotNil(t, got.Group)
 	require.NotNil(t, got.Group.StrictPriorityEnabled)
 	require.False(t, *got.Group.StrictPriorityEnabled)
+	require.True(t, got.Group.BalancedSchedulingEnabled)
 }

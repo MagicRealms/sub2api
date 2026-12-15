@@ -676,6 +676,20 @@ func (_c *GroupCreate) SetNillableModelRoutingEnabled(v *bool) *GroupCreate {
 	return _c
 }
 
+// SetBalancedSchedulingEnabled sets the "balanced_scheduling_enabled" field.
+func (_c *GroupCreate) SetBalancedSchedulingEnabled(v bool) *GroupCreate {
+	_c.mutation.SetBalancedSchedulingEnabled(v)
+	return _c
+}
+
+// SetNillableBalancedSchedulingEnabled sets the "balanced_scheduling_enabled" field if the given value is not nil.
+func (_c *GroupCreate) SetNillableBalancedSchedulingEnabled(v *bool) *GroupCreate {
+	if v != nil {
+		_c.SetBalancedSchedulingEnabled(*v)
+	}
+	return _c
+}
+
 // SetStrictPriorityEnabled sets the "strict_priority_enabled" field.
 func (_c *GroupCreate) SetStrictPriorityEnabled(v bool) *GroupCreate {
 	_c.mutation.SetStrictPriorityEnabled(v)
@@ -1261,6 +1275,10 @@ func (_c *GroupCreate) defaults() error {
 		v := group.DefaultModelRoutingEnabled
 		_c.mutation.SetModelRoutingEnabled(v)
 	}
+	if _, ok := _c.mutation.BalancedSchedulingEnabled(); !ok {
+		v := group.DefaultBalancedSchedulingEnabled
+		_c.mutation.SetBalancedSchedulingEnabled(v)
+	}
 	if _, ok := _c.mutation.McpXMLInject(); !ok {
 		v := group.DefaultMcpXMLInject
 		_c.mutation.SetMcpXMLInject(v)
@@ -1501,6 +1519,9 @@ func (_c *GroupCreate) check() error {
 	}
 	if _, ok := _c.mutation.ModelRoutingEnabled(); !ok {
 		return &ValidationError{Name: "model_routing_enabled", err: errors.New(`ent: missing required field "Group.model_routing_enabled"`)}
+	}
+	if _, ok := _c.mutation.BalancedSchedulingEnabled(); !ok {
+		return &ValidationError{Name: "balanced_scheduling_enabled", err: errors.New(`ent: missing required field "Group.balanced_scheduling_enabled"`)}
 	}
 	if _, ok := _c.mutation.McpXMLInject(); !ok {
 		return &ValidationError{Name: "mcp_xml_inject", err: errors.New(`ent: missing required field "Group.mcp_xml_inject"`)}
@@ -1814,6 +1835,10 @@ func (_c *GroupCreate) createSpec() (*Group, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.ModelRoutingEnabled(); ok {
 		_spec.SetField(group.FieldModelRoutingEnabled, field.TypeBool, value)
 		_node.ModelRoutingEnabled = value
+	}
+	if value, ok := _c.mutation.BalancedSchedulingEnabled(); ok {
+		_spec.SetField(group.FieldBalancedSchedulingEnabled, field.TypeBool, value)
+		_node.BalancedSchedulingEnabled = value
 	}
 	if value, ok := _c.mutation.StrictPriorityEnabled(); ok {
 		_spec.SetField(group.FieldStrictPriorityEnabled, field.TypeBool, value)
@@ -2900,6 +2925,18 @@ func (u *GroupUpsert) SetModelRoutingEnabled(v bool) *GroupUpsert {
 // UpdateModelRoutingEnabled sets the "model_routing_enabled" field to the value that was provided on create.
 func (u *GroupUpsert) UpdateModelRoutingEnabled() *GroupUpsert {
 	u.SetExcluded(group.FieldModelRoutingEnabled)
+	return u
+}
+
+// SetBalancedSchedulingEnabled sets the "balanced_scheduling_enabled" field.
+func (u *GroupUpsert) SetBalancedSchedulingEnabled(v bool) *GroupUpsert {
+	u.Set(group.FieldBalancedSchedulingEnabled, v)
+	return u
+}
+
+// UpdateBalancedSchedulingEnabled sets the "balanced_scheduling_enabled" field to the value that was provided on create.
+func (u *GroupUpsert) UpdateBalancedSchedulingEnabled() *GroupUpsert {
+	u.SetExcluded(group.FieldBalancedSchedulingEnabled)
 	return u
 }
 
@@ -4256,6 +4293,20 @@ func (u *GroupUpsertOne) SetModelRoutingEnabled(v bool) *GroupUpsertOne {
 func (u *GroupUpsertOne) UpdateModelRoutingEnabled() *GroupUpsertOne {
 	return u.Update(func(s *GroupUpsert) {
 		s.UpdateModelRoutingEnabled()
+	})
+}
+
+// SetBalancedSchedulingEnabled sets the "balanced_scheduling_enabled" field.
+func (u *GroupUpsertOne) SetBalancedSchedulingEnabled(v bool) *GroupUpsertOne {
+	return u.Update(func(s *GroupUpsert) {
+		s.SetBalancedSchedulingEnabled(v)
+	})
+}
+
+// UpdateBalancedSchedulingEnabled sets the "balanced_scheduling_enabled" field to the value that was provided on create.
+func (u *GroupUpsertOne) UpdateBalancedSchedulingEnabled() *GroupUpsertOne {
+	return u.Update(func(s *GroupUpsert) {
+		s.UpdateBalancedSchedulingEnabled()
 	})
 }
 
@@ -5835,6 +5886,20 @@ func (u *GroupUpsertBulk) SetModelRoutingEnabled(v bool) *GroupUpsertBulk {
 func (u *GroupUpsertBulk) UpdateModelRoutingEnabled() *GroupUpsertBulk {
 	return u.Update(func(s *GroupUpsert) {
 		s.UpdateModelRoutingEnabled()
+	})
+}
+
+// SetBalancedSchedulingEnabled sets the "balanced_scheduling_enabled" field.
+func (u *GroupUpsertBulk) SetBalancedSchedulingEnabled(v bool) *GroupUpsertBulk {
+	return u.Update(func(s *GroupUpsert) {
+		s.SetBalancedSchedulingEnabled(v)
+	})
+}
+
+// UpdateBalancedSchedulingEnabled sets the "balanced_scheduling_enabled" field to the value that was provided on create.
+func (u *GroupUpsertBulk) UpdateBalancedSchedulingEnabled() *GroupUpsertBulk {
+	return u.Update(func(s *GroupUpsert) {
+		s.UpdateBalancedSchedulingEnabled()
 	})
 }
 

@@ -948,6 +948,20 @@ func (_u *GroupUpdate) SetNillableModelRoutingEnabled(v *bool) *GroupUpdate {
 	return _u
 }
 
+// SetBalancedSchedulingEnabled sets the "balanced_scheduling_enabled" field.
+func (_u *GroupUpdate) SetBalancedSchedulingEnabled(v bool) *GroupUpdate {
+	_u.mutation.SetBalancedSchedulingEnabled(v)
+	return _u
+}
+
+// SetNillableBalancedSchedulingEnabled sets the "balanced_scheduling_enabled" field if the given value is not nil.
+func (_u *GroupUpdate) SetNillableBalancedSchedulingEnabled(v *bool) *GroupUpdate {
+	if v != nil {
+		_u.SetBalancedSchedulingEnabled(*v)
+	}
+	return _u
+}
+
 // SetStrictPriorityEnabled sets the "strict_priority_enabled" field.
 func (_u *GroupUpdate) SetStrictPriorityEnabled(v bool) *GroupUpdate {
 	_u.mutation.SetStrictPriorityEnabled(v)
@@ -1967,6 +1981,9 @@ func (_u *GroupUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	}
 	if value, ok := _u.mutation.ModelRoutingEnabled(); ok {
 		_spec.SetField(group.FieldModelRoutingEnabled, field.TypeBool, value)
+	}
+	if value, ok := _u.mutation.BalancedSchedulingEnabled(); ok {
+		_spec.SetField(group.FieldBalancedSchedulingEnabled, field.TypeBool, value)
 	}
 	if value, ok := _u.mutation.StrictPriorityEnabled(); ok {
 		_spec.SetField(group.FieldStrictPriorityEnabled, field.TypeBool, value)
@@ -3296,6 +3313,20 @@ func (_u *GroupUpdateOne) SetNillableModelRoutingEnabled(v *bool) *GroupUpdateOn
 	return _u
 }
 
+// SetBalancedSchedulingEnabled sets the "balanced_scheduling_enabled" field.
+func (_u *GroupUpdateOne) SetBalancedSchedulingEnabled(v bool) *GroupUpdateOne {
+	_u.mutation.SetBalancedSchedulingEnabled(v)
+	return _u
+}
+
+// SetNillableBalancedSchedulingEnabled sets the "balanced_scheduling_enabled" field if the given value is not nil.
+func (_u *GroupUpdateOne) SetNillableBalancedSchedulingEnabled(v *bool) *GroupUpdateOne {
+	if v != nil {
+		_u.SetBalancedSchedulingEnabled(*v)
+	}
+	return _u
+}
+
 // SetStrictPriorityEnabled sets the "strict_priority_enabled" field.
 func (_u *GroupUpdateOne) SetStrictPriorityEnabled(v bool) *GroupUpdateOne {
 	_u.mutation.SetStrictPriorityEnabled(v)
@@ -4345,6 +4376,9 @@ func (_u *GroupUpdateOne) sqlSave(ctx context.Context) (_node *Group, err error)
 	}
 	if value, ok := _u.mutation.ModelRoutingEnabled(); ok {
 		_spec.SetField(group.FieldModelRoutingEnabled, field.TypeBool, value)
+	}
+	if value, ok := _u.mutation.BalancedSchedulingEnabled(); ok {
+		_spec.SetField(group.FieldBalancedSchedulingEnabled, field.TypeBool, value)
 	}
 	if value, ok := _u.mutation.StrictPriorityEnabled(); ok {
 		_spec.SetField(group.FieldStrictPriorityEnabled, field.TypeBool, value)

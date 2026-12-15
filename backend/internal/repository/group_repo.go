@@ -161,6 +161,7 @@ func createGroupRecord(ctx context.Context, client *dbent.Client, groupIn *servi
 		SetProfitMinMargin(groupIn.ProfitMinMargin).
 		SetProfitSafetyBuffer(groupIn.ProfitSafetyBuffer).
 		SetNillableExcludeFromOps(groupIn.ExcludeFromOps)
+	builder = builder.SetBalancedSchedulingEnabled(groupIn.BalancedSchedulingEnabled)
 	if groupIn.StrictPriorityEnabled != nil {
 		builder = builder.SetStrictPriorityEnabled(*groupIn.StrictPriorityEnabled)
 	}
@@ -368,6 +369,7 @@ func (r *groupRepository) Update(ctx context.Context, groupIn *service.Group) er
 		SetProfitMinMargin(groupIn.ProfitMinMargin).
 		SetProfitSafetyBuffer(groupIn.ProfitSafetyBuffer).
 		SetNillableExcludeFromOps(groupIn.ExcludeFromOps)
+	builder = builder.SetBalancedSchedulingEnabled(groupIn.BalancedSchedulingEnabled)
 	if groupIn.StrictPriorityEnabled != nil {
 		builder = builder.SetStrictPriorityEnabled(*groupIn.StrictPriorityEnabled)
 	}

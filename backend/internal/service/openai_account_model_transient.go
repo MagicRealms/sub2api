@@ -231,3 +231,46 @@ func (s *openAIAccountModelTransientState) evictOldestLocked() {
 		delete(s.entries, oldestKey)
 	}
 }
+
+// OpenAIModelCapacityUntil returns only active capacity hints to the admin
+// account view. Read the bounded map once per page, outside the routing path.
+func (s *OpenAIGatewayService) OpenAIModelCapacityUntil(ids []int64) map[int64]map[string]time.Time {
+	state := s.getOpenAIAccountModelTransientState()
+	if state == nil || len(ids) == 0 {
+		return nil
+	}
+	result := make(map[int64]map[string]time.Time, len(ids))
+	for _, id := range ids {
+		result[id] = nil
+	}
+	now := time.Now()
+	state.mu.Lock()
+	defer state.mu.Unlock()
+	for key, entry := range state.entries {
+		if !entry.capacityUntil.After(now) {
+			continue
+		}
+		models, ok := result[key.AccountID]
+		if !ok {
+			continue
+		}
+		if models == nil {
+			models = make(map[string]time.Time)
+			result[key.AccountID] = models
+		}
+		models[key.Model] = entry.capacityUntil
+	}
+	return result
+}
+
+func (s *RateLimitService) OpenAIModelCapacityUntil(ids []int64) map[int64]map[string]time.Time {
+	if s == nil {
+		return nil
+	}
+	if reader, ok := s.runtimeBlocker.(interface {
+		OpenAIModelCapacityUntil([]int64) map[int64]map[string]time.Time
+	}); ok {
+		return reader.OpenAIModelCapacityUntil(ids)
+	}
+	return nil
+}

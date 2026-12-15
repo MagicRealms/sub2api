@@ -190,6 +190,7 @@ type AdminGroup struct {
 	ModelRouting              map[string][]int64              `json:"model_routing"`
 	ModelRoutingEnabled       bool                            `json:"model_routing_enabled"`
 	StrictPriorityEnabled     bool                            `json:"strict_priority_enabled"`
+	BalancedSchedulingEnabled bool                            `json:"balanced_scheduling_enabled"`
 	ExcludeFromOps            bool                            `json:"exclude_from_ops"`
 	SecurityProtectionEnabled bool                            `json:"security_protection_enabled"`
 	SecurityProtection        service.GroupSecurityProtection `json:"security_protection"`

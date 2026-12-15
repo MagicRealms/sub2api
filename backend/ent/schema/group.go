@@ -229,6 +229,9 @@ func (Group) Fields() []ent.Field {
 		field.Bool("model_routing_enabled").
 			Default(false).
 			Comment("是否启用模型路由配置"),
+		field.Bool("balanced_scheduling_enabled").
+			Default(false).
+			Comment("OpenAI 文本请求按并发、剩余额度和轮次均衡调度"),
 		field.Bool("strict_priority_enabled").
 			Optional().
 			Nillable().

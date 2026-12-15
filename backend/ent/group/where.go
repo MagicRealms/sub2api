@@ -280,6 +280,11 @@ func ModelRoutingEnabled(v bool) predicate.Group {
 	return predicate.Group(sql.FieldEQ(FieldModelRoutingEnabled, v))
 }
 
+// BalancedSchedulingEnabled applies equality check predicate on the "balanced_scheduling_enabled" field. It's identical to BalancedSchedulingEnabledEQ.
+func BalancedSchedulingEnabled(v bool) predicate.Group {
+	return predicate.Group(sql.FieldEQ(FieldBalancedSchedulingEnabled, v))
+}
+
 // StrictPriorityEnabled applies equality check predicate on the "strict_priority_enabled" field. It's identical to StrictPriorityEnabledEQ.
 func StrictPriorityEnabled(v bool) predicate.Group {
 	return predicate.Group(sql.FieldEQ(FieldStrictPriorityEnabled, v))
@@ -2273,6 +2278,16 @@ func ModelRoutingEnabledEQ(v bool) predicate.Group {
 // ModelRoutingEnabledNEQ applies the NEQ predicate on the "model_routing_enabled" field.
 func ModelRoutingEnabledNEQ(v bool) predicate.Group {
 	return predicate.Group(sql.FieldNEQ(FieldModelRoutingEnabled, v))
+}
+
+// BalancedSchedulingEnabledEQ applies the EQ predicate on the "balanced_scheduling_enabled" field.
+func BalancedSchedulingEnabledEQ(v bool) predicate.Group {
+	return predicate.Group(sql.FieldEQ(FieldBalancedSchedulingEnabled, v))
+}
+
+// BalancedSchedulingEnabledNEQ applies the NEQ predicate on the "balanced_scheduling_enabled" field.
+func BalancedSchedulingEnabledNEQ(v bool) predicate.Group {
+	return predicate.Group(sql.FieldNEQ(FieldBalancedSchedulingEnabled, v))
 }
 
 // StrictPriorityEnabledEQ applies the EQ predicate on the "strict_priority_enabled" field.

@@ -22604,6 +22604,7 @@ type GroupMutation struct {
 	addfallback_group_id_on_invalid_request *int64
 	model_routing                           *map[string][]int64
 	model_routing_enabled                   *bool
+	balanced_scheduling_enabled             *bool
 	strict_priority_enabled                 *bool
 	mcp_xml_inject                          *bool
 	supported_model_scopes                  *[]string
@@ -25300,6 +25301,42 @@ func (m *GroupMutation) ResetModelRoutingEnabled() {
 	m.model_routing_enabled = nil
 }
 
+// SetBalancedSchedulingEnabled sets the "balanced_scheduling_enabled" field.
+func (m *GroupMutation) SetBalancedSchedulingEnabled(b bool) {
+	m.balanced_scheduling_enabled = &b
+}
+
+// BalancedSchedulingEnabled returns the value of the "balanced_scheduling_enabled" field in the mutation.
+func (m *GroupMutation) BalancedSchedulingEnabled() (r bool, exists bool) {
+	v := m.balanced_scheduling_enabled
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldBalancedSchedulingEnabled returns the old "balanced_scheduling_enabled" field's value of the Group entity.
+// If the Group object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *GroupMutation) OldBalancedSchedulingEnabled(ctx context.Context) (v bool, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldBalancedSchedulingEnabled is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldBalancedSchedulingEnabled requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldBalancedSchedulingEnabled: %w", err)
+	}
+	return oldValue.BalancedSchedulingEnabled, nil
+}
+
+// ResetBalancedSchedulingEnabled resets all changes to the "balanced_scheduling_enabled" field.
+func (m *GroupMutation) ResetBalancedSchedulingEnabled() {
+	m.balanced_scheduling_enabled = nil
+}
+
 // SetStrictPriorityEnabled sets the "strict_priority_enabled" field.
 func (m *GroupMutation) SetStrictPriorityEnabled(b bool) {
 	m.strict_priority_enabled = &b
@@ -26717,7 +26754,7 @@ func (m *GroupMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *GroupMutation) Fields() []string {
-	fields := make([]string, 0, 75)
+	fields := make([]string, 0, 76)
 	if m.created_at != nil {
 		fields = append(fields, group.FieldCreatedAt)
 	}
@@ -26864,6 +26901,9 @@ func (m *GroupMutation) Fields() []string {
 	}
 	if m.model_routing_enabled != nil {
 		fields = append(fields, group.FieldModelRoutingEnabled)
+	}
+	if m.balanced_scheduling_enabled != nil {
+		fields = append(fields, group.FieldBalancedSchedulingEnabled)
 	}
 	if m.strict_priority_enabled != nil {
 		fields = append(fields, group.FieldStrictPriorityEnabled)
@@ -27049,6 +27089,8 @@ func (m *GroupMutation) Field(name string) (ent.Value, bool) {
 		return m.ModelRouting()
 	case group.FieldModelRoutingEnabled:
 		return m.ModelRoutingEnabled()
+	case group.FieldBalancedSchedulingEnabled:
+		return m.BalancedSchedulingEnabled()
 	case group.FieldStrictPriorityEnabled:
 		return m.StrictPriorityEnabled()
 	case group.FieldMcpXMLInject:
@@ -27208,6 +27250,8 @@ func (m *GroupMutation) OldField(ctx context.Context, name string) (ent.Value, e
 		return m.OldModelRouting(ctx)
 	case group.FieldModelRoutingEnabled:
 		return m.OldModelRoutingEnabled(ctx)
+	case group.FieldBalancedSchedulingEnabled:
+		return m.OldBalancedSchedulingEnabled(ctx)
 	case group.FieldStrictPriorityEnabled:
 		return m.OldStrictPriorityEnabled(ctx)
 	case group.FieldMcpXMLInject:
@@ -27611,6 +27655,13 @@ func (m *GroupMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetModelRoutingEnabled(v)
+		return nil
+	case group.FieldBalancedSchedulingEnabled:
+		v, ok := value.(bool)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetBalancedSchedulingEnabled(v)
 		return nil
 	case group.FieldStrictPriorityEnabled:
 		v, ok := value.(bool)
@@ -28457,6 +28508,9 @@ func (m *GroupMutation) ResetField(name string) error {
 		return nil
 	case group.FieldModelRoutingEnabled:
 		m.ResetModelRoutingEnabled()
+		return nil
+	case group.FieldBalancedSchedulingEnabled:
+		m.ResetBalancedSchedulingEnabled()
 		return nil
 	case group.FieldStrictPriorityEnabled:
 		m.ResetStrictPriorityEnabled()

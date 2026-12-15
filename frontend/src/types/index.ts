@@ -706,6 +706,7 @@ export interface AdminGroup extends Group {
   // 模型路由配置（仅管理员可见，内部信息）
   model_routing: Record<string, number[]> | null
   model_routing_enabled: boolean
+  balanced_scheduling_enabled?: boolean
   strict_priority_enabled: boolean
   exclude_from_ops?: boolean
   security_protection_enabled?: boolean
@@ -934,6 +935,7 @@ export interface CreateGroupRequest {
   messages_dispatch_model_config?: OpenAIMessagesDispatchModelConfig
   model_routing?: Record<string, number[]> | null
   model_routing_enabled?: boolean
+  balanced_scheduling_enabled?: boolean
   strict_priority_enabled?: boolean
   rpm_limit?: number
   max_reasoning_effort?: string
@@ -1007,6 +1009,7 @@ export interface UpdateGroupRequest {
   messages_dispatch_model_config?: OpenAIMessagesDispatchModelConfig
   model_routing?: Record<string, number[]> | null
   model_routing_enabled?: boolean
+  balanced_scheduling_enabled?: boolean
   strict_priority_enabled?: boolean
   rpm_limit?: number
   max_reasoning_effort?: string
@@ -1402,6 +1405,7 @@ export interface Account {
   concurrency: number
   load_factor?: number | null
   current_concurrency?: number // Real-time concurrency count from Redis
+  model_capacity_until?: Record<string, string>
   scheduler_score?: {
     base_score: number
     sticky_score?: number

@@ -626,6 +626,7 @@ func (s *adminServiceImpl) CreateGroup(ctx context.Context, input *CreateGroupIn
 		ModelRouting:                    input.ModelRouting,
 		MCPXMLInject:                    mcpXMLInject,
 		StrictPriorityEnabled:           &input.StrictPriorityEnabled,
+		BalancedSchedulingEnabled:       input.BalancedSchedulingEnabled,
 		SupportedModelScopes:            input.SupportedModelScopes,
 		AllowMessagesDispatch:           input.AllowMessagesDispatch,
 		AllowLive:                       input.AllowLive,
@@ -650,6 +651,10 @@ func (s *adminServiceImpl) CreateGroup(ctx context.Context, input *CreateGroupIn
 	sanitizeGroupOpenAIFast(group)
 	if group.Platform != PlatformOpenAI && group.Platform != PlatformComposite {
 		group.AllowLive = false
+		group.BalancedSchedulingEnabled = false
+	}
+	if group.BalancedSchedulingEnabled && group.StrictPriorityEnabled != nil && *group.StrictPriorityEnabled {
+		return nil, infraerrors.New(http.StatusBadRequest, "GROUP_SCHEDULING_CONFLICT", "Balanced scheduling and strict priority are mutually exclusive")
 	}
 	sanitizeGroupReasoningEffortPolicy(group)
 	if err := s.groupRepo.Create(ctx, group); err != nil {
@@ -1040,6 +1045,9 @@ func (s *adminServiceImpl) UpdateGroup(ctx context.Context, id int64, input *Upd
 	if input.StrictPriorityEnabled != nil {
 		group.StrictPriorityEnabled = input.StrictPriorityEnabled
 	}
+	if input.BalancedSchedulingEnabled != nil {
+		group.BalancedSchedulingEnabled = *input.BalancedSchedulingEnabled
+	}
 	group.ExcludeFromOps = input.ExcludeFromOps
 	group.SecurityProtection = input.SecurityProtection
 	if input.DefaultMappedModel != nil {
@@ -1086,6 +1094,10 @@ func (s *adminServiceImpl) UpdateGroup(ctx context.Context, id int64, input *Upd
 	sanitizeGroupOpenAIFast(group)
 	if group.Platform != PlatformOpenAI && group.Platform != PlatformComposite {
 		group.AllowLive = false
+		group.BalancedSchedulingEnabled = false
+	}
+	if group.BalancedSchedulingEnabled && group.StrictPriorityEnabled != nil && *group.StrictPriorityEnabled {
+		return nil, infraerrors.New(http.StatusBadRequest, "GROUP_SCHEDULING_CONFLICT", "Balanced scheduling and strict priority are mutually exclusive")
 	}
 	sanitizeGroupReasoningEffortPolicy(group)
 	// 固定账号 manifest 配置：按最终平台归一化（切出 openai 平台时静默归零，

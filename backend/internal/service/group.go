@@ -90,7 +90,8 @@ type Group struct {
 	ModelRouting        map[string][]int64
 	ModelRoutingEnabled bool
 	// StrictPriorityEnabled is nil for legacy groups that still use the global group-ID list.
-	StrictPriorityEnabled *bool
+	StrictPriorityEnabled     *bool
+	BalancedSchedulingEnabled bool
 	// ExcludeFromOps is nil when an update leaves the existing value in place.
 	ExcludeFromOps     *bool
 	SecurityProtection GroupSecurityProtection

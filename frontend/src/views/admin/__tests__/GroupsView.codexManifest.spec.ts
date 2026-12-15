@@ -334,6 +334,27 @@ describe("GroupsView Codex manifest binding", () => {
     wrapper.unmount();
   });
 
+  it("switches from strict priority to balanced scheduling and saves both flags", async () => {
+    const wrapper = mountView();
+    await flushPromises();
+    await wrapper.findAll("button").find((b) => b.text().includes("common.edit"))!.trigger("click");
+    await flushPromises();
+    const balanced = wrapper.get('[aria-label="admin.groups.balancedScheduling.title"]');
+    const strict = wrapper.get('[aria-label="admin.groups.strictPriority.title"]');
+    expect(balanced.attributes("aria-checked")).toBe("false");
+    await balanced.trigger("click");
+    expect(strict.attributes("aria-checked")).toBe("false");
+    await strict.trigger("click");
+    expect(balanced.attributes("aria-checked")).toBe("false");
+    await balanced.trigger("click");
+    await wrapper.get("#edit-group-form").trigger("submit");
+    await flushPromises();
+    expect(updateGroup).toHaveBeenCalledWith(sourceGroup.id, expect.objectContaining({
+      strict_priority_enabled: false, balanced_scheduling_enabled: true,
+    }));
+    wrapper.unmount();
+  });
+
   it.each([false, true])("loads and toggles the Ops exclusion when it is %s", async (excluded) => {
     listGroups.mockResolvedValueOnce({
       items: [{ ...sourceGroup, exclude_from_ops: excluded }],
