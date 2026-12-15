@@ -4,10 +4,51 @@ package repository
 
 import (
 	"fmt"
+	"time"
+
 	"github.com/Wei-Shaw/sub2api/internal/pkg/pagination"
 	"github.com/Wei-Shaw/sub2api/internal/service"
-	"time"
 )
+
+func (s *RedeemCodeRepoSuite) TestDefaultListKeepsAdminBalancesLastAcrossPages() {
+	for _, code := range []service.RedeemCode{
+		{Code: "USED", Type: service.RedeemTypeBalance, Status: service.StatusUsed, Value: 10},
+		{Code: "ADMIN-1", Type: service.AdjustmentTypeAdminBalance, Status: service.StatusUsed, Value: 30},
+		{Code: "UNUSED", Type: service.RedeemTypeBalance, Status: service.StatusUnused, Value: 20},
+		{Code: "OTHER", Type: service.RedeemTypeConcurrency, Status: service.StatusUsed, Value: 5},
+		{Code: "ADMIN-2", Type: service.AdjustmentTypeAdminBalance, Status: service.StatusUsed, Value: 40},
+	} {
+		s.Require().NoError(s.repo.Create(s.ctx, &code))
+	}
+
+	check := func(params pagination.PaginationParams, status string, total int64, want ...string) {
+		s.T().Helper()
+		codes, result, err := s.repo.ListWithFilters(s.ctx, params, "", status, "")
+		s.Require().NoError(err)
+		s.Equal(total, result.Total)
+		var got []string
+		for _, code := range codes {
+			got = append(got, code.Code)
+		}
+		s.Equal(want, got)
+	}
+
+	// The management page sends id DESC explicitly, including when exporting.
+	params := pagination.PaginationParams{Page: 1, PageSize: 2, SortBy: "id", SortOrder: "desc"}
+	check(params, "", 5, "OTHER", "UNUSED")
+	params.Page = 2
+	check(params, "", 5, "USED", "ADMIN-2")
+	params.Page = 3
+	check(params, "", 5, "ADMIN-1")
+	check(pagination.PaginationParams{Page: 1, PageSize: 10}, service.StatusUsed, 4,
+		"OTHER", "USED", "ADMIN-2", "ADMIN-1")
+
+	params.Page, params.PageSize = 1, 10
+	params.SortBy = "value"
+	check(params, "", 5, "ADMIN-2", "ADMIN-1", "UNUSED", "USED", "OTHER")
+	params.SortBy, params.SortOrder = "id", "asc"
+	check(params, "", 5, "USED", "ADMIN-1", "UNUSED", "OTHER", "ADMIN-2")
+}
 
 func (s *RedeemCodeRepoSuite) TestListWithFilters_SortByValueAsc() {
 	s.Require().NoError(s.repo.Create(s.ctx, &service.RedeemCode{Code: "VALUE-20", Type: service.RedeemTypeBalance, Value: 20, Status: service.StatusUnused}))

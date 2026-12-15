@@ -157,6 +157,13 @@ func TestAffiliateEligibleBalanceSourcesAreAtomic(t *testing.T) {
 	affiliate := service.NewAffiliateService(repo, settings, nil, nil)
 	redeem := service.NewRedeemService(codes, users, nil, nil, nil, client, nil, affiliate)
 	code := &service.RedeemCode{Code: fmt.Sprintf("aff-src-%x", time.Now().UnixNano()), Type: service.RedeemTypeBalance, Value: 100, Status: service.StatusUnused}
+	codeB := &service.RedeemCode{Code: code.Code + "-second", Type: service.RedeemTypeBalance, Value: 50, Status: service.StatusUnused}
+	// Redemption and admin adjustments commit independently. Keep the list
+	// tests isolated from both the invitee's history and the unused code.
+	t.Cleanup(func() {
+		_, err := integrationDB.ExecContext(ctx, "DELETE FROM redeem_codes WHERE used_by = $1 OR code IN ($2, $3)", invitee.ID, code.Code, codeB.Code)
+		require.NoError(t, err)
+	})
 	require.NoError(t, codes.Create(ctx, code))
 	_, err = redeem.Redeem(ctx, invitee.ID, code.Code)
 	require.NoError(t, err)
@@ -179,7 +186,6 @@ func TestAffiliateEligibleBalanceSourcesAreAtomic(t *testing.T) {
 	require.Nil(t, history.Records[0].Progress)
 	rejected := service.NewAffiliateService(rejectedAffiliateAccrualRepository{repo}, settings, nil, nil)
 	badRedeem := service.NewRedeemService(codes, users, nil, nil, nil, client, nil, rejected)
-	codeB := &service.RedeemCode{Code: code.Code + "-second", Type: service.RedeemTypeBalance, Value: 50, Status: service.StatusUnused}
 	require.NoError(t, codes.Create(ctx, codeB))
 	_, err = badRedeem.Redeem(ctx, invitee.ID, codeB.Code)
 	require.ErrorContains(t, err, "test accrual rejection")
