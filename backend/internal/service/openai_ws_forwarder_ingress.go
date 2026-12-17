@@ -559,6 +559,9 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 				nil,
 			)
 		}
+		if hooks != nil && hooks.NormalizeToolHistory != nil && gjson.GetBytes(payload, "type").String() == "response.create" {
+			return hooks.NormalizeToolHistory(payload)
+		}
 		return payload, nil
 	}
 

@@ -555,6 +555,16 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 			zap.String("normalization", "call_output_to_user_message"),
 		)
 	}
+	if normalized, removed, err := normalizeResponsesToolHistory(body); err != nil {
+		reqLog.Warn("openai.duplicate_tool_call_conflict")
+		errorprivacy.MarkRequestReason(c.Request, errorprivacy.DuplicateToolCall)
+		h.errorResponse(c, http.StatusBadRequest, "invalid_request_error", err.Error())
+		return
+	} else if removed > 0 {
+		body = normalized
+		ingressBodyChanged = true
+		reqLog.Info("openai.duplicate_tool_calls_removed", zap.Int("items", removed))
+	}
 	if ingressBodyChanged {
 		ingressFields = parseOpenAIResponsesIngressFields(body)
 	}
@@ -3133,6 +3143,11 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 		closeOpenAIClientWSWithMessage(c.Request.Context(), wsConn, coderws.StatusPolicyViolation, errorprivacy.InvalidJSON, "invalid JSON payload")
 		return
 	}
+	firstMessage, err = normalizeWSToolHistory(firstMessage, reqLog)
+	if err != nil {
+		closeOpenAIClientWSWithMessage(c.Request.Context(), wsConn, coderws.StatusPolicyViolation, errorprivacy.DuplicateToolCall, errConflictingToolCall.Error())
+		return
+	}
 	reqModel := strings.TrimSpace(gjson.GetBytes(firstMessage, "model").String())
 	if reqModel == "" {
 		closeOpenAIClientWSWithMessage(c.Request.Context(), wsConn, coderws.StatusPolicyViolation, errorprivacy.ModelRequired, "model is required in first response.create payload")
@@ -3678,6 +3693,7 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 			return
 		}
 		hooks := &service.OpenAIWSIngressHooks{
+			NormalizeToolHistory:        func(payload []byte) ([]byte, error) { return normalizeWSToolHistory(payload, reqLog) },
 			ClientLifecycleContext:      clientLifecycleCtx,
 			InitialRequestModel:         reqModel,
 			InitialTurnStartedAt:        firstTurnStartedAt,
@@ -4065,6 +4081,9 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 			reqLog.Warn("openai.websocket_proxy_failed", proxyFailedFields...)
 			if hasClientCloseErr {
 				reason := billingClientReason(closeErr, "")
+				if closeErr.Reason() == errConflictingToolCall.Error() {
+					reason = errorprivacy.DuplicateToolCall
+				}
 				if reason == "" && closeErr.Reason() == "billing check failed" {
 					reason = errorprivacy.GenericFailure
 				}

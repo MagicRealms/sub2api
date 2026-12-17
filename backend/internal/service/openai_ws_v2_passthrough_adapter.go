@@ -1020,6 +1020,13 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 			responseCreateAt := time.Time{}
 			acceptedTurn := false
 			if isResponseCreate {
+				if hooks != nil && hooks.NormalizeToolHistory != nil {
+					normalized, err := hooks.NormalizeToolHistory(payload)
+					if err != nil {
+						return payload, nil, err
+					}
+					payload = normalized
+				}
 				responseCreateAt = time.Now()
 				if !turnLifecycle.beginResponseCreate(clientFrameConn.markTurnStarted) {
 					err := errors.New("overlapping response.create is not supported")
