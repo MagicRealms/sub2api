@@ -956,6 +956,7 @@ func (s *OpenAIGatewayService) handleCompatErrorResponse(
 	errType := "api_error"
 	switch {
 	case resp.StatusCode == 400:
+		markOpenAILargeParseError(c, resp.StatusCode, body, upstreamMsg)
 		errType = "invalid_request_error"
 	case resp.StatusCode == 404:
 		errType = "not_found_error"

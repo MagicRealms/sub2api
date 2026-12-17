@@ -68,11 +68,30 @@ func writeOpenAIUpstreamClientError(c *gin.Context, statusCode int, body []byte,
 		message = openAIUpstreamClientErrorFallbackMessage
 	}
 	errorPayload["message"] = message
-	if statusCode == http.StatusBadRequest {
+	if statusCode == http.StatusBadRequest && !markOpenAILargeParseError(c, statusCode, body, message) {
 		errorprivacy.MarkRequestReason(c.Request, errorprivacy.RejectedRequestReason(message, code, errType))
 	}
 
 	c.JSON(statusCode, gin.H{"error": errorPayload})
+}
+
+// Apply the same public hint after custom error rules in Responses, Chat
+// and passthrough. Do not infer a token limit or hide parameter diagnostics.
+func markOpenAILargeParseError(c *gin.Context, status int, body []byte, message string) bool {
+	if status != http.StatusBadRequest || c.Request == nil || !strings.EqualFold(strings.TrimSpace(message), "Failed to parse request body") {
+		return false
+	}
+	b := openAIRouteBudgetFrom(c.Request.Context())
+	if b == nil || b.sizeClass != openAILargeRequest {
+		return false
+	}
+	typ := strings.TrimSpace(gjson.GetBytes(body, "error.type").String())
+	if (typ != "" && typ != openAIUpstreamClientErrorFallbackType) ||
+		strings.TrimSpace(extractUpstreamErrorCode(body)) != "" || strings.TrimSpace(gjson.GetBytes(body, "error.param").String()) != "" {
+		return false
+	}
+	errorprivacy.MarkRequestReason(c.Request, errorprivacy.LargeRequestParseFailed)
+	return true
 }
 
 // WriteOpenAIUpstreamClientError preserves a structured deterministic upstream

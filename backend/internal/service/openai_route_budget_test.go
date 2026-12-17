@@ -3,6 +3,7 @@
 package service
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -118,4 +119,80 @@ func TestOpenAIRouteTimeoutAndPreference(t *testing.T) {
 		s.ObserveOpenAIRouteResult(large(), a, actual, newOpenAIUpstreamStreamReadError(ErrOpenAIUpstreamStreamTruncated))
 	}
 	check(large(), a, other, other)
+}
+
+func TestLargeOpenAIHeaderTimeoutReplay(t *testing.T) {
+	s := &OpenAIGatewayService{}
+	account := func(id int64, host string) *Account {
+		return &Account{ID: id, Type: AccountTypeAPIKey, Platform: PlatformOpenAI, Credentials: map[string]any{"base_url": "https://" + host}}
+	}
+	first, sibling, other := account(1, "a.example"), account(2, "A.example:443"), account(3, "b.example")
+	model := "gpt-5"
+	actual := canonicalOpenAIAccountSchedulingModel(first, model)
+	large := func() context.Context {
+		ctx := WithOpenAIRouteBudget(t.Context(), time.Now(), openAILargeRequestBytes)
+		openAIRouteBudgetFrom(ctx).replaySafe = true
+		return ctx
+	}
+	ctx := large()
+	timeout := errors.New("http2: timeout awaiting response headers")
+	require.True(t, beginOpenAIUpload(ctx, first))
+	var failure *UpstreamFailoverError
+	require.ErrorAs(t, s.handleOpenAIUpstreamTransportError(ctx, nil, first, timeout, false), &failure)
+	require.True(t, failure.ShouldRetryNextAccount())
+	require.False(t, failure.RetryableOnSameAccount)
+	s.ObserveOpenAIRouteResult(ctx, first, actual, failure)
+	req := OpenAIAccountScheduleRequest{RequestedModel: model}
+	pool := []*Account{first, sibling, other}
+	require.Equal(t, []*Account{other}, s.preferredHeaderTimeoutAccounts(ctx, req, pool))
+	require.Equal(t, []*Account{sibling, other}, s.preferredHeaderTimeoutAccounts(large(), req, pool))
+	require.Nil(t, s.preferredHeaderTimeoutAccounts(WithOpenAIRouteBudget(t.Context(), time.Now(), 6<<20), req, pool))
+	req.PreserveStickyBinding = true
+	require.Nil(t, s.preferredHeaderTimeoutAccounts(ctx, req, pool))
+	require.False(t, beginOpenAIUpload(ctx, sibling))
+	require.False(t, OpenAIRouteBudgetExhausted(ctx))
+	require.True(t, beginOpenAIUpload(ctx, other))
+	require.True(t, OpenAIRouteBudgetExhausted(ctx))
+	require.False(t, beginOpenAIUpload(ctx, account(4, "c.example")))
+	require.ErrorAs(t, s.handleOpenAIUpstreamTransportError(ctx, nil, other, timeout, false), &failure)
+	require.False(t, failure.ShouldRetryNextAccount())
+
+	for _, unsafe := range []string{"state", "short", "cancel"} {
+		ctx, cancel := context.WithCancel(large())
+		defer cancel()
+		b := openAIRouteBudgetFrom(ctx)
+		switch unsafe {
+		case "state":
+			b.replaySafe = false
+		case "short":
+			b.deadline = time.Now().Add(5 * time.Second)
+		case "cancel":
+			cancel()
+		}
+		s.ObserveOpenAIRouteResult(ctx, first, actual, failure)
+		require.False(t, beginOpenAIUpload(ctx, other))
+		if unsafe != "cancel" {
+			require.True(t, OpenAIRouteBudgetExhausted(ctx))
+			require.ErrorAs(t, s.handleOpenAIUpstreamTransportError(ctx, nil, first, timeout, false), &failure)
+			require.False(t, failure.ShouldRetryNextAccount())
+		}
+	}
+}
+
+func TestOpenAILargeRequestReplayClassification(t *testing.T) {
+	body := bytes.Repeat([]byte(" "), openAILargeRequestBytes)
+	for payload, safe := range map[string]bool{
+		`{"tools":[{"type":"function"}],"store":false}`: true,
+		`{"previous_response_id":"resp_1"}`:             false,
+		`{"conversation":"c"}`:                          false,
+		`{"background":true}`:                           false,
+		`{"store":true}`:                                false,
+		`{"tools":[{"type":"computer_use_preview"}]}`:   false,
+	} {
+		copy(body, payload)
+		ctx := WithOpenAIRequestBudget(t.Context(), time.Now(), body)
+		require.Equal(t, safe, openAIRouteBudgetFrom(ctx).replaySafe)
+		require.Same(t, openAIRouteBudgetFrom(ctx), openAIRouteBudgetFrom(WithOpenAIRequestBudget(ctx, time.Now(), []byte("{}"))))
+		copy(body, strings.Repeat(" ", len(payload)))
+	}
 }

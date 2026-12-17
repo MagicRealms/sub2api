@@ -183,7 +183,7 @@ func (h *OpenAIGatewayHandler) ChatCompletions(c *gin.Context) {
 
 	// 分组利润控制：chat completions 文本入口请求级装门并固定 pricingAt。
 	if requestPlatform == service.PlatformOpenAI {
-		ctx := service.WithOpenAIRouteBudget(c.Request.Context(), requestStart, len(body))
+		ctx := service.WithOpenAIRequestBudget(c.Request.Context(), requestStart, body)
 		if reqStream {
 			ctx = service.WithZCodeChatRouting(ctx, c.Request, body)
 		}

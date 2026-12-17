@@ -9,7 +9,11 @@ import (
 // Check both sides of the conversion. Chat decoding may discard extensions
 // that indicate server-side state or tools with side effects.
 func chatBridgeReplaySafe(body []byte) bool {
-	root := gjson.ParseBytes(body)
+	// The read-only view stays local to this check, even for large payloads.
+	root := gjson.Parse(openAIWSPayloadStringView(body))
+	if !root.IsObject() {
+		return false
+	}
 	for _, key := range []string{"previous_response_id", "conversation", "cachedContent", "cached_content"} {
 		if root.Get(key).Type != gjson.Null {
 			return false
@@ -25,11 +29,12 @@ func chatBridgeReplaySafe(body []byte) bool {
 		if !tools.IsArray() {
 			return false
 		}
-		for _, tool := range tools.Array() {
-			if tool.Get("type").String() != "function" {
-				return false
-			}
-		}
+		safe := true
+		tools.ForEach(func(_, tool gjson.Result) bool {
+			safe = tool.Get("type").String() == "function"
+			return safe
+		})
+		return safe
 	}
 	return true
 }

@@ -140,7 +140,7 @@ func orderedKeyGroupRoutingWithSupport(engine *gin.Engine, keys *service.APIKeyS
 		imageIntent := service.IsImageGenerationEndpoint(path) ||
 			(strings.HasSuffix(path, "/responses") && service.IsExplicitImageGenerationIntent(path, model, body))
 		if !imageIntent && (strings.HasSuffix(path, "/responses") || strings.HasSuffix(path, "/chat/completions")) {
-			c.Request = c.Request.WithContext(service.WithOpenAIRouteBudget(c.Request.Context(), started, len(body)))
+			c.Request = c.Request.WithContext(service.WithOpenAIRequestBudget(c.Request.Context(), started, body))
 		}
 		if imageIntent {
 			groups = slices.DeleteFunc(groups, func(group *service.Group) bool {

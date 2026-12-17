@@ -1,9 +1,6 @@
 package repository
 
 import (
-	"bytes"
-	"compress/gzip"
-	"io"
 	"log/slog"
 	"mime"
 	"net/http"
@@ -12,7 +9,7 @@ import (
 
 const (
 	upstreamGzipMinBodyBytes = 16 << 10
-	upstreamGzipMaxBodyBytes = 64 << 20
+	upstreamGzipMaxBodyBytes = openAIRequestCompressionMaxBytes
 	upstreamGzipConcurrency  = 4
 )
 
@@ -75,52 +72,14 @@ func (s *httpUpstreamService) gzipUpstreamRequestBody(req *http.Request) *http.R
 	}
 	defer func() { <-upstreamGzipSlots }()
 
-	body, err := req.GetBody()
-	if err != nil {
+	out := gzipReplayableRequest(req)
+	if out == req {
 		return req
 	}
-	// Read one extra byte to detect a stale ContentLength without buffering an
-	// unbounded reader.
-	raw, err := io.ReadAll(io.LimitReader(body, req.ContentLength+1))
-	_ = body.Close()
-	if err != nil || int64(len(raw)) != req.ContentLength {
-		return req
-	}
-
-	var buf bytes.Buffer
-	zw, err := gzip.NewWriterLevel(&buf, gzip.BestSpeed)
-	if err != nil {
-		return req
-	}
-	if _, err = zw.Write(raw); err != nil {
-		return req
-	}
-	if err = zw.Close(); err != nil {
-		return req
-	}
-	if buf.Len() >= len(raw)*9/10 {
-		return req // not worth the CPU: forward the original JSON
-	}
-
-	out := req.Clone(req.Context())
-	// Some forwarding paths preserve the caller's header casing in the map.
-	for key := range out.Header {
-		if strings.EqualFold(key, "Content-Length") || strings.EqualFold(key, "Content-Encoding") {
-			delete(out.Header, key)
-		}
-	}
-	out.Header.Set("Content-Encoding", "gzip")
-	out.ContentLength = int64(buf.Len())
-	out.GetBody = func() (io.ReadCloser, error) {
-		return io.NopCloser(bytes.NewReader(buf.Bytes())), nil
-	}
-	out.Body = io.NopCloser(bytes.NewReader(buf.Bytes()))
-	_ = req.Body.Close() // the HTTP client will own and close the replacement
-
 	slog.Info("upstream_request_gzip_compressed",
 		"host", req.URL.Host,
-		"raw_bytes", len(raw),
-		"wire_bytes", buf.Len(),
+		"raw_bytes", req.ContentLength,
+		"wire_bytes", out.ContentLength,
 	)
 	return out
 }

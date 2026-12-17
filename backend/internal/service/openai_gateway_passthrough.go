@@ -1197,6 +1197,7 @@ func (s *OpenAIGatewayService) handleErrorResponsePassthrough(
 			"Upstream request failed",
 		)
 	} else {
+		markOpenAILargeParseError(c, resp.StatusCode, body, upstreamMsg)
 		writeSanitizedOpenAIPassthroughError(c, resp.StatusCode, resp.Header)
 	}
 

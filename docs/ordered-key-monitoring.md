@@ -54,12 +54,34 @@ gateway:
 
 Enable a host only after a real compressed request completes with output. The
 third-party path is restricted to HTTPS `/v1/responses`, port 443, no query or URL
-credentials, an authenticated replayable body between 64 KiB and 64 MiB, and no
+credentials, an authenticated replayable body between 64 KiB and 128 MiB, and no
 existing content encoding or body signature. Compression preserves every decoded
 request byte and requires at least 10% size reduction. Two encoder slots bound
-CPU use; busy, cancelled, incompressible or unsupported requests use their original
-body without waiting. An ambiguous encoded upstream request is never replayed as
+CPU use. Both gzip transports share a single encoder slot for bodies over
+64 MiB. They stream from the replayable body and charge each output chunk
+(up to 256 KiB) to the existing request memory budget. If the budget or an
+encoder is unavailable, the original body remains intact. An ambiguous encoded upstream request is never replayed as
 plaintext as part of this mechanism.
 
 This reduces upload cost for large contexts. It does not remove the provider's
 queue, prefill or reasoning time, and does not guarantee lower generation TTFT.
+
+### Large OpenAI requests
+
+The site sets `GATEWAY_OPENAI_RESPONSE_HEADER_TIMEOUT=150` seconds for each
+OpenAI HTTP attempt. For text Responses and Chat requests, waiting across
+accounts and groups ends at 240 seconds from ingress. Nginx allows 300 seconds
+between reads. The header deadline ends on receipt of headers so a healthy
+stream can keep running.
+
+The gateway classifies decoded bodies of at least 64 MiB separately. After a
+full header timeout a stateless request may use one different endpoint if at
+least 30 seconds remain. Continuations, stored or background requests and
+server-side tools cannot use this retry. Existing checks for cancellation,
+output and billing still apply. For 30 seconds, other eligible requests in
+the same size class prefer an alternative to the timed-out account and model.
+
+For these large requests, a generic HTTP 400 `Failed to parse request body`
+without a specific code or parameter gives the client a hint to reduce the
+context or attachments. It is not proof of a token limit. A deterministic
+400 does not trigger another upload.

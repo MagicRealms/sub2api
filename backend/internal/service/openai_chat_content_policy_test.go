@@ -137,8 +137,8 @@ func TestZCodeHeaderBackoffRouting(t *testing.T) {
 	selectID(route(6<<20, `{}`), nil, primary.ID)
 	selectID(route(10, `{"previous_response_id":"resp_1"}`), nil, primary.ID)
 	selectID(WithOpenAIRouteBudget(context.Background(), time.Now(), 10), nil, primary.ID)
-	hints := svc.zcodeTimeoutState(chat())
-	require.False(t, hints.isBlocked(primary.ID, actual, time.Now().Add(zcodeHeaderBackoff+time.Second)))
+	hints := svc.routeTimeoutState(chat())
+	require.False(t, hints.isBlocked(primary.ID, actual, time.Now().Add(routeHeaderBackoff+time.Second)))
 	require.False(t, hints.isBlocked(primary.ID, "another-model", time.Now()))
-	require.Nil(t, svc.zcodeTimeoutState(WithAccountFinalFallbackAttempt(chat(), NewAccountFinalFallbackState(), &Group{ID: 1}, true)))
+	require.Nil(t, svc.routeTimeoutState(WithAccountFinalFallbackAttempt(chat(), NewAccountFinalFallbackState(), &Group{ID: 1}, true)))
 }

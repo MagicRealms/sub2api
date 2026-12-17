@@ -513,8 +513,8 @@ type OpenAIGatewayService struct {
 	openaiWSSessionPreemptions     openAIWSSessionPreemptRegistry
 	openaiAccountStats             *openAIAccountRuntimeStats
 	openaiModelTransient           *openAIAccountModelTransientState
-	openaiRouteFailures            [2]openAIAccountModelTransientState
-	zcodeHeaderTimeouts            [2]openAIAccountModelTransientState
+	openaiRouteFailures            [openAIRouteSizeClasses]openAIAccountModelTransientState
+	routeHeaderTimeouts            [openAIRouteSizeClasses]openAIAccountModelTransientState
 	openaiVideoStore               *openaivideo.Store
 	openaiVideoOptInCache          openAIVideoGroupOptInCache
 	openaiProxyStreamCircuit       *openAIProxyStreamCircuit

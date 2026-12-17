@@ -18,12 +18,24 @@ const openAIHeaderTimeoutReason GatewayFailureReason = "upstream_header_timeout"
 
 var errOpenAIWaitBudget = errors.New("upstream response header wait budget exhausted")
 
+const (
+	openAISmallRequest = iota
+	openAIMediumRequest
+	openAILargeRequest
+	openAIRouteSizeClasses
+)
+
+const openAILargeRequestBytes = 64 << 20
+const openAILargeRetryMinWait = 30 * time.Second
+
 type openAIRouteBudgetKey struct{}
 type openAIRouteBudget struct {
-	deadline  time.Time
-	sizeClass int
-	mu        sync.Mutex
-	timedOut  map[string]bool
+	deadline   time.Time
+	sizeClass  int
+	mu         sync.Mutex
+	timedOut   map[string]bool
+	replaySafe bool
+	replayUsed bool
 }
 
 // WithOpenAIRouteBudget preserves the original deadline and endpoint history
@@ -33,10 +45,26 @@ func WithOpenAIRouteBudget(ctx context.Context, started time.Time, bodyBytes int
 		return ctx
 	}
 	b := &openAIRouteBudget{deadline: started.Add(openAIHeaderWaitLimit)}
-	if bodyBytes >= 5<<20 {
-		b.sizeClass = 1
+	switch {
+	case bodyBytes >= openAILargeRequestBytes:
+		b.sizeClass = openAILargeRequest
+	case bodyBytes >= 5<<20:
+		b.sizeClass = openAIMediumRequest
 	}
 	return context.WithValue(ctx, openAIRouteBudgetKey{}, b)
+}
+
+// WithOpenAIRequestBudget classifies the decoded body once, before any
+// provider conversion can strip stateful fields. A size alone never grants replay.
+func WithOpenAIRequestBudget(ctx context.Context, started time.Time, body []byte) context.Context {
+	if openAIRouteBudgetFrom(ctx) != nil {
+		return ctx
+	}
+	ctx = WithOpenAIRouteBudget(ctx, started, len(body))
+	if b := openAIRouteBudgetFrom(ctx); b.sizeClass == openAILargeRequest {
+		b.replaySafe = chatBridgeReplaySafe(body)
+	}
+	return ctx
 }
 
 func openAIRouteBudgetFrom(ctx context.Context) *openAIRouteBudget {
@@ -49,7 +77,48 @@ func openAIRouteBudgetFrom(ctx context.Context) *openAIRouteBudget {
 
 func OpenAIRouteBudgetExhausted(ctx context.Context) bool {
 	b := openAIRouteBudgetFrom(ctx)
-	return b != nil && !time.Now().Before(b.deadline)
+	if b == nil {
+		return false
+	}
+	if !time.Now().Before(b.deadline) {
+		return true
+	}
+	if b.sizeClass != openAILargeRequest {
+		return false
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return len(b.timedOut) != 0 && !b.largeRetryAllowed(ctx)
+}
+
+// Caller holds b.mu. One timeout can consume most of the 240s window.
+// Do not start another upload with too little time left for a response.
+func (b *openAIRouteBudget) largeRetryAllowed(ctx context.Context) bool {
+	return b.replaySafe && !b.replayUsed && !b.timedOut[""] && ctx.Err() == nil &&
+		!APIKeyGroupRouteBilled(ctx) && time.Until(b.deadline) >= openAILargeRetryMinWait
+}
+
+// The scheduler only ranks candidates. Enforce a single different endpoint
+// at the send boundary, including ordered group re-entry and final fallback.
+func beginOpenAIUpload(ctx context.Context, account *Account) bool {
+	b := openAIRouteBudgetFrom(ctx)
+	if b == nil || b.sizeClass != openAILargeRequest {
+		return true
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if ctx.Err() != nil || !time.Now().Before(b.deadline) {
+		return false
+	}
+	if len(b.timedOut) == 0 {
+		return true
+	}
+	host := openAIRouteHost(account)
+	if !b.largeRetryAllowed(ctx) || host == "" || b.timedOut[host] {
+		return false
+	}
+	b.replayUsed = true
+	return true
 }
 
 func doOpenAIWithHeaderBudget(req *http.Request, send func(*http.Request) (*http.Response, error)) (*http.Response, error) {
@@ -112,10 +181,10 @@ func (s *OpenAIGatewayService) ObserveOpenAIRouteResult(ctx context.Context, acc
 	}
 	var failure *UpstreamFailoverError
 	if errors.As(err, &failure) && failure.Reason == openAIHeaderTimeoutReason {
-		if hints := s.zcodeTimeoutState(ctx); hints != nil && account.IsOpenAIApiKey() {
-			hints.recordCapacityHint(account.ID, model, time.Now(), zcodeHeaderBackoff)
+		if hints := s.routeTimeoutState(ctx); hints != nil && account.IsOpenAIApiKey() {
+			hints.recordCapacityHint(account.ID, model, time.Now(), routeHeaderBackoff)
 		}
-		if host := openAIRouteHost(account); host != "" {
+		if host := openAIRouteHost(account); host != "" || b.sizeClass == openAILargeRequest {
 			b.mu.Lock()
 			if b.timedOut == nil {
 				b.timedOut = make(map[string]bool)
@@ -134,13 +203,13 @@ func (s *OpenAIGatewayService) ObserveOpenAIRouteResult(ctx context.Context, acc
 // Stable partition avoids re-ranking when every route has the same problem.
 func (s *OpenAIGatewayService) preferHealthyOpenAIRoutes(ctx context.Context, req OpenAIAccountScheduleRequest, order []openAIAccountCandidateScore) {
 	b := openAIRouteBudgetFrom(ctx)
-	if b == nil || len(order) < 2 || s == nil || req.RequireCompact || req.RequiredImageCapability != "" || req.PreviousResponseID != "" || req.GuardianParentAccountID > 0 || req.DisableStickyEscape || IsAccountFinalFallbackAttempt(ctx) {
+	if b == nil || len(order) < 2 || s == nil || req.RequireCompact || req.RequiredImageCapability != "" || req.PreviousResponseID != "" || req.GuardianParentAccountID > 0 || req.DisableStickyEscape || (b.sizeClass == openAILargeRequest && req.PreserveStickyBinding) || IsAccountFinalFallbackAttempt(ctx) {
 		return
 	}
 	state := &s.openaiRouteFailures[b.sizeClass]
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	hints := s.zcodeTimeoutState(ctx)
+	hints := s.routeTimeoutState(ctx)
 	history := state.size() > 0 || hints.size() > 0
 	if len(b.timedOut) == 0 && !history {
 		return
@@ -173,40 +242,50 @@ type zcodeChatRoutingKey struct{}
 // WithZCodeChatRouting scopes the short timeout backoff to stateless
 // ZCode streaming Chat requests. It never grants permission to replay.
 func WithZCodeChatRouting(ctx context.Context, req *http.Request, body []byte) context.Context {
+	if b := openAIRouteBudgetFrom(ctx); b != nil && b.sizeClass == openAILargeRequest {
+		// All eligible large requests already have their own timeout hints.
+		return ctx
+	}
 	if !isZCodeChatClient(req) || !chatBridgeReplaySafe(body) {
 		return ctx
 	}
 	return context.WithValue(ctx, zcodeChatRoutingKey{}, true)
 }
 
-const zcodeHeaderBackoff = 30 * time.Second
+const routeHeaderBackoff = 30 * time.Second
 
-func (s *OpenAIGatewayService) zcodeTimeoutState(ctx context.Context) *openAIAccountModelTransientState {
-	if s == nil || ctx == nil || ctx.Value(zcodeChatRoutingKey{}) != true || IsAccountFinalFallbackAttempt(ctx) {
+func (s *OpenAIGatewayService) routeTimeoutState(ctx context.Context) *openAIAccountModelTransientState {
+	if s == nil || ctx == nil || IsAccountFinalFallbackAttempt(ctx) {
 		return nil
 	}
-	if b := openAIRouteBudgetFrom(ctx); b != nil {
-		return &s.zcodeHeaderTimeouts[b.sizeClass]
+	if b := openAIRouteBudgetFrom(ctx); b != nil && (ctx.Value(zcodeChatRoutingKey{}) == true ||
+		(b.sizeClass == openAILargeRequest && b.replaySafe)) {
+		return &s.routeHeaderTimeouts[b.sizeClass]
 	}
 	return nil
 }
 
-// Retain the original account as a last resort. A single full header
-// timeout can cost 90s, so the next ZCode turn need not wait for a second
-// consecutive timeout to discover the outage. Ordinary concurrent successes
-// do not invalidate this brief hint. Preserve ordering within each pass.
-func (s *OpenAIGatewayService) zcodePreferredAccounts(ctx context.Context, req OpenAIAccountScheduleRequest, accounts []*Account) []*Account {
+// A full header timeout temporarily deprioritizes that account for the
+// same model and size class. Keep it as a last resort on a new request.
+func (s *OpenAIGatewayService) preferredHeaderTimeoutAccounts(ctx context.Context, req OpenAIAccountScheduleRequest, accounts []*Account) []*Account {
 	if len(accounts) < 2 || req.RequireCompact || req.RequiredImageCapability != "" || req.PreviousResponseID != "" || req.GuardianParentAccountID > 0 || req.DisableStickyEscape || req.PreserveStickyBinding {
 		return nil
 	}
-	hints := s.zcodeTimeoutState(ctx)
-	if hints == nil || hints.size() == 0 {
+	hints := s.routeTimeoutState(ctx)
+	if hints == nil {
+		return nil
+	}
+	b := openAIRouteBudgetFrom(ctx)
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if hints.size() == 0 && len(b.timedOut) == 0 {
 		return nil
 	}
 	now := time.Now()
 	var available []*Account
 	for i, a := range accounts {
-		if a != nil && a.IsOpenAIApiKey() && hints.isBlocked(a.ID, canonicalOpenAIAccountSchedulingModel(a, req.RequestedModel), now) {
+		if a != nil && ((b.sizeClass == openAILargeRequest && len(b.timedOut) > 0 && b.timedOut[openAIRouteHost(a)]) ||
+			(a.IsOpenAIApiKey() && hints.isBlocked(a.ID, canonicalOpenAIAccountSchedulingModel(a, req.RequestedModel), now))) {
 			if available == nil {
 				available = make([]*Account, 0, len(accounts)-1)
 				available = append(available, accounts[:i]...)

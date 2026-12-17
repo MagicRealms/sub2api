@@ -46,6 +46,7 @@ const (
 	RateLimited                 ClientReason = "rate_limit_exceeded"
 	QueueFull                   ClientReason = "gateway_queue_full"
 	ConcurrencyLimited          ClientReason = "gateway_concurrency_limit"
+	LargeRequestParseFailed     ClientReason = "large_request_parse_failed"
 	RequestTooLarge             ClientReason = "request_too_large"
 	ModelPricingUnavailable     ClientReason = "model_pricing_unavailable"
 	BillingServiceUnavailable   ClientReason = "billing_service_error"
@@ -106,6 +107,7 @@ var publicErrors = map[ClientReason]publicErrorDetails{
 	RateLimited:                 {message: "当前请求达到频率限制。请稍等后重试，或降低请求频率。"},
 	QueueFull:                   {message: "等待处理的请求太多。请稍等后重试。"},
 	ConcurrencyLimited:          {message: "同时进行的请求已达上限。请等待当前请求结束后重试。"},
+	LargeRequestParseFailed:     {message: "请求解析失败，可能是对话上下文或附件过大。请压缩上下文、减少图片或工具输出，或新建对话后重试。"},
 	RequestTooLarge:             {message: "请求内容过大。请缩短输入或减少附件后重试。"},
 	ModelPricingUnavailable:     {message: "当前分组尚未配置此模型的价格。请更换模型或联系本站客服。"},
 	BillingServiceUnavailable:   {message: "计费服务暂时不可用。请稍后重试。"},

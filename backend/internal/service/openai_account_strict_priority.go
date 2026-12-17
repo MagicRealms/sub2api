@@ -47,10 +47,10 @@ func (s *defaultOpenAIAccountScheduler) selectByStrictPriority(
 	budget *openAISelectionProbeBudget,
 	filterStats openAISelectionFilterStats,
 ) (*AccountSelectionResult, int, int, float64, error) {
-	// A timed-out account is temporarily unhealthy for eligible ZCode
+	// A timed-out account is temporarily unhealthy for eligible
 	// requests. Use the normal strict-tier checks and the same probe budget.
 	// If no alternative is eligible, retry selection with the original pool.
-	if preferred := s.service.zcodePreferredAccounts(ctx, req, accounts); len(preferred) > 0 {
+	if preferred := s.service.preferredHeaderTimeoutAccounts(ctx, req, accounts); len(preferred) > 0 {
 		result, count, topK, skew, err := s.selectStrictPriorityTiers(ctx, req, preferred, budget, filterStats)
 		if !errors.Is(err, ErrNoAvailableAccounts) || errors.Is(err, errOpenAIStrictPriorityChanged) || budget.acquireExhausted() || (budget.limited && budget.rechecks >= openAIAccountSelectionProbeLimit) {
 			return result, count, topK, skew, err

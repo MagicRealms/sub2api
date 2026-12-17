@@ -780,7 +780,7 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 	}
 
 	if requestPlatform == service.PlatformOpenAI && !imageIntent && !requireCompact && !videoRead {
-		c.Request = c.Request.WithContext(service.WithOpenAIRouteBudget(c.Request.Context(), requestStart, len(body)))
+		c.Request = c.Request.WithContext(service.WithOpenAIRequestBudget(c.Request.Context(), requestStart, body))
 	}
 
 	// composite 账号池 per-attempt 平台策略状态：被配额/渠道限制拒绝的平台记入

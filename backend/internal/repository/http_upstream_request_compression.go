@@ -3,11 +3,14 @@ package repository
 import (
 	"bytes"
 	"compress/gzip"
+	"context"
+	"errors"
 	"io"
 	"net/http"
 	"strings"
 	"time"
 
+	"github.com/Wei-Shaw/sub2api/internal/pkg/httputil"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"go.uber.org/zap"
@@ -15,7 +18,7 @@ import (
 
 const (
 	openAIRequestCompressionMinBytes   = 256 << 10
-	openAIRequestCompressionMaxBytes   = 64 << 20
+	openAIRequestCompressionMaxBytes   = 128 << 20
 	verifiedRequestCompressionMinBytes = 64 << 10
 )
 
@@ -23,16 +26,53 @@ const (
 // instead of adding a compression queue or allocating unbounded buffers.
 var openAIRequestCompressionSlots = make(chan struct{}, 2)
 
+// Both transports share one extra-large encoder slot. Keep the result in
+// individually budgeted chunks so growing a slice never doubles peak memory.
+var largeRequestCompressionSlot = make(chan struct{}, 1)
+
 type compressionBuffer struct {
-	bytes.Buffer
-	limit int
+	ctx                   context.Context
+	chunks                [][]byte
+	limit, used, reserved int
 }
 
+const compressionChunkSize = 256 << 10
+
 func (b *compressionBuffer) Write(p []byte) (int, error) {
-	if len(p) > b.limit-b.Len() {
+	if len(p) > b.limit-b.used {
 		return 0, io.ErrShortBuffer
 	}
-	return b.Buffer.Write(p)
+	n := 0
+	for len(p) > 0 {
+		i := b.used / compressionChunkSize
+		if i == len(b.chunks) {
+			size := min(compressionChunkSize, b.limit-b.used)
+			if err := httputil.ReserveRequestBodyMemory(b.ctx, int64(size)); err != nil {
+				return n, err
+			}
+			b.chunks = append(b.chunks, make([]byte, size))
+			b.reserved += size
+		}
+		written := copy(b.chunks[i][b.used%compressionChunkSize:], p)
+		b.used += written
+		n += written
+		p = p[written:]
+	}
+	return n, nil
+}
+
+func (b *compressionBuffer) reader() (io.ReadCloser, error) {
+	parts := make([]io.Reader, 0, len(b.chunks))
+	remaining := b.used
+	for _, chunk := range b.chunks {
+		size := min(len(chunk), remaining)
+		parts = append(parts, bytes.NewReader(chunk[:size]))
+		remaining -= size
+		if remaining == 0 {
+			break
+		}
+	}
+	return io.NopCloser(io.MultiReader(parts...)), nil
 }
 
 func (s *httpUpstreamService) compressOpenAIRequest(req *http.Request, profile service.HTTPUpstreamProfile, accountID int64) *http.Request {
@@ -62,8 +102,9 @@ func (s *httpUpstreamService) compressOpenAIRequest(req *http.Request, profile s
 		req.ContentLength < minimumBytes || req.ContentLength > openAIRequestCompressionMaxBytes || req.Context().Err() != nil {
 		return req
 	}
-	for _, h := range []string{"Content-MD5", "Digest", "Content-Digest", "Signature"} {
-		if req.Header.Get(h) != "" {
+	for h := range req.Header {
+		switch strings.ToLower(h) {
+		case "content-md5", "digest", "content-digest", "signature", "signature-input", "x-amz-content-sha256", "content-encoding":
 			return req
 		}
 	}
@@ -74,57 +115,92 @@ func (s *httpUpstreamService) compressOpenAIRequest(req *http.Request, profile s
 		return req
 	}
 	started := time.Now()
-	// Keep the original body untouched until compression has fully succeeded.
-	// Require at least 10% savings; a bounded writer aborts incompressible input.
-	compressed := &compressionBuffer{limit: int(req.ContentLength * 9 / 10)}
-	encoded := false
-	// BestSpeed favors repeated text. Opaque base64 image data has few repeated
-	// strings, but Huffman coding still recovers its approximately 25% expansion.
-	// Go's match-based encoders can choose stored blocks for that workload.
-	for _, level := range []int{gzip.BestSpeed, gzip.HuffmanOnly} {
-		if req.Context().Err() != nil {
-			return req
-		}
-		compressed.Reset()
-		if compressReplayableRequest(req, compressed, level) {
-			encoded = true
-			break
-		}
-	}
-	if !encoded {
+	out := gzipReplayableRequest(req)
+	if out == req {
 		return req
 	}
-	if req.Context().Err() != nil {
-		return req
-	}
-	wire := compressed.Bytes()
-	out := req.Clone(req.Context())
-	out.Body = io.NopCloser(bytes.NewReader(wire))
-	out.GetBody = func() (io.ReadCloser, error) { return io.NopCloser(bytes.NewReader(wire)), nil }
-	out.ContentLength = int64(len(wire))
-	out.Header.Set("Content-Encoding", "gzip")
-	out.Header.Del("Content-Length")
-	_ = req.Body.Close()
 	logger.FromContext(req.Context()).Info("upstream request compressed",
 		zap.String("component", "upstream.request_compression"),
 		zap.Int64("account_id", accountID),
-		zap.Int64("original_bytes", req.ContentLength), zap.Int("wire_bytes", len(wire)),
+		zap.Int64("original_bytes", req.ContentLength), zap.Int64("wire_bytes", out.ContentLength),
 		zap.Int64("compression_ms", time.Since(started).Milliseconds()),
 	)
 	return out
 }
 
-func compressReplayableRequest(req *http.Request, output io.Writer, level int) bool {
+// Keep the original body untouched until compression has fully succeeded.
+// The returned replayable body shares the lifetime of the request reservation.
+func gzipReplayableRequest(req *http.Request) *http.Request {
+	if req.Context().Err() != nil {
+		return req
+	}
+	if req.ContentLength > 64<<20 {
+		select {
+		case largeRequestCompressionSlot <- struct{}{}:
+			defer func() { <-largeRequestCompressionSlot }()
+		default:
+			return req
+		}
+	}
+	buf := &compressionBuffer{ctx: req.Context(), limit: int(req.ContentLength * 9 / 10)}
+	// BestSpeed may store opaque base64 data verbatim. Only retry the
+	// encoding locally when savings are insufficient, reusing the same chunks.
+	err := compressReplayableRequest(req, buf, gzip.BestSpeed)
+	if errors.Is(err, io.ErrShortBuffer) && req.Context().Err() == nil {
+		buf.used = 0
+		err = compressReplayableRequest(req, buf, gzip.HuffmanOnly)
+	}
+	if err != nil || req.Context().Err() != nil {
+		httputil.ReleaseRequestBodyMemory(req.Context(), int64(buf.reserved))
+		return req
+	}
+	out := req.Clone(req.Context())
+	// Forwarders can preserve the original header casing.
+	for name := range out.Header {
+		if strings.EqualFold(name, "Content-Length") || strings.EqualFold(name, "Content-Encoding") {
+			delete(out.Header, name)
+		}
+	}
+	out.Header.Set("Content-Encoding", "gzip")
+	out.ContentLength = int64(buf.used)
+	out.GetBody = buf.reader
+	out.Body, _ = out.GetBody()
+	_ = req.Body.Close()
+	return out
+}
+
+type compressionSource struct {
+	ctx context.Context
+	io.Reader
+}
+
+func (r compressionSource) Read(p []byte) (int, error) {
+	if err := r.ctx.Err(); err != nil {
+		return 0, err
+	}
+	return r.Reader.Read(p)
+}
+
+func compressReplayableRequest(req *http.Request, output io.Writer, level int) error {
 	source, err := req.GetBody()
-	if err != nil || source == nil {
-		return false
+	if err != nil {
+		return err
+	}
+	if source == nil {
+		return io.ErrUnexpectedEOF
 	}
 	defer source.Close()
 	writer, err := gzip.NewWriterLevel(output, level)
 	if err != nil {
-		return false
+		return err
 	}
-	n, copyErr := io.Copy(writer, io.LimitReader(source, req.ContentLength+1))
+	n, copyErr := io.Copy(writer, compressionSource{req.Context(), io.LimitReader(source, req.ContentLength+1)})
 	closeErr := writer.Close()
-	return copyErr == nil && closeErr == nil && n == req.ContentLength
+	if copyErr != nil {
+		return copyErr
+	}
+	if n != req.ContentLength {
+		return io.ErrUnexpectedEOF
+	}
+	return closeErr
 }

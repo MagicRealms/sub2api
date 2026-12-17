@@ -3,6 +3,7 @@ package repository
 import (
 	"bytes"
 	"compress/gzip"
+	"context"
 	"crypto/rand"
 	"encoding/base64"
 	"io"
@@ -11,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/httputil"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/stretchr/testify/require"
 )
@@ -161,4 +163,90 @@ func TestHTTPUpstreamRequestCompressionHandlesOpaqueBase64AndBusyEncoders(t *tes
 	got, err := io.ReadAll(req.Body)
 	require.NoError(t, err)
 	require.Equal(t, payload, got)
+}
+
+// Exercise the real boundary without keeping multiple 128 MiB copies in tests.
+type gzipFillReader struct{}
+
+func (gzipFillReader) Read(p []byte) (int, error) {
+	clear(p)
+	return len(p), nil
+}
+
+func TestLargeGzipBothTransports(t *testing.T) {
+	s := newGzipTestService("chatgpt.com")
+	s.cfg.Gateway.OpenAIRequestGzipEnabled = true
+	for name, encode := range map[string]func(*http.Request) *http.Request{
+		"openai": func(req *http.Request) *http.Request {
+			return s.compressOpenAIRequest(req, service.HTTPUpstreamProfileOpenAI, 1)
+		},
+		"allowlist": s.gzipUpstreamRequestBody,
+	} {
+		t.Run(name, func(t *testing.T) {
+			req := compressionTestRequest(t, []byte("not consumed"))
+			req.Header.Set("Content-Type", "application/json")
+			req.ContentLength = (128 << 20) + 1
+			req.GetBody = func() (io.ReadCloser, error) {
+				t.Fatal("read an oversized or busy request")
+				return nil, nil
+			}
+			require.Same(t, req, encode(req))
+			req.ContentLength--
+			func() {
+				largeRequestCompressionSlot <- struct{}{}
+				defer func() { <-largeRequestCompressionSlot }()
+				require.Same(t, req, encode(req))
+			}()
+			req.GetBody = func() (io.ReadCloser, error) {
+				return io.NopCloser(io.LimitReader(gzipFillReader{}, req.ContentLength)), nil
+			}
+			out := encode(req)
+			require.NotSame(t, req, out)
+			require.Same(t, out, s.gzipUpstreamRequestBody(out))
+			replay, err := out.GetBody()
+			require.NoError(t, err)
+			for _, stream := range []io.ReadCloser{out.Body, replay} {
+				gz, err := gzip.NewReader(stream)
+				require.NoError(t, err)
+				n, err := io.Copy(io.Discard, gz)
+				require.NoError(t, err)
+				require.Equal(t, req.ContentLength, n)
+				require.NoError(t, gz.Close())
+				require.NoError(t, stream.Close())
+			}
+		})
+	}
+}
+
+func TestGzipCompressionBudgetAndCancellation(t *testing.T) {
+	noise := make([]byte, 600<<10)
+	_, err := rand.Read(noise)
+	require.NoError(t, err)
+	payload := []byte(base64.StdEncoding.EncodeToString(noise))
+	for _, canceled := range []bool{false, true} {
+		ctx, release := httputil.WithRequestBodyMemoryBudget(t.Context(), httputil.NewBodyMemoryBudget(compressionChunkSize))
+		defer release()
+		ctx, cancel := context.WithCancel(ctx)
+		defer cancel()
+		if canceled {
+			cancel()
+		}
+		req := compressionTestRequest(t, payload).WithContext(ctx)
+		require.Same(t, req, gzipReplayableRequest(req))
+		require.NoError(t, httputil.ReserveRequestBodyMemory(ctx, compressionChunkSize), "refund partial buffers")
+		got, err := io.ReadAll(req.Body)
+		require.NoError(t, err)
+		require.Equal(t, payload, got)
+	}
+	ctx, release := httputil.WithRequestBodyMemoryBudget(t.Context(), httputil.NewBodyMemoryBudget(3*compressionChunkSize))
+	defer release()
+	req := compressionTestRequest(t, payload).WithContext(ctx)
+	out := gzipReplayableRequest(req)
+	require.NotSame(t, req, out)
+	require.Greater(t, out.ContentLength, int64(2*compressionChunkSize))
+	require.ErrorIs(t, httputil.ReserveRequestBodyMemory(ctx, compressionChunkSize), httputil.ErrRequestBodyMemoryBudget)
+	require.Equal(t, string(payload), gunzipTestBody(t, out.Body))
+	replay, err := out.GetBody()
+	require.NoError(t, err)
+	require.Equal(t, string(payload), gunzipTestBody(t, replay))
 }

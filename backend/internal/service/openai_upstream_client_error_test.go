@@ -8,9 +8,11 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/Wei-Shaw/sub2api/internal/model"
+	"github.com/Wei-Shaw/sub2api/internal/util/errorprivacy"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 	"github.com/tidwall/gjson"
@@ -354,6 +356,69 @@ func TestWriteOpenAIUpstreamClientError_PayloadShape(t *testing.T) {
 				require.Equal(t, tc.wantParam, gjson.Get(body, "error.param").String())
 			}
 			require.NotContains(t, body, "secret123", "原始 body 里的敏感串不得泄漏")
+		})
+	}
+}
+
+func TestOpenAILargeParseErrorPublicReason(t *testing.T) {
+	const parse = "Failed to parse request body"
+	for _, tc := range []struct {
+		size              int
+		body, msg, reason string
+	}{
+		{64 << 20, `{"error":{"type":"invalid_request_error","code":null,"param":""}}`, parse, "large_request_parse_failed"},
+		{(64 << 20) - 1, `{}`, parse, "invalid_request"},
+		{65 << 20, `{"error":{"param":"input"}}`, parse, "invalid_request"},
+		{65 << 20, `{"error":{"code":"invalid_tool"}}`, parse, "invalid_request"},
+		{65 << 20, `{}`, "Failed to parse request body at field X", "invalid_request"},
+		{65 << 20, `{}`, "context length exceeded", string(errorprivacy.ContextTooLong)},
+	} {
+		c, rec := newOpenAIUpstreamErrorTestContext(t)
+		marker := &errorprivacy.ClientReasonMarker{}
+		ctx := WithOpenAIRouteBudget(t.Context(), time.Now(), tc.size)
+		c.Request = c.Request.WithContext(errorprivacy.WithClientReasonMarker(ctx, marker))
+		c.Request.ContentLength = 1
+		writeOpenAIUpstreamClientError(c, 400, []byte(tc.body), tc.msg)
+		require.Equal(t, 400, rec.Code)
+		require.Contains(t, rec.Body.String(), tc.msg)
+		projected, ok := errorprivacy.JSONWithReason(rec.Body.Bytes(), true, marker.Load())
+		require.True(t, ok)
+		require.Equal(t, tc.reason, gjson.GetBytes(projected, "error.reason").String(), string(projected))
+		if tc.reason == "large_request_parse_failed" {
+			require.Contains(t, string(projected), "上下文或附件过大")
+			require.NotContains(t, string(projected), parse)
+		}
+	}
+}
+
+func TestOpenAILargeParseErrorAllPaths(t *testing.T) {
+	const body = `{"error":{"type":"invalid_request_error","code":null,"param":"","message":"Failed to parse request body"}}`
+	svc := &OpenAIGatewayService{cfg: &config.Config{}}
+	for _, route := range []string{"responses", "chat", "passthrough"} {
+		t.Run(route, func(t *testing.T) {
+			c, rec := newOpenAIUpstreamErrorTestContext(t)
+			marker := &errorprivacy.ClientReasonMarker{}
+			ctx := WithOpenAIRouteBudget(t.Context(), time.Now(), 65<<20)
+			c.Request = c.Request.WithContext(errorprivacy.WithClientReasonMarker(ctx, marker))
+			resp := newOpenAIUpstreamErrorResponse(400, body)
+			account := newOpenAIUpstreamErrorTestAccount()
+			var err error
+			switch route {
+			case "chat":
+				_, err = svc.handleCompatErrorResponse(resp, c, account, writeChatCompletionsError)
+			case "passthrough":
+				err = svc.handleErrorResponsePassthrough(ctx, resp, c, account, []byte("{}"), []byte(body))
+			default:
+				_, err = svc.handleErrorResponse(ctx, resp, c, account, nil)
+			}
+			require.Error(t, err)
+			var retry *UpstreamFailoverError
+			require.False(t, errors.As(err, &retry))
+			require.Equal(t, 400, rec.Code)
+			projected, ok := errorprivacy.JSONWithReason(rec.Body.Bytes(), true, marker.Load())
+			require.True(t, ok)
+			require.Contains(t, string(projected), "上下文或附件过大")
+			require.NotContains(t, string(projected), "Failed to parse request body")
 		})
 	}
 }
