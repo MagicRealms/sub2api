@@ -12,10 +12,14 @@
           <button class="btn btn-secondary px-2 md:px-3" :disabled="loading" :title="t('common.refresh')" @click="loadRecords">
             <Icon name="refresh" size="md" :class="loading ? 'animate-spin' : ''" />
           </button>
+          <template v-if="props.type === 'transfers'">
+            <button class="btn btn-primary" data-test="affiliate-review" @click="reviewDialog = true">{{ t('affiliate.payout.queue') }}</button>
+            <button class="btn btn-secondary" data-test="affiliate-adjust" @click="adjustDialog = true">{{ t('affiliate.payout.adjust') }}</button>
+          </template>
           <button
             v-if="props.type === 'transfers'"
             type="button"
-            class="btn btn-primary ml-auto"
+            class="btn btn-secondary ml-auto"
             data-test="affiliate-withdraw-open"
             @click="withdrawDialog = true"
           >
@@ -105,6 +109,9 @@
             <span :class="['badge whitespace-nowrap', row.action === 'withdraw' ? 'badge-warning' : 'badge-primary']">
               {{ outflowTypeLabel(row.action) }}
             </span>
+            <p v-if="row.operator_id" class="mt-1 text-xs text-gray-500">{{ t('affiliate.payout.operator') }} #{{ row.operator_id }}</p>
+            <p v-if="row.payout_id" class="text-xs">#{{ row.payout_id }}</p>
+            <p v-if="row.adjustment_reason" class="max-w-60 whitespace-normal break-all text-xs">{{ row.adjustment_reason }}</p>
           </template>
           <template #cell-amount="{ row }">
             <AmountText :value="row.amount" strong />
@@ -139,6 +146,8 @@
       </template>
     </TablePageLayout>
 
+    <AffiliateReviewDialog v-if="reviewDialog" @close="reviewDialog = false" @changed="reloadFromFirstPage" />
+    <AffiliateAdjustDialog v-if="adjustDialog" @close="adjustDialog = false" @changed="reloadFromFirstPage" />
     <AffiliateOfflineWithdrawDialog
       v-if="props.type === 'transfers'"
       :show="withdrawDialog"
@@ -176,7 +185,7 @@
 
 <script setup lang="ts">
 import { DASHBOARD_TIMEZONE } from '@/utils/dashboardTime'
-import { computed, defineComponent, h, onMounted, reactive, ref, type PropType } from 'vue'
+import { computed, defineAsyncComponent, defineComponent, h, onMounted, reactive, ref, type PropType } from 'vue'
 import { useI18n } from 'vue-i18n'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import TablePageLayout from '@/components/layout/TablePageLayout.vue'
@@ -209,6 +218,10 @@ const pagination = reactive({ page: 1, page_size: 20, total: 0 })
 const overviewDialog = ref(false)
 const overviewLoading = ref(false)
 const selectedOverview = ref<AffiliateUserOverview | null>(null)
+const AffiliateReviewDialog = defineAsyncComponent(() => import('./AffiliateReviewDialog.vue'))
+const AffiliateAdjustDialog = defineAsyncComponent(() => import('./AffiliateAdjustDialog.vue'))
+const reviewDialog = ref(false)
+const adjustDialog = ref(false)
 const withdrawDialog = ref(false)
 let debounceTimer: ReturnType<typeof setTimeout> | null = null
 
@@ -342,13 +355,14 @@ function handleWithdrawSuccess() {
 }
 
 function outflowTypeLabel(action: string | null | undefined): string {
+  if (action === 'adjust') return t('affiliate.records.adjust')
   return action === 'withdraw'
     ? t('admin.affiliates.outflowTypes.withdraw')
     : t('admin.affiliates.outflowTypes.transfer')
 }
 
 function formatAmount(value: number | null | undefined): string {
-  return Number(value || 0).toFixed(2)
+  return Number(value || 0).toFixed(8).replace(/(\.\d{2}\d*?)0+$/, '$1')
 }
 
 function formatPercent(value: number | null | undefined): string {

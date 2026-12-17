@@ -430,6 +430,7 @@ export default {
       transfersDescription: 'View affiliate quota transfers into balance and offline withdrawals',
       errors: {
         loadFailed: 'Failed to load affiliate records',
+        PAYOUT_OPEN: 'An application is in progress. Use Review payouts.',
         AFFILIATE_QUOTA_INSUFFICIENT: 'Insufficient available affiliate quota',
         AFFILIATE_WITHDRAW_AMOUNT_INVALID: 'Invalid withdrawal amount'
       },

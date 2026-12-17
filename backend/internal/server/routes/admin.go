@@ -858,6 +858,9 @@ func registerAffiliateRoutes(admin *gin.RouterGroup, h *handler.Handlers) {
 		affiliates.GET("/invites", h.Admin.Affiliate.ListInviteRecords)
 		affiliates.GET("/rebates", h.Admin.Affiliate.ListRebateRecords)
 		affiliates.GET("/transfers", h.Admin.Affiliate.ListTransferRecords)
+		affiliates.GET("/payouts", h.Admin.Affiliate.ListPayouts)
+		affiliates.GET("/payouts/:id/code", h.Admin.Affiliate.PayoutCode)
+		affiliates.POST("/payouts/:id/review", h.Admin.Affiliate.ReviewPayout)
 
 		users := affiliates.Group("/users")
 		{
@@ -866,6 +869,7 @@ func registerAffiliateRoutes(admin *gin.RouterGroup, h *handler.Handlers) {
 			users.POST("/batch-rate", h.Admin.Affiliate.BatchSetRate)
 			users.GET("/:user_id/overview", h.Admin.Affiliate.GetUserOverview)
 			users.POST("/:user_id/withdraw", h.Admin.Affiliate.WithdrawQuota)
+			users.POST("/:user_id/adjust", h.Admin.Affiliate.AdjustQuota)
 			users.PUT("/:user_id/transfer-freeze", h.Admin.Affiliate.SetUserTransferFrozen)
 			users.PUT("/:user_id", h.Admin.Affiliate.UpdateUserSettings)
 			users.DELETE("/:user_id", h.Admin.Affiliate.ClearUserSettings)

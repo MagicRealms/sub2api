@@ -1000,7 +1000,7 @@ var ProviderSet = wire.NewSet(
 	NewModelPlazaService,
 	NewHomeMetricsService,
 	NewContentModerationService,
-	NewAffiliateService,
+	ProvideAffiliateService,
 	ProvidePaymentConfigService,
 	ProvidePaymentService,
 	ProvidePaymentOrderExpiryService,

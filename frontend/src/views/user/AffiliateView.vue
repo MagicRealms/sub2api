@@ -63,6 +63,9 @@
             {{ transferring ? t('affiliate.transfer.busy') : detail.aff_quota > 0
               ? t('affiliate.transfer.button', { amount: money(detail.aff_quota) }) : t('affiliate.transfer.empty') }}
           </button>
+          <button class="btn btn-secondary w-full" data-testid="payout" :disabled="loading || transferring" @click="showPayout = true">
+            {{ t('affiliate.payout.title') }}
+          </button>
           <button v-if="stale" class="text-action" @click="loadDetail">{{ t('affiliate.retry') }}</button>
         </section>
 
@@ -93,6 +96,7 @@
           <p class="hint">{{ t(detail.custom_rate ? 'affiliate.customHint' : tiered ? 'affiliate.upgradeHint' : 'affiliate.fixedHint') }}</p>
         </section>
       </div>
+      <AffiliatePayoutDialog v-if="showPayout" :quota="stale ? 0 : detail.aff_quota" @refresh="loadDetail" @close="showPayout = false" />
       <AffiliateRecords :count="detail.aff_count" :refresh="revision" />
 
       <BaseDialog :show="dialog !== null" :title="dialogTitle" width="narrow" @close="dialog = null">
@@ -132,7 +136,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, defineAsyncComponent, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import Icon from '@/components/icons/Icon.vue'
@@ -146,6 +150,8 @@ import { useAuthStore } from '@/stores/auth'
 import { useClipboard } from '@/composables/useClipboard'
 import { extractApiErrorCode, extractApiErrorMessage } from '@/utils/apiError'
 
+const AffiliatePayoutDialog = defineAsyncComponent(() => import('./affiliate/AffiliatePayoutDialog.vue'))
+const showPayout = ref(false)
 const { t } = useI18n()
 const appStore = useAppStore()
 const authStore = useAuthStore()

@@ -71,8 +71,9 @@
         <thead><tr><th v-for="field in ['friend', 'joined', 'pending', 'unlocked', 'total']" :key="field" scope="col">{{ label(field) }}</th></tr></thead>
         <tbody>
           <tr v-for="friend in history.invitees" :key="friend.user_id">
-            <td>{{ friend.username || friend.email || t('affiliate.records.anonymous') }}
-              <span v-if="friend.username" class="secondary">{{ friend.email }}</span>
+            <td>{{ friend.email || friend.username || t('affiliate.records.anonymous') }}
+              <span class="ml-2 badge badge-success">{{ t('affiliate.payout.invited') }}</span>
+              <span v-if="friend.username && friend.email" class="secondary">{{ friend.username }}</span>
             </td>
             <td :data-label="label('joined')">{{ formatDateTime(friend.created_at) || '—' }}</td>
             <td :data-label="label('pending')">{{ money(friend.pending_rebate) }}</td>

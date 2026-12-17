@@ -847,6 +847,27 @@ export default {
   },
 
   affiliate: {
+    payout: {
+      title: 'Request and track payouts', available: 'Available for payout', amount: 'Amount (USD)', all: 'Max',
+      hint: 'One request can be open at a time. Funds are held until manual payment or rejection. Check your own payment QR code before submitting. The image is cleared when the request closes.',
+      method: 'Payment method', alipay: 'Alipay', wechat: 'WeChat Pay', upload: 'Upload your payment QR code (PNG or JPEG, max 2 MB)', code: 'Payment QR code',
+      submit: 'Request payout', history: 'Payout history', empty: 'No records', submitted: 'Request submitted for review', invited: 'Invitation accepted',
+      pending: 'Pending review', approved: 'Awaiting payment', paid: 'Paid', rejected: 'Rejected', allStates: 'All statuses',
+      queue: 'Review payouts', total: '{n} requests', operator: 'Operator', process: 'Review',
+      manual: 'Approval does not send money. Check the QR code. Only the approving admin should pay manually and record the transaction ID. Never reject or register a paid request twice.',
+      approve: 'Approve', markPaid: 'Record payment', reject: 'Reject', reason: 'Reason shown to customer', reference: 'Payment transaction ID',
+      confirm_approve: 'Approve and assign to me', confirm_reject: 'Confirm unpaid and reject', confirm_paid: 'Confirm payment sent',
+      adjustAmount: 'Adjustment (USD)',
+      adjust: 'Adjust rebates', adjustReason: 'Reason (admins only)', credit: 'Credit', debit: 'Debit', search: 'Search email or username',
+      adjustHint: 'Adjust available rebates. Credits offset refund debt first. Wallet balance, frozen and lifetime rebates, and tier stay unchanged.',
+      confirmAdjust: 'Confirm adjustment', saved: 'Changes saved', failed: 'Could not confirm. Refresh the records before trying again.',
+      PAYOUT_CODE_INVALID: 'Use PNG or JPEG up to 2 MB, 64–4096 pixels per side and 6 megapixels total.',
+      PAYOUT_INVALID: 'Check amount, payment method and required fields. Use up to eight decimal places.',
+      PAYOUT_OPEN: 'You already have a payout in progress.', PAYOUT_STATE: 'This request is closed or assigned to another reviewer.',
+      PAYOUT_UNAVAILABLE: 'Payout unavailable. Contact an administrator.', PAYOUT_REFERENCE: 'This transaction ID is already recorded.',
+      PAYOUT_NOT_FOUND: 'Payment code unavailable. Refresh the request.', AFFILIATE_QUOTA_INSUFFICIENT: 'Check available rebates and outstanding refunds.',
+      IDEMPOTENCY_KEY_CONFLICT: 'The previous request had different details. Check the ledger first.'
+    },
     title: 'Invite and earn',
     description: 'Share your invitation and track rebates and tier progress',
     invite: 'Invite a friend',
@@ -919,6 +940,7 @@ export default {
       invitees: 'Friends',
       transfers: 'Transfers',
       transfer: 'Transferred to balance',
+      adjust: 'Rebate adjustment',
       withdraw: 'Offline withdrawal',
       columns: {
         source: 'Source', principal: 'Top-up amount', rate: 'Rebate rate', amount: 'Rebate amount', status: 'Current status',

@@ -430,6 +430,7 @@ export default {
       transfersDescription: '查看返利额度转入余额与线下提现的流水',
       errors: {
         loadFailed: '加载邀请返利记录失败',
+        PAYOUT_OPEN: '该用户有进行中的提现申请，请从提现审核中处理。',
         AFFILIATE_QUOTA_INSUFFICIENT: '可提取返利额度不足',
         AFFILIATE_WITHDRAW_AMOUNT_INVALID: '提现金额无效'
       },

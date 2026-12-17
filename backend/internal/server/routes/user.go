@@ -41,6 +41,8 @@ func RegisterUserRoutes(
 			user.PUT("", h.User.UpdateProfile)
 			user.GET("/aff", h.User.GetAffiliate)
 			user.GET("/aff/records", panelRateLimiter.Heavy(), h.User.GetAffiliateHistory)
+			user.GET("/aff/payouts", panelRateLimiter.Heavy(), h.User.ListAffiliatePayouts)
+			user.POST("/aff/payouts", panelRateLimiter.Heavy(), h.User.SubmitAffiliatePayout)
 			user.POST("/aff/transfer", h.User.TransferAffiliateQuota)
 			user.POST("/account-bindings/email/send-code", h.User.SendEmailBindingCode)
 			user.POST("/account-bindings/email", h.User.BindEmailIdentity)

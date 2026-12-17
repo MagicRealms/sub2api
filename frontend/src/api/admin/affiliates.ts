@@ -72,11 +72,12 @@ export interface AffiliateRebateRecord {
   created_at: string
 }
 
-/** transfer = user moved quota into balance; withdraw = admin-recorded offline withdrawal. */
-export type AffiliateOutflowAction = 'transfer' | 'withdraw'
+export type AffiliateOutflowAction = 'transfer' | 'withdraw' | 'adjust'
 
-/** One affiliate quota outflow: a transfer into balance or an offline withdrawal. */
 export interface AffiliateTransferRecord {
+  operator_id?: number
+  payout_id?: number
+  adjustment_reason?: string
   ledger_id: number
   action: AffiliateOutflowAction
   user_id: number

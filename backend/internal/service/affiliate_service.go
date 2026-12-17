@@ -128,6 +128,7 @@ type AffiliateAccrualSource struct {
 }
 
 type AffiliateRepository interface {
+	AffiliatePayoutRepository
 	EnsureUserAffiliate(ctx context.Context, userID int64) (*AffiliateSummary, error)
 	GetAffiliateByCode(ctx context.Context, code string) (*AffiliateSummary, error)
 	BindInviter(ctx context.Context, userID, inviterID int64) (bool, error)
@@ -218,6 +219,9 @@ type AffiliateRebateRecord struct {
 // AffiliateTransferRecord 是一笔返利额度流出：Action 为 transfer（用户转入余额）
 // 或 withdraw（管理员登记的线下提现）。
 type AffiliateTransferRecord struct {
+	OperatorID          *int64    `json:"operator_id,omitempty"`
+	AdjustmentReason    string    `json:"adjustment_reason,omitempty"`
+	PayoutID            *int64    `json:"payout_id,omitempty"`
 	LedgerID            int64     `json:"ledger_id"`
 	Action              string    `json:"action"`
 	UserID              int64     `json:"user_id"`
@@ -263,6 +267,7 @@ type AffiliateUserOverview struct {
 }
 
 type AffiliateService struct {
+	payoutCipher         SecretEncryptor
 	repo                 AffiliateRepository
 	settingService       *SettingService
 	authCacheInvalidator APIKeyAuthCacheInvalidator
@@ -550,6 +555,9 @@ func maskEmail(email string) string {
 
 	local := email[:at]
 	domain := email[at+1:]
+	if strings.EqualFold(domain, "qq.com") && len(local) >= 5 && strings.Trim(local, "0123456789") == "" {
+		return local[:2] + "***" + local[len(local)-2:] + "@qq.com"
+	}
 	dot := strings.LastIndex(domain, ".")
 
 	maskedLocal := maskSegment(local)

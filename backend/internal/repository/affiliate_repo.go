@@ -418,6 +418,16 @@ func (r *affiliateRepository) WithdrawQuota(ctx context.Context, userID int64, a
 			return err
 		}
 
+		if err := lockAffiliateWallet(txCtx, txClient, userID); err != nil {
+			return err
+		}
+		open, err := scanInt64(txCtx, txClient, `SELECT id FROM affiliate_payouts WHERE user_id=$1 AND status IN ('pending','approved')`, userID)
+		if err != nil {
+			return err
+		}
+		if open != 0 {
+			return service.ErrPayoutOpen
+		}
 		if _, err := thawFrozenQuotaTx(txCtx, txClient, userID); err != nil {
 			return fmt.Errorf("thaw before withdraw: %w", err)
 		}
@@ -633,7 +643,7 @@ LEFT JOIN users friend ON friend.id = ual.source_user_id AND friend.deleted_at I
 ORDER BY ual.created_at DESC, ual.id DESC`
 	if transfers {
 		query = `SELECT action, created_at, amount FROM user_affiliate_ledger
-WHERE user_id = $1 AND action IN ('transfer', 'withdraw')
+WHERE user_id = $1 AND action IN ('transfer', 'withdraw', 'adjust')
 ORDER BY created_at DESC, id DESC LIMIT $2 OFFSET $3`
 	}
 	rows, err := client.QueryContext(ctx, query, inviterID, limit, offset)
@@ -851,7 +861,7 @@ func (r *affiliateRepository) ListAffiliateTransferRecords(ctx context.Context, 
 	baseJoin := `
 FROM user_affiliate_ledger ual
 JOIN users u ON u.id = ual.user_id
-WHERE ual.action IN ('transfer', 'withdraw')`
+WHERE ual.action IN ('transfer', 'withdraw', 'adjust')`
 	if where != "" {
 		where = strings.Replace(where, "WHERE ", " AND ", 1)
 	}
@@ -883,6 +893,7 @@ SELECT ual.id,
        ual.aff_quota_after::double precision,
        ual.aff_frozen_quota_after::double precision,
        ual.aff_history_quota_after::double precision,
+       ual.operator_id, COALESCE(ual.adjustment_reason, ''), ual.payout_id,
        ual.created_at
 `+baseJoin+where+`
 `+orderBy+`
@@ -910,6 +921,7 @@ LIMIT $`+fmt.Sprint(len(args)-1)+` OFFSET $`+fmt.Sprint(len(args)), args...)
 			&availableQuotaAfter,
 			&frozenQuotaAfter,
 			&historyQuotaAfter,
+			&item.OperatorID, &item.AdjustmentReason, &item.PayoutID,
 			&item.CreatedAt,
 		); err != nil {
 			return nil, 0, err

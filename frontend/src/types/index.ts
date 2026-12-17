@@ -158,7 +158,7 @@ export interface AffiliateInvitee {
 export type AffiliateHistoryKind = 'rebates' | 'invitees' | 'transfers'
 
 export interface AffiliateLedgerItem {
-  action: 'accrue' | 'transfer' | 'withdraw'
+  action: 'accrue' | 'transfer' | 'withdraw' | 'adjust'
   source?: string
   friend?: string
   principal?: number

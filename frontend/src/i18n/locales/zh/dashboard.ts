@@ -851,6 +851,27 @@ export default {
   },
 
   affiliate: {
+    payout: {
+      title: '申请提现与进度', available: '可提现返利', amount: '提现金额（美元）', all: '全部',
+      hint: '提交后预留相应返利，每次可申请一笔。审核通过后由管理员线下打款，驳回时释放预留额度。请核对本人收款码，结案后系统将清除图片。',
+      method: '收款方式', alipay: '支付宝', wechat: '微信支付', upload: '上传本人收款码（PNG 或 JPG，最大 2 MB）', code: '收款码',
+      submit: '提交提现申请', history: '提现记录', empty: '暂无记录', submitted: '申请已提交，等待审核', invited: '邀请成功',
+      pending: '待审核', approved: '待打款', paid: '已打款', rejected: '已驳回', allStates: '全部状态',
+      queue: '提现审核', total: '共 {n} 笔', operator: '操作人', process: '查看与处理',
+      manual: '审核通过不会自动付款。请先核对收款码，审核后仅由通过审核的管理员线下打款，再登记交易单号。已打款请勿驳回或重复登记。',
+      approve: '审核通过', markPaid: '登记打款', reject: '驳回', reason: '驳回原因（用户可见）', reference: '打款交易单号',
+      confirm_approve: '确认通过，由我打款', confirm_reject: '确认未付款并驳回', confirm_paid: '确认已实际打款',
+      adjustAmount: '调整金额（美元）',
+      adjust: '调整返利额度', adjustReason: '调整原因（仅管理员可见）', credit: '增加', debit: '扣减', search: '搜索用户邮箱或用户名',
+      adjustHint: '调整可用返利，增加的额度优先抵扣退款欠额。不会改变用户余额、冻结返利、累计返利或返利等级。',
+      confirmAdjust: '确认调整', saved: '操作已保存', failed: '操作未确认，请刷新记录核对后再试。',
+      PAYOUT_CODE_INVALID: '请上传清晰的 PNG 或 JPG，最大 2 MB，边长 64 至 4096 像素，总像素不超过 600 万。',
+      PAYOUT_INVALID: '请核对金额、收款方式及必填信息。金额最多保留 8 位小数。',
+      PAYOUT_OPEN: '已有一笔提现在处理中，请等待结案。', PAYOUT_STATE: '申请已处理或已由其他管理员接手，请刷新。',
+      PAYOUT_UNAVAILABLE: '提现功能暂不可用，请联系管理员。', PAYOUT_REFERENCE: '该交易单号已登记，请核对。',
+      PAYOUT_NOT_FOUND: '收款码不可用，请刷新后核对申请状态。', AFFILIATE_QUOTA_INSUFFICIENT: '可用返利不足或存在待抵扣退款，请核对最新额度。',
+      IDEMPOTENCY_KEY_CONFLICT: '本次操作与原记录不一致，请先核对流水。'
+    },
     title: '邀请返利',
     description: '分享邀请链接，查看返利和升级进度',
     invite: '邀请好友注册',
@@ -923,6 +944,7 @@ export default {
       invitees: '已邀请好友',
       transfers: '转入记录',
       transfer: '转入账户余额',
+      adjust: '返利额度调整',
       withdraw: '线下提现',
       columns: {
         source: '来源', principal: '充值额度', rate: '返利比例', amount: '返利金额', status: '当前状态',
