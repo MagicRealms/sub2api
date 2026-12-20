@@ -80,7 +80,7 @@ var publicErrors = map[ClientReason]publicErrorDetails{
 	InvalidStream:               {message: "stream 字段格式错误。请使用 true 或 false。", param: "stream"},
 	EndpointNotSupported:        {message: "当前 Key 的分组或模型不支持此接口。请更换分组、模型或使用支持的接口。"},
 	ToolsRequireResponses:       {message: "所选路由不支持当前工具。请通过 /v1/responses 使用支持这些工具的分组。"},
-	DuplicateToolCall:           {message: "工具调用 ID 重复，无法安全匹配结果。请清理重复记录或开启新对话。", param: "input"},
+	DuplicateToolCall:           {message: "工具调用 ID 重复，请保留对话，核对结果后继续。", param: "input"},
 	InvalidToolContext:          {message: "工具结果缺少对应的调用。请检查 call_id 和对应的 item_reference，或开启新对话。"},
 	ContextTooLong:              {message: "对话内容过长。请缩短输入、压缩对话或开启新对话。 (context_length_exceeded: prompt is too long)"},
 	InvalidPreviousResponseID:   {message: "previous_response_id 格式错误。请使用形如 resp_* 的响应 ID。", param: "previous_response_id"},

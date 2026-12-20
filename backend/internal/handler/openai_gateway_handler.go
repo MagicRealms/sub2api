@@ -555,15 +555,16 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 			zap.String("normalization", "call_output_to_user_message"),
 		)
 	}
-	if normalized, removed, err := normalizeResponsesToolHistory(body); err != nil {
-		reqLog.Warn("openai.duplicate_tool_call_conflict")
+	if normalized, changedItems, err := normalizeResponsesToolHistory(c.Request.Context(), body, reqLog); err != nil {
+		if h.handleForwardRequestBodyMemoryOverload(c, err, streamStarted) {
+			return
+		}
 		errorprivacy.MarkRequestReason(c.Request, errorprivacy.DuplicateToolCall)
 		h.errorResponse(c, http.StatusBadRequest, "invalid_request_error", err.Error())
 		return
-	} else if removed > 0 {
+	} else if changedItems > 0 {
 		body = normalized
 		ingressBodyChanged = true
-		reqLog.Info("openai.duplicate_tool_calls_removed", zap.Int("items", removed))
 	}
 	if ingressBodyChanged {
 		ingressFields = parseOpenAIResponsesIngressFields(body)
@@ -3958,6 +3959,16 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 			var failoverErr *service.UpstreamFailoverError
 			if errors.As(err, &failoverErr) {
 				retryPayload, retryCurrentTurn := service.OpenAIWSCurrentTurnRetryPayload(err)
+				// A current-turn retry can carry a fresh copy of locally assembled
+				// history. Apply the same mapping before routing to another account.
+				if retryCurrentTurn && len(retryPayload) > 0 {
+					var historyErr error
+					retryPayload, historyErr = normalizeWSToolHistory(retryPayload, reqLog)
+					if historyErr != nil {
+						closeOpenAIClientWSWithMessage(c.Request.Context(), wsConn, coderws.StatusPolicyViolation, errorprivacy.DuplicateToolCall, errConflictingToolCall.Error())
+						return
+					}
+				}
 				nextAttemptMessage, retrySafe := openAIWSNextAttemptMessage(wsAttemptMessage, retryPayload, retryCurrentTurn)
 				if !retrySafe {
 					closeOpenAIWSFailoverExhausted(c, wsConn, failoverErr)

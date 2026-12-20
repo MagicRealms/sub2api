@@ -721,8 +721,9 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 			// HTTP cannot resolve an opaque parent unless this connection holds its
 			// replay chain, the platform handles continuations natively on HTTP bridge,
 			// or turn 1 sticky-routed to the API-key account bound to that response ID.
+			localReplay := currentBridgePayload.previousResponseID == ""
 			if parent := currentBridgePayload.previousResponseID; parent != "" {
-				resolvedInConnection := parent == bridgeLastResponseID && bridgeReplayInputExists && len(bridgeReplayInput) > 0
+				localReplay = parent == bridgeLastResponseID && bridgeReplayInputExists && len(bridgeReplayInput) > 0
 				resolvedBoundAPIKey := turn == 1 &&
 					account != nil &&
 					account.IsOpenAIApiKey() &&
@@ -732,7 +733,7 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 						boundAccountID, getErr := stateStore.GetResponseAccount(ctx, groupID, parent)
 						return getErr == nil && boundAccountID == account.ID
 					}()
-				if !resolvedInConnection && !resolvedBoundAPIKey && (account == nil || account.Platform != PlatformGrok) {
+				if !localReplay && !resolvedBoundAPIKey && (account == nil || account.Platform != PlatformGrok) {
 					return NewOpenAIWSClientCloseError(
 						coderws.StatusPolicyViolation,
 						"previous_response_id cannot be resolved on this connection; resend full input without previous_response_id",
@@ -797,6 +798,22 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 				)
 				if setInputErr != nil {
 					return fmt.Errorf("set websocket http bridge replay input: %w", setInputErr)
+				}
+				// A repeated call ID can first become visible when we join the
+				// local history to a result-only frame. Normalize the wire copy,
+				// keeping the cached items and client IDs for the next turn.
+				if localReplay && hooks != nil && hooks.NormalizeToolHistory != nil {
+					// The HTTP bridge already omits the locally resolved parent.
+					if currentBridgePayload.previousResponseID != "" {
+						updatedPayload, _, err = dropPreviousResponseIDFromRawPayload(updatedPayload)
+						if err != nil {
+							return fmt.Errorf("prepare local websocket replay: %w", err)
+						}
+					}
+					updatedPayload, err = hooks.NormalizeToolHistory(updatedPayload)
+					if err != nil {
+						return err
+					}
 				}
 				bridgePayloadRaw = updatedPayload
 				bridgePayloadBytes = len(updatedPayload)

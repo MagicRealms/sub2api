@@ -243,7 +243,7 @@ func (e *OpenAIWSClientCloseError) Reason() string {
 
 // OpenAIWSIngressHooks 定义入站 WS 每个 turn 的生命周期回调。
 type OpenAIWSIngressHooks struct {
-	// NormalizeToolHistory applies the same ingress checks to later response.create frames.
+	// NormalizeToolHistory checks later response.create frames and locally assembled HTTP replays.
 	NormalizeToolHistory func([]byte) ([]byte, error)
 	BridgeHistory        *ResponsesWSBridgeHistory
 	// ClientLifecycleContext is the request context before an ingress lease

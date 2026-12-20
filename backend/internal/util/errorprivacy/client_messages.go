@@ -126,11 +126,16 @@ func (lookup MessageLookup) message(reason ClientReason) string {
 // for the protocol's recovery text within the bounded WS close reason.
 func ConfiguredCloseReason(ctx context.Context, reason ClientReason, fallback string) string {
 	lookup := MessageLookupFromContext(ctx)
-	if lookup == nil || reason == "" {
-		return CloseReason(fallback)
+	var message string
+	if lookup != nil && reason != "" {
+		message = lookup(reason)
 	}
-	message := lookup(reason)
 	if message == "" {
+		// The internal duplicate-ID error is also a routing sentinel. Use
+		// the same recovery advice on the wire as in the HTTP envelope.
+		if reason == DuplicateToolCall {
+			return truncateCloseReason(Site+"："+publicErrors[reason].message, 120)
+		}
 		return CloseReason(fallback)
 	}
 	message = strings.Join(strings.Fields(message), " ")

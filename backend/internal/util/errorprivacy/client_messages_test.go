@@ -79,3 +79,13 @@ func TestConfiguredCloseMessageFitsAndKeepsRecoveryPhrase(t *testing.T) {
 	require.LessOrEqual(t, len(got), 120)
 	require.Contains(t, got, "context_length_exceeded: prompt is too long")
 }
+
+func TestDuplicateToolCallCloseReason(t *testing.T) {
+	const internal = "conflicting duplicate tool call_id"
+	message := ConfiguredCloseReason(t.Context(), DuplicateToolCall, internal)
+	require.Equal(t, Site+"："+publicErrors[DuplicateToolCall].message, message)
+	require.LessOrEqual(t, len(message), 120)
+	require.Contains(t, message, "保留对话")
+	custom := WithMessageLookup(t.Context(), func(context.Context, ClientReason) string { return "核对结果" })
+	require.Equal(t, "核对结果", ConfiguredCloseReason(custom, DuplicateToolCall, internal))
+}

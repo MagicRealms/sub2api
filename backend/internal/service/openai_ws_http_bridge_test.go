@@ -648,6 +648,11 @@ func TestOpenAIWSHTTPBridgeObjectToolOutputWithoutPreviousResponseIDReplaysMatch
 		Concurrency: 1, Status: StatusActive, Schedulable: true,
 	}
 
+	var normalizedFrames []string
+	hooks := &OpenAIWSIngressHooks{NormalizeToolHistory: func(payload []byte) ([]byte, error) {
+		normalizedFrames = append(normalizedFrames, string(payload))
+		return payload, nil
+	}}
 	errCh := make(chan error, 1)
 	wsServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		conn, err := coderws.Accept(w, r, nil)
@@ -666,7 +671,7 @@ func TestOpenAIWSHTTPBridgeObjectToolOutputWithoutPreviousResponseIDReplaysMatch
 		rec := httptest.NewRecorder()
 		ginCtx, _ := gin.CreateTestContext(rec)
 		ginCtx.Request = r.Clone(r.Context())
-		errCh <- svc.ProxyResponsesWebSocketFromClient(r.Context(), ginCtx, conn, account, "test-token", firstMessage, nil)
+		errCh <- svc.ProxyResponsesWebSocketFromClient(r.Context(), ginCtx, conn, account, "test-token", firstMessage, hooks)
 	}))
 	defer wsServer.Close()
 
@@ -698,6 +703,10 @@ func TestOpenAIWSHTTPBridgeObjectToolOutputWithoutPreviousResponseIDReplaysMatch
 		t.Fatal("timed out waiting for websocket bridge proxy to finish")
 	}
 
+	require.Len(t, normalizedFrames, 2)
+	require.Equal(t, "custom_tool_call_output", gjson.Get(normalizedFrames[0], "input.type").String())
+	require.Equal(t, "custom_tool_call", gjson.Get(normalizedFrames[1], "input.1.type").String())
+	require.Equal(t, "custom_tool_call_output", gjson.Get(normalizedFrames[1], "input.2.type").String())
 	require.Len(t, upstream.bodies, 2)
 	secondInput := gjson.GetBytes(upstream.bodies[1], "input").Array()
 	require.Len(t, secondInput, 3)

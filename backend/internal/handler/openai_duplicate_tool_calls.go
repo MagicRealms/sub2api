@@ -1,11 +1,15 @@
 package handler
 
 import (
-	"bytes"
+	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
-	"unsafe"
+	"fmt"
+	"reflect"
+	"strings"
 
+	"github.com/Wei-Shaw/sub2api/internal/pkg/httputil"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/coder/websocket"
 	"github.com/tidwall/gjson"
@@ -14,125 +18,255 @@ import (
 
 var errConflictingToolCall = errors.New("conflicting duplicate tool call_id")
 
-// Only an identical retransmission of a complete, local history pair is safe
-// to collapse. Never invent a call, rename an ID, or replay a tool.
-func normalizeResponsesToolHistory(body []byte) ([]byte, int, error) {
-	if !bytes.Contains(body, []byte("call_id")) && !service.JSONMayEscapePlainASCII(body) {
-		return body, 0, nil
-	}
-	// The results only live during this synchronous scan, as in parseOpenAIResponsesIngressFields.
-	root := gjson.Parse(unsafe.String(unsafe.SliceData(body), len(body)))
-	input := root.Get("input")
-	if !input.IsArray() {
-		return body, 0, nil
-	}
-
-	type pair struct {
-		kind, call, output   string
-		duplicate, ambiguous bool
-	}
-	pairs := make(map[string]*pair)
-	var skip map[int]bool
-	var index int
-	var external bool
-	input.ForEach(func(_, item gjson.Result) bool {
-		index++
-		kind := item.Get("type").String()
-		if kind == "item_reference" {
-			external = true
-			return true
-		}
-		id := item.Get("call_id")
-		if id.Type != gjson.String || id.Str == "" {
-			return true
-		}
-		output := false
-		switch kind {
-		case "function_call_output", "custom_tool_call_output":
-			kind = kind[:len(kind)-len("_output")]
-			output = true
-		case "function_call", "custom_tool_call":
-		default:
-			external = true
-			return true
-		}
-		p := pairs[id.Str]
-		if p == nil {
-			p = &pair{kind: kind}
-			pairs[id.Str] = p
-		}
-		if p.kind != kind {
-			p.ambiguous = true
-		}
-		slot := &p.call
-		if output {
-			slot = &p.output
-		}
-		if *slot == "" {
-			if !output && p.output != "" {
-				p.ambiguous = true
-			}
-			*slot = item.Raw
-			return true
-		}
-		p.duplicate = true
-		if !sameToolItem(*slot, item.Raw) {
-			p.ambiguous = true
-		}
-		if skip == nil {
-			skip = make(map[int]bool)
-		}
-		skip[index] = true
-		return true
-	})
-	if len(skip) == 0 {
-		return body, 0, nil
-	}
-	if external || root.Get("previous_response_id").String() != "" || root.Get("conversation").Exists() || !hasUniqueJSONMembers(body) {
-		return body, 0, errConflictingToolCall
-	}
-	for _, p := range pairs {
-		if p.duplicate && (p.ambiguous || p.call == "" || p.output == "") {
-			return body, 0, errConflictingToolCall
-		}
-	}
-	// Preserve untouched JSON bytes (including large integers) and the original ordering.
-	if input.Index <= 0 || input.Index+len(input.Raw) > len(body) {
-		return body, 0, errConflictingToolCall
-	}
-	out := make([]byte, 0, len(body))
-	out = append(out, body[:input.Index+1]...)
-	index = 0
-	input.ForEach(func(_, item gjson.Result) bool {
-		index++
-		if !skip[index] {
-			if index > 1 {
-				out = append(out, ',')
-			}
-			out = append(out, item.Raw...)
-		}
-		return true
-	})
-	out = append(out, body[input.Index+len(input.Raw)-1:]...)
-	return out, len(skip), nil
+// A tool call and its output normally share an ID. Only repeated occurrences
+// of the same side of a pair need inspection.
+type historyToolItem struct {
+	index  int
+	kind   string
+	output bool
+	raw    string
 }
 
+func historyToolKind(typ string) (kind string, output bool) {
+	switch typ {
+	case "function_call", "custom_tool_call", "tool_search_call", "mcp_tool_call", "local_shell_call", "shell_call", "apply_patch_call", "tool_call":
+		return typ, false
+	case "function_call_output", "custom_tool_call_output", "mcp_tool_call_output", "local_shell_call_output", "shell_call_output", "apply_patch_call_output", "tool_call_output":
+		return strings.TrimSuffix(typ, "_output"), true
+	case "tool_search_output":
+		return "tool_search_call", true
+	}
+	return "", false
+}
+
+// Match decoded JSON values, preserving number spelling, array order, and the
+// exact contents of strings (including command text and serialized arguments).
+// Duplicate object members are rejected before comparison. Bound the slow path
+// so a pair of large image outputs is never decoded into two object trees.
 func sameToolItem(a, b string) bool {
 	if a == b {
 		return true
 	}
-	var left, right bytes.Buffer
-	return json.Compact(&left, []byte(a)) == nil && json.Compact(&right, []byte(b)) == nil && bytes.Equal(left.Bytes(), right.Bytes())
+	if len(a)+len(b) > 1<<20 {
+		return false
+	}
+	decode := func(raw string, v *any) error {
+		d := json.NewDecoder(strings.NewReader(raw))
+		d.UseNumber()
+		return d.Decode(v)
+	}
+	var left, right any
+	return decode(a, &left) == nil && decode(b, &right) == nil && reflect.DeepEqual(left, right)
+}
+
+// Codex may change the call_ prefix to fc_, ctc_ or tsc_ during forwarding.
+// Reserve aliases too, including those of an unrelated reference or later item.
+func historyIDKey(id string) string {
+	id = strings.TrimSpace(id)
+	for _, prefix := range []string{"call_", "fc_", "ctc_", "tsc_"} {
+		if rest, ok := strings.CutPrefix(id, prefix); ok {
+			return rest
+		}
+	}
+	return id
+}
+
+type toolHistoryPlan struct {
+	// Edits refer to input indices, never to a text match in a prompt or output.
+	// The empty string means remove a retransmitted item.
+	edits            map[int]string
+	reserved         map[string]bool
+	references       map[string]bool
+	keptItemIDs      map[string]bool
+	removed, renamed int
+}
+
+func (p *toolHistoryPlan) remove(item historyToolItem) {
+	p.edits[item.index] = ""
+	p.removed++
+}
+
+// Use per-ID occurrence numbers rather than array offsets, random IDs or
+// connection state. Replaying a prefix or appending an unrelated turn keeps
+// the same IDs, including across retries and HTTP/WebSocket transport changes.
+func (p *toolHistoryPlan) nextID(original string, occurrence int) string {
+	for salt := 0; ; salt++ {
+		sum := sha256.Sum256([]byte(fmt.Sprintf("responses-history/v1/%d/%d/%s", occurrence, salt, original)))
+		id := fmt.Sprintf("call_mr_%x", sum[:12])
+		key := historyIDKey(id)
+		if !p.reserved[key] {
+			p.reserved[key] = true
+			return id
+		}
+	}
+}
+
+// A missing payload or partial stream event does not establish that the
+// command finished. Empty output strings and explicit failures are valid.
+func (item historyToolItem) complete() bool {
+	v := gjson.Parse(item.raw)
+	switch v.Get("status").String() {
+	case "", "completed", "failed":
+	default:
+		return false
+	}
+	if item.output {
+		switch item.kind {
+		case "tool_search_call":
+			return v.Get("tools").IsArray()
+		case "apply_patch_call":
+			return v.Get("status").String() != "" || v.Get("output").Type != gjson.Null
+		default:
+			return v.Get("output").Type != gjson.Null
+		}
+	}
+	switch item.kind {
+	case "function_call":
+		return v.Get("name").Str != "" && v.Get("arguments").Type == gjson.String
+	case "custom_tool_call":
+		return v.Get("name").Str != "" && v.Get("input").Type == gjson.String
+	default:
+		return v.Get("action").Type != gjson.Null || v.Get("arguments").Type != gjson.Null ||
+			v.Get("operation").Type != gjson.Null || v.Get("input").Type != gjson.Null
+	}
+}
+
+func (p *toolHistoryPlan) planID(id string, items []historyToolItem) string {
+	if strings.TrimSpace(id) != id || historyIDKey(id) == "" {
+		return "invalid_id"
+	}
+	if p.references[historyIDKey(id)] {
+		return "linked_reference"
+	}
+	var pending, lastCall, lastOutput *historyToolItem
+	var pairs int
+	for i := range items {
+		item := &items[i]
+		if !item.complete() {
+			return "incomplete_item"
+		}
+		if itemID := gjson.Get(item.raw, "id").String(); itemID != "" && p.references[historyIDKey(itemID)] {
+			return "linked_reference"
+		}
+		if !item.output {
+			if pending != nil {
+				// An overlapping call has no unique owner for its eventual
+				// result. Only an immediate, identical retransmission is safe.
+				if item.index != items[i-1].index+1 || !sameToolItem(pending.raw, item.raw) {
+					return "overlapping_calls"
+				}
+				p.remove(*item)
+				continue
+			}
+			pending = item
+			continue
+		}
+		if pending == nil {
+			if lastOutput == nil {
+				return "orphan_output"
+			}
+			if item.index != items[i-1].index+1 || !sameToolItem(lastOutput.raw, item.raw) {
+				return "conflicting_outputs"
+			}
+			p.remove(*item)
+			continue
+		}
+		if pending.kind != item.kind {
+			return "type_mismatch"
+		}
+		if name := gjson.Get(item.raw, "name").String(); name != "" && name != gjson.Get(pending.raw, "name").String() {
+			return "name_mismatch"
+		}
+		// A repeated contiguous two-item block is the existing retransmission
+		// case. A turn boundary, another item or a changed output is significant.
+		if lastOutput != nil && lastCall.index+1 == lastOutput.index && lastOutput.index+1 == pending.index &&
+			pending.index+1 == item.index && sameToolItem(lastCall.raw, pending.raw) && sameToolItem(lastOutput.raw, item.raw) {
+			p.remove(*pending)
+			p.remove(*item)
+		} else {
+			// Item IDs can be independently referenced. Never silently reuse
+			// or rewrite an existing item ID to disambiguate two commands.
+			for _, part := range []*historyToolItem{pending, item} {
+				if itemID := gjson.Get(part.raw, "id").Str; itemID != "" {
+					if p.keptItemIDs[itemID] {
+						return "repeated_item_id"
+					}
+					p.keptItemIDs[itemID] = true
+				}
+			}
+			pairs++
+			if pairs > 1 {
+				replacement := p.nextID(id, pairs)
+				p.edits[pending.index] = replacement
+				p.edits[item.index] = replacement
+				p.renamed++
+			}
+		}
+		lastCall, lastOutput, pending = pending, item, nil
+	}
+	if pending != nil {
+		return "missing_output"
+	}
+	return ""
+}
+
+// Write the complete plan only after all IDs have been validated. Copy
+// unaffected items verbatim, including large integers and escaped strings.
+func (p *toolHistoryPlan) apply(ctx context.Context, body []byte, input gjson.Result) ([]byte, error) {
+	if input.Index <= 0 || input.Index+len(input.Raw) > len(body) {
+		return body, errConflictingToolCall
+	}
+	size := len(body)
+	for _, id := range p.edits {
+		size += len(id)
+	}
+	if err := httputil.ReserveRequestBodyMemory(ctx, int64(size)); err != nil {
+		return body, err
+	}
+	out := make([]byte, 0, size)
+	out = append(out, body[:input.Index+1]...)
+	index := 0
+	written := false
+	valid := true
+	input.ForEach(func(_, item gjson.Result) bool {
+		id, edit := p.edits[index]
+		index++
+		if edit && id == "" {
+			return true
+		}
+		if written {
+			out = append(out, ',')
+		}
+		written = true
+		if !edit {
+			out = append(out, item.Raw...)
+			return true
+		}
+		slot := gjson.Get(item.Raw, "call_id")
+		if slot.Type != gjson.String || slot.Index <= 0 || slot.Index+len(slot.Raw) > len(item.Raw) {
+			valid = false
+			return false
+		}
+		out = append(out, item.Raw[:slot.Index]...)
+		out = append(out, '"')
+		out = append(out, id...)
+		out = append(out, '"')
+		out = append(out, item.Raw[slot.Index+len(slot.Raw):]...)
+		return true
+	})
+	if !valid {
+		httputil.ReleaseRequestBodyMemory(ctx, int64(size))
+		return body, errConflictingToolCall
+	}
+	return append(out, body[input.Index+len(input.Raw)-1:]...), nil
 }
 
 func normalizeWSToolHistory(payload []byte, log *zap.Logger) ([]byte, error) {
-	body, n, err := normalizeResponsesToolHistory(payload)
+	// WebSocket frames have their own size and replay limits. Do not hold an
+	// HTTP body reservation across the lifetime of the WebSocket connection.
+	body, _, err := normalizeResponsesToolHistory(context.Background(), payload, log)
 	if err != nil {
-		log.Warn("openai.duplicate_tool_call_conflict")
 		return nil, service.NewOpenAIWSClientCloseError(websocket.StatusPolicyViolation, err.Error(), err)
-	}
-	if n > 0 {
-		log.Info("openai.duplicate_tool_calls_removed", zap.Int("items", n))
 	}
 	return body, nil
 }
