@@ -29,6 +29,8 @@ do
     # these values. An unconfigured Compose deployment must retain the
     # backend defaults instead of silently adopting the examples.
     case "$key" in
+      # The sample opts into 150s. Unconfigured deployments keep the OpenAI default of 0.
+      GATEWAY_OPENAI_RESPONSE_HEADER_TIMEOUT) value=0 ;;
       GATEWAY_MAX_CONNS_PER_HOST) value=1024 ;;
       GATEWAY_MAX_IDLE_CONNS) value=2560 ;;
       GATEWAY_MAX_IDLE_CONNS_PER_HOST) value=120 ;;

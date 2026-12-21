@@ -101,8 +101,18 @@ func tokenInflightEstimate(model string, body []byte) service.InflightEstimateRe
 	}
 }
 
+// Nano Banana 3 has built-in image rates, including 8K, and does not
+// require a separate text token price. Preserve token admission for text models.
+func geminiInflightEstimate(model string, body []byte) service.InflightEstimateRequest {
+	if !service.IsGeminiNanoBanana3Model(model) {
+		return tokenInflightEstimate(model, body)
+	}
+	units := max(1, int(gjson.GetBytes(body, "generationConfig.candidateCount").Int()), int(gjson.GetBytes(body, "generation_config.candidate_count").Int()))
+	return service.InflightEstimateRequest{Model: model, BodyBytes: len(body), Kind: service.InflightEstimateImage, Units: units}
+}
+
 // videoReadInflightEstimate 为服务端多轮 video_read 循环估算在途预留输入（最多 5 轮 + 16 MiB 抽帧预算）。
-// Codex OAuth 转换在每轮转发前都会剥离客户端传入的 max_output_tokens，因此忽略客户端输出上限，统一按配置的默认输出估算。
+// 为防止小额 max_output_tokens 绕过多轮在途预留且兼容回退剥离上限的上游，统一按配置的默认输出估算。
 func videoReadInflightEstimate(model string, body []byte) service.InflightEstimateRequest {
 	var serviceTier, reasoningEffort string
 	if len(body) > 0 {

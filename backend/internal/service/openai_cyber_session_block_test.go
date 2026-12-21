@@ -308,6 +308,20 @@ func TestCyberSessionBlockGroupProtectionWithSiteSettingOff(t *testing.T) {
 	require.Equal(t, explicitKey, svc.FindCyberSessionBlockedForRequest(ctx, key, c, body, "", ""))
 }
 
+func TestGatewayCyberSessionGroupProtection(t *testing.T) {
+	svc := &GatewayService{cache: &comboCacheAndStore{}, settingService: &SettingService{settingRepo: &fakeSettingRepo{vals: map[string]string{SettingKeyCyberSessionBlockEnabled: "false"}}}}
+	ctx := context.Background()
+	enabled := true
+	key := &APIKey{ID: 11, Group: &Group{SecurityProtection: GroupSecurityProtection{CyberSessionBlock: &enabled}}}
+	c, body := newCyberBlockTestCtx(map[string]string{"session_id": "group-claude-test"}, `{}`)
+	id := CyberSessionExplicitBlockKey(key.ID, c, body)
+	require.NotEmpty(t, id)
+	svc.MarkCyberSessionBlocked(ctx, key, CyberSessionBlock{APIKeyID: key.ID, Keys: []string{id}})
+	require.Equal(t, id, svc.FindCyberSessionBlockedForRequest(ctx, key, c, body, "", ""))
+	key.Group.SecurityProtection.CyberSessionBlock = nil
+	require.Empty(t, svc.FindCyberSessionBlockedForRequest(ctx, key, c, body, "", ""))
+}
+
 func TestFindCyberSessionBlockedForRequestUsesScopeForTranscript(t *testing.T) {
 	settingSvc := &SettingService{settingRepo: &fakeSettingRepo{vals: map[string]string{
 		SettingKeyCyberSessionBlockEnabled:    "true",

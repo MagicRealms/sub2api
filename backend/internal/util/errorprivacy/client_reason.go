@@ -18,6 +18,7 @@ const (
 	ModelRequired               ClientReason = "model_required"
 	InvalidStream               ClientReason = "invalid_stream"
 	EndpointNotSupported        ClientReason = "endpoint_not_supported"
+	VideoReadUnavailable        ClientReason = "video_read_unavailable"
 	ToolsRequireResponses       ClientReason = "tools_require_responses"
 	DuplicateToolCall           ClientReason = "duplicate_tool_call_id"
 	InvalidToolContext          ClientReason = "invalid_tool_context"
@@ -79,6 +80,7 @@ var publicErrors = map[ClientReason]publicErrorDetails{
 	ModelRequired:               {message: "缺少有效的模型名称。请填写 model 字段或重新选择模型。", param: "model"},
 	InvalidStream:               {message: "stream 字段格式错误。请使用 true 或 false。", param: "stream"},
 	EndpointNotSupported:        {message: "当前 Key 的分组或模型不支持此接口。请更换分组、模型或使用支持的接口。"},
+	VideoReadUnavailable:        {message: "当前模型服务不支持视频读取。请切换到支持视频读取的模型或分组。"},
 	ToolsRequireResponses:       {message: "所选路由不支持当前工具。请通过 /v1/responses 使用支持这些工具的分组。"},
 	DuplicateToolCall:           {message: "工具调用 ID 重复，请保留对话，核对结果后继续。", param: "input"},
 	InvalidToolContext:          {message: "工具结果缺少对应的调用。请检查 call_id 和对应的 item_reference，或开启新对话。"},

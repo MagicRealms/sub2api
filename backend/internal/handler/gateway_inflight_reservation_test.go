@@ -219,3 +219,20 @@ func TestWebSearch_RejectsWhenInflightExceedsBalance(t *testing.T) {
 	require.Contains(t, w.Body.String(), "balance")
 	require.Equal(t, 1, cache.count(), "rejected request must not leave a reservation behind")
 }
+
+func TestGeminiInflightEstimatePreservesTextAdmission(t *testing.T) {
+	for _, input := range []string{
+		`{"generationConfig":{"candidateCount":3}}`,
+		`{"generation_config":{"candidate_count":3}}`,
+	} {
+		req := geminiInflightEstimate("models/gemini-nano-banana-3-preview", []byte(input))
+		require.Equal(t, service.InflightEstimateImage, req.Kind)
+		require.Equal(t, 3, req.Units)
+		require.Equal(t, len(input), req.BodyBytes)
+	}
+	require.Equal(t, 1, geminiInflightEstimate("gemini-nano-banana-3", nil).Units)
+	body := []byte(`{"generationConfig":{"maxOutputTokens":2048},"response_format":{"type":"image"}}`)
+	for _, model := range []string{"gemini-2.5-flash", "gemini-nano-banana-30", "unpriced"} {
+		require.Equal(t, tokenInflightEstimate(model, body), geminiInflightEstimate(model, body))
+	}
+}

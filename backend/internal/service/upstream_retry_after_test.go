@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/gin-gonic/gin"
@@ -48,6 +49,16 @@ func TestCloudflareProblemRetryAfterBoundedAndExplicit(t *testing.T) {
 	require.Nil(t, upstreamFailoverResponseHeaders(502, nil, []byte(`{"cloudflare_error":true,"retryable":true,"status":502,"retry_after":60}`)))
 }
 
+// Keep the forwarding fixture available to both unit and integration builds.
+type retryAfterAccountRepo struct{ AccountRepository }
+
+func (*retryAfterAccountRepo) SetTempUnschedulable(context.Context, int64, time.Time, string) error {
+	return nil
+}
+func (*retryAfterAccountRepo) SetError(context.Context, int64, string) error {
+	return nil
+}
+
 func TestAnthropicForwardPathsPreserveProblemRetryAfter(t *testing.T) {
 	for _, endpoint := range []string{"messages", "responses", "chat/completions"} {
 		t.Run(endpoint, func(t *testing.T) {
@@ -60,7 +71,11 @@ func TestAnthropicForwardPathsPreserveProblemRetryAfter(t *testing.T) {
 			c.Request = httptest.NewRequest(http.MethodPost, "/v1/"+endpoint, strings.NewReader(string(body)))
 			upstreamBody := `{"cloudflare_error":true,"retryable":true,"status":502,"retry_after":60}`
 			resp := &http.Response{StatusCode: 502, Header: http.Header{"Server": []string{"cloudflare"}, "Content-Type": []string{"application/problem+json"}}, Body: io.NopCloser(strings.NewReader(upstreamBody))}
-			svc := &GatewayService{cfg: rawChatCompletionsTestConfig(), httpUpstream: &anthropicHTTPUpstreamRecorder{resp: resp}, rateLimitService: &RateLimitService{accountRepo: &errorPolicyRepoStub{}, cfg: &config.Config{}}}
+			cfg := &config.Config{Security: config.SecurityConfig{URLAllowlist: config.URLAllowlistConfig{AllowInsecureHTTP: true}}}
+			svc := &GatewayService{
+				cfg: cfg, httpUpstream: &anthropicHTTPUpstreamRecorder{resp: resp},
+				rateLimitService: &RateLimitService{accountRepo: &retryAfterAccountRepo{}, cfg: cfg},
+			}
 			account := &Account{ID: 1, Platform: PlatformAnthropic, Type: AccountTypeAPIKey, Credentials: map[string]any{"api_key": "test", "custom_error_codes_enabled": true, "custom_error_codes": []any{502}}}
 			var result *ForwardResult
 			var err error
