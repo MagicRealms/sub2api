@@ -50,8 +50,9 @@ func normalizeResponsesToolHistory(ctx context.Context, body []byte, log *zap.Lo
 	if len(order) == 0 {
 		return body, 0, nil
 	}
-	conflict := func(reason string) ([]byte, int, error) {
-		log.Warn("openai.duplicate_tool_call_conflict", zap.String("reason", reason), zap.Int("duplicate_ids", len(order)))
+	conflict := func(reason string, details ...zap.Field) ([]byte, int, error) {
+		details = append(details, zap.String("reason", reason), zap.Int("duplicate_ids", len(order)))
+		log.Warn("openai.duplicate_tool_call_conflict", details...)
 		return body, 0, errConflictingToolCall
 	}
 	if root.Get("previous_response_id").String() != "" || root.Get("conversation").Type != gjson.Null ||
@@ -111,6 +112,9 @@ func normalizeResponsesToolHistory(ctx context.Context, body []byte, log *zap.Lo
 	}
 	for _, id := range order {
 		if reason := plan.planID(id, duplicates[id]); reason != "" {
+			if plan.outputConflict != "" {
+				return conflict(reason, zap.String("output_difference", plan.outputConflict), zap.Bool("separated", plan.conflictSeparated))
+			}
 			return conflict(reason)
 		}
 	}
@@ -122,7 +126,8 @@ func normalizeResponsesToolHistory(ctx context.Context, body []byte, log *zap.Lo
 		return body, 0, err
 	}
 	if plan.removed > 0 {
-		log.Info("openai.duplicate_tool_calls_removed", zap.Int("items", plan.removed))
+		log.Info("openai.duplicate_tool_calls_removed", zap.Int("items", plan.removed),
+			zap.Int("separated_outputs", plan.separatedOutputs), zap.Int("equivalent_outputs", plan.equivalentOutputs))
 	}
 	if plan.renamed > 0 {
 		log.Info("openai.duplicate_tool_calls_remapped", zap.Int("pairs", plan.renamed), zap.Int("duplicate_ids", len(order)))

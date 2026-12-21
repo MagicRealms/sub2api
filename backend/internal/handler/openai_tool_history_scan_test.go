@@ -133,7 +133,12 @@ func TestDuplicateToolHistoryUnsafeIsAtomic(t *testing.T) {
 			entries := logs.All()
 			require.Len(t, entries, 1)
 			require.Equal(t, "openai.duplicate_tool_call_conflict", entries[0].Message)
-			require.Equal(t, map[string]any{"reason": tc.reason, "duplicate_ids": int64(2)}, entries[0].ContextMap())
+			want := map[string]any{"reason": tc.reason, "duplicate_ids": int64(2)}
+			if tc.reason == "conflicting_outputs" {
+				want["output_difference"] = "content"
+				want["separated"] = false
+			}
+			require.Equal(t, want, entries[0].ContextMap())
 			_, err = normalizeWSToolHistory(input, zap.NewNop())
 			require.ErrorIs(t, err, errConflictingToolCall)
 		})

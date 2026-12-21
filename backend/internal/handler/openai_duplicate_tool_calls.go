@@ -39,6 +39,8 @@ func historyToolKind(typ string) (kind string, output bool) {
 	return "", false
 }
 
+const toolItemComparisonLimit = 1 << 20
+
 // Match decoded JSON values, preserving number spelling, array order, and the
 // exact contents of strings (including command text and serialized arguments).
 // Duplicate object members are rejected before comparison. Bound the slow path
@@ -47,7 +49,7 @@ func sameToolItem(a, b string) bool {
 	if a == b {
 		return true
 	}
-	if len(a)+len(b) > 1<<20 {
+	if len(a)+len(b) > toolItemComparisonLimit {
 		return false
 	}
 	decode := func(raw string, v *any) error {
@@ -74,11 +76,14 @@ func historyIDKey(id string) string {
 type toolHistoryPlan struct {
 	// Edits refer to input indices, never to a text match in a prompt or output.
 	// The empty string means remove a retransmitted item.
-	edits            map[int]string
-	reserved         map[string]bool
-	references       map[string]bool
-	keptItemIDs      map[string]bool
-	removed, renamed int
+	edits                               map[int]string
+	reserved                            map[string]bool
+	references                          map[string]bool
+	keptItemIDs                         map[string]bool
+	removed, renamed                    int
+	separatedOutputs, equivalentOutputs int
+	outputConflict                      string
+	conflictSeparated                   bool
 }
 
 func (p *toolHistoryPlan) remove(item historyToolItem) {
@@ -139,13 +144,15 @@ func (p *toolHistoryPlan) planID(id string, items []historyToolItem) string {
 		return "linked_reference"
 	}
 	var pending, lastCall, lastOutput *historyToolItem
+	var replay toolOutputReplay
 	var pairs int
 	for i := range items {
 		item := &items[i]
 		if !item.complete() {
 			return "incomplete_item"
 		}
-		if itemID := gjson.Get(item.raw, "id").String(); itemID != "" && p.references[historyIDKey(itemID)] {
+		itemID := gjson.Get(item.raw, "id")
+		if itemID.String() != "" && p.references[historyIDKey(itemID.String())] {
 			return "linked_reference"
 		}
 		if !item.output {
@@ -165,8 +172,19 @@ func (p *toolHistoryPlan) planID(id string, items []historyToolItem) string {
 			if lastOutput == nil {
 				return "orphan_output"
 			}
-			if item.index != items[i-1].index+1 || !sameToolItem(lastOutput.raw, item.raw) {
+			if itemID.Str != "" && p.keptItemIDs[itemID.Str] && itemID.Str != gjson.Get(lastOutput.raw, "id").Str {
+				return "repeated_item_id"
+			}
+			separated := item.index != items[i-1].index+1
+			if detail := replay.difference(lastCall, lastOutput, item); detail != "" {
+				p.outputConflict, p.conflictSeparated = detail, separated
 				return "conflicting_outputs"
+			}
+			if separated {
+				p.separatedOutputs++
+			}
+			if lastOutput.raw != item.raw {
+				p.equivalentOutputs++
 			}
 			p.remove(*item)
 			continue
@@ -203,6 +221,7 @@ func (p *toolHistoryPlan) planID(id string, items []historyToolItem) string {
 			}
 		}
 		lastCall, lastOutput, pending = pending, item, nil
+		replay = toolOutputReplay{}
 	}
 	if pending != nil {
 		return "missing_output"
