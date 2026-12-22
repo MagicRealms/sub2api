@@ -200,7 +200,9 @@ func (h *UsageHandler) List(c *gin.Context) {
 		return
 	}
 
-	response.Paginated(c, adminUsageLogResponses(c, records), result.Total, page, pageSize)
+	data := response.NewPaginatedData(adminUsageLogResponses(c, records), result.Total, page, pageSize)
+	data.TotalIsLowerBound = result.TotalIsLowerBound
+	response.Success(c, data)
 }
 
 func parseUsageListTimeRange(startDateStr, endDateStr, startTimeStr, endTimeStr, userTZ string) (*time.Time, *time.Time, error) {

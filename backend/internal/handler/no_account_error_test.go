@@ -12,7 +12,9 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 
+	"github.com/Wei-Shaw/sub2api/internal/model"
 	"github.com/Wei-Shaw/sub2api/internal/service"
+	"github.com/Wei-Shaw/sub2api/internal/util/errorprivacy"
 )
 
 type fakeDiagnoser struct {
@@ -48,6 +50,90 @@ func newTestGinContextWithRequest() *gin.Context {
 	c := newTestGinContext()
 	c.Request = httptest.NewRequest(http.MethodPost, "/test", nil)
 	return c
+}
+
+func TestCompositeNoAccountRuleKeepsOtherClassifications(t *testing.T) {
+	group := &service.Group{Platform: service.PlatformComposite}
+	apiKey := &service.APIKey{Group: group}
+	status := http.StatusBadRequest
+	message := "No upstream account is currently available for this model."
+	responses := service.NewErrorPassthroughService(&errorPassthroughRepoStub{rules: []*model.ErrorPassthroughRule{
+		{Enabled: true, Priority: 1, MatchMode: model.MatchModeAll, ErrorCodes: []int{503}, ResponseCode: &status},
+		{Enabled: true, Priority: 2, MatchMode: model.MatchModeAll, Keywords: []string{"composite_no_available_accounts"},
+			Platforms: []string{service.PlatformZhipu}, ResponseCode: &status, CustomMessage: &message},
+	}}, nil)
+
+	for _, tt := range []struct {
+		name         string
+		selectionErr error
+		status       int
+		wantRewrite  bool
+	}{
+		{"candidate found in pool", service.ErrNoAvailableAccounts, http.StatusServiceUnavailable, true},
+		{"scheduler lookup failure", fmt.Errorf("account store unavailable"), http.StatusServiceUnavailable, false},
+		{"unsupported model", service.ErrNoAvailableAccounts, http.StatusNotFound, false},
+		{"already classified as rate limited", service.ErrNoAvailableAccounts, http.StatusTooManyRequests, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			c := newTestGinContextWithRequest()
+			ctx := service.WithCompositeCandidatePlatforms(c.Request.Context(), []string{service.PlatformDeepseek, service.PlatformZhipu})
+			c.Request = c.Request.WithContext(ctx)
+			service.BindErrorPassthroughService(c, responses)
+			original := noAccountErrorClassification{Status: tt.status, Message: "default message", RetryAfterSeconds: 30}
+			original.applyRetryAfter(c)
+			got := customizeCompositeNoAccountResponse(c, apiKey, tt.selectionErr, original)
+			if tt.wantRewrite {
+				require.Equal(t, status, got.Status)
+				require.Equal(t, message, got.Message)
+				require.Empty(t, c.Writer.Header().Get("Retry-After"))
+				return
+			}
+			require.Equal(t, original, got)
+		})
+	}
+}
+
+func TestCompositeNoAccountMessageProjection(t *testing.T) {
+	const safe = "当前线路维护中，请稍后再试。"
+	const generic = "暂时没有可用线路。"
+	const diagnostic = "scheduler: backend.invalid account=17"
+	for _, tt := range []struct {
+		name, message, want string
+		passthrough         bool
+	}{
+		{"operator message", safe, safe, false},
+		{"private endpoint", "请联系 https://backend.invalid/v1", generic, false},
+		{"passthrough cannot promote diagnostics", safe, generic, true},
+		{"empty text", " ", generic, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			c := newTestGinContextWithRequest()
+			marker := &errorprivacy.ClientReasonMarker{}
+			ctx := errorprivacy.WithClientReasonMarker(c.Request.Context(), marker)
+			c.Request = c.Request.WithContext(service.WithCompositeCandidatePlatforms(ctx, []string{service.PlatformZhipu}))
+			service.BindErrorPassthroughService(c, service.NewErrorPassthroughService(&errorPassthroughRepoStub{rules: []*model.ErrorPassthroughRule{
+				{Enabled: true, MatchMode: model.MatchModeAll, Keywords: []string{"composite_no_available_accounts"}, Platforms: []string{service.PlatformZhipu}, PassthroughCode: true, PassthroughBody: tt.passthrough, CustomMessage: &tt.message},
+			}}, nil))
+			key := &service.APIKey{Group: &service.Group{Platform: service.PlatformComposite}}
+			cls := noAccountErrorClassification{Status: 503, Message: diagnostic, ClientReason: errorprivacy.NoAvailableRoute}
+			cls = customizeCompositeNoAccountResponse(c, key, service.ErrNoAvailableAccounts, cls)
+			cls.markClientReason(c)
+			lookup := func(_ errorprivacy.ClientReason) string { return generic }
+			body := []byte(`{"error":{"message":"scheduler: backend.invalid account=17","type":"api_error"}}`)
+			projected, changed := errorprivacy.PublicJSONWithMessages(body, false, marker.Load(), lookup)
+			require.True(t, changed)
+			event := errorprivacy.SSEWithMessages([]byte("event: error\ndata: "+string(body)+"\n\n"), false, nil, marker.Load(), lookup)
+			for _, b := range [][]byte{projected, event} {
+				require.Contains(t, string(b), errorprivacy.Site+"："+tt.want)
+				require.NotContains(t, string(b), "backend.invalid")
+				require.NotContains(t, string(b), "account=17")
+			}
+			errorprivacy.MarkRequestReason(c.Request, errorprivacy.NoAvailableRoute)
+			next, _ := errorprivacy.PublicJSONWithMessages(body, false, marker.Load(), lookup)
+			require.Contains(t, string(next), generic)
+			require.NotContains(t, string(next), safe)
+		})
+	}
 }
 
 func TestClassifyNoAccountError_NilDiagnoser_Falls503(t *testing.T) {

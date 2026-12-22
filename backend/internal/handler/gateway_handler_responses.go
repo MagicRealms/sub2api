@@ -286,6 +286,10 @@ func (h *GatewayHandler) Responses(c *gin.Context) {
 				if !cls.ModelNotFound {
 					markOpsRoutingCapacityLimitedIfNoAvailable(c, err)
 				}
+				if !cls.ModelNotFound {
+					cls.Message = "No available accounts: " + err.Error()
+				}
+				cls = customizeCompositeNoAccountResponse(c, schedAPIKey, err, cls)
 				cls.markClientReason(c)
 				h.responsesErrorResponse(c, cls.Status, cls.ErrType, cls.Message)
 				return

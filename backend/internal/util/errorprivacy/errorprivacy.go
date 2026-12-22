@@ -335,6 +335,13 @@ func JSONWithMessages(body []byte, upstream bool, failure ClientFailure, message
 	return result, true
 }
 
+func (failure ClientFailure) customMessage(reason ClientReason, messages MessageLookup) string {
+	if failure.routeMessage != "" && reason == failure.reason {
+		return failure.routeMessage
+	}
+	return messages.message(reason)
+}
+
 func projectError(raw json.RawMessage, upstream bool, failure ClientFailure, messages MessageLookup) json.RawMessage {
 	var fields map[string]json.RawMessage
 	if json.Unmarshal(raw, &fields) != nil || fields == nil {
@@ -343,7 +350,7 @@ func projectError(raw json.RawMessage, upstream bool, failure ClientFailure, mes
 			if reason == "" {
 				reason = upstreamReason(message)
 			}
-			if custom := messages.message(reasonOrGeneric(reason)); custom != "" {
+			if custom := failure.customMessage(reasonOrGeneric(reason), messages); custom != "" {
 				projected, _ := json.Marshal(Site + "：" + custom)
 				return projected
 			}
@@ -361,7 +368,7 @@ func projectErrorDetails(out, fields map[string]json.RawMessage, upstream bool, 
 	if details, known := publicErrors[reason]; known {
 		out["reason"], _ = json.Marshal(reason)
 		message := details.message
-		if custom := messages.message(reason); custom != "" {
+		if custom := failure.customMessage(reason, messages); custom != "" {
 			message = custom
 			out["message_customized"] = json.RawMessage(`true`)
 			if failure.model != "" {

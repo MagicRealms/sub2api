@@ -134,9 +134,10 @@ type clientReasonMarkerKey struct{}
 
 // ClientFailure carries the safe details for one final response.
 type ClientFailure struct {
-	reason    ClientReason
-	model     string
-	sizeLimit int64
+	reason       ClientReason
+	model        string
+	sizeLimit    int64
+	routeMessage string
 }
 
 var publicModelName = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_./:-]{0,127}$`)
@@ -184,6 +185,21 @@ func MarkRequestReason(req *http.Request, reason ClientReason) {
 	if req != nil {
 		MarkClientReason(req.Context(), reason)
 	}
+}
+
+// MarkRouteMessage accepts administrator-defined routing text only. Keep it on
+// this attempt so a discarded route cannot override the final public response.
+func MarkRouteMessage(req *http.Request, reason ClientReason, message string) {
+	if req == nil || (reason != NoAvailableRoute && reason != ServiceBusy) {
+		MarkRequestReason(req, reason)
+		return
+	}
+	normalized, err := NormalizeClientMessage(reason, message)
+	if err != nil || normalized == "" {
+		MarkRequestReason(req, reason)
+		return
+	}
+	markClientFailure(req.Context(), ClientFailure{reason: reason, routeMessage: normalized})
 }
 
 func MarkModelNotFound(req *http.Request, model string) {

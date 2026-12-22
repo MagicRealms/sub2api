@@ -41,6 +41,7 @@ type noAccountErrorClassification struct {
 	RetryAfterSeconds int
 	ClientReason      errorprivacy.ClientReason
 	DisplayModel      string
+	customMessage     bool
 }
 
 func (result noAccountErrorClassification) markClientReason(c *gin.Context) {
@@ -48,7 +49,28 @@ func (result noAccountErrorClassification) markClientReason(c *gin.Context) {
 		errorprivacy.MarkModelNotFound(c.Request, result.DisplayModel)
 		return
 	}
+	if result.customMessage {
+		errorprivacy.MarkRouteMessage(c.Request, result.ClientReason, result.Message)
+		return
+	}
 	errorprivacy.MarkRequestReason(c.Request, result.ClientReason)
+}
+
+func customizeCompositeNoAccountResponse(c *gin.Context, apiKey *service.APIKey, selectionErr error, classification noAccountErrorClassification) noAccountErrorClassification {
+	if apiKey == nil || apiKey.Group == nil || apiKey.Group.Platform != service.PlatformComposite || classification.Status != http.StatusServiceUnavailable {
+		return classification
+	}
+	if selectionErr != nil && !errors.Is(selectionErr, service.ErrNoAvailableAccounts) {
+		return classification
+	}
+
+	previousStatus := classification.Status
+	classification.Status, classification.Message, classification.customMessage = service.ApplyCompositeAccountSelectionErrorRule(c, previousStatus, classification.Message)
+	if classification.Status != previousStatus && classification.RetryAfterSeconds > 0 {
+		c.Writer.Header().Del("Retry-After")
+		classification.applyRetryAfter(c)
+	}
+	return classification
 }
 
 var selectionModelRateLimitedPattern = regexp.MustCompile(`(?:model_rate_limited|rate_limited)=(\d+)`)
