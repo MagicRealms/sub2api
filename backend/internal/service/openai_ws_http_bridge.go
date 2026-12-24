@@ -611,6 +611,9 @@ func (s *OpenAIGatewayService) proxyOpenAIWSHTTPBridgeTurn(
 	}
 
 	turnStart := time.Now()
+	agentHistory, body := s.prepareAgentHistory(ctx, c, account, body)
+	defer agentHistory.close()
+	payloadBytes = len(body)
 	rejectedFieldRetryState := newOpenAIResponsesRejectedFieldRetryState(body)
 	var resp *http.Response
 	for {
@@ -639,8 +642,15 @@ func (s *OpenAIGatewayService) proxyOpenAIWSHTTPBridgeTurn(
 		if !markOpenAICyberPolicyEvent(c, respBody, resp.StatusCode, nil) {
 			MarkOpenAIUpstreamSafetyEvent(c, resp.StatusCode, respBody, resp.Header.Get("x-request-id"))
 		}
+		agentID := rejectedAgentHistoryID(resp.StatusCode, respBody)
+		if next := agentHistory.retry(c, body, agentID, rejectedFieldRetryState); next != nil {
+			body = next
+			payloadBytes = len(body)
+			continue
+		}
 		if resp.StatusCode == http.StatusBadRequest &&
-			extractUpstreamErrorCode(respBody) == openAIWSFallbackReasonInvalidEncryptedContent {
+			extractUpstreamErrorCode(respBody) == openAIWSFallbackReasonInvalidEncryptedContent &&
+			!strings.Contains(strings.ToLower(extractUpstreamErrorMessage(respBody)), "encrypted content for item amsg_") {
 			s.markOpenAIWSInvalidEncryptedContentLineageFromPayload(
 				c, body, "ingress_ws_http_bridge_invalid_encrypted_lineage_mark", account.ID, turn,
 			)

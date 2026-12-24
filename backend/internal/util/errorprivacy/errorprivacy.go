@@ -203,7 +203,7 @@ func UpstreamMessage(message string) string {
 // deterministic 400. Retain any known recovery condition when it is present.
 func RejectedRequestReason(message, code, typ string) ClientReason {
 	switch reason := upstreamReason(message + " " + code + " " + typ); reason {
-	case ContextTooLong, PreviousResponseUnavailable, ContentPolicy, ModelNotFound:
+	case ContextTooLong, PreviousResponseUnavailable, AgentHistoryUnavailable, ContentPolicy, ModelNotFound:
 		return reason
 	default:
 		return InvalidRequest
@@ -230,6 +230,8 @@ func upstreamReason(message string) ClientReason {
 		return ServiceBusy
 	case containsAny(lower, "content_policy", "content policy", "cyber_policy", "safety policy"):
 		return ContentPolicy
+	case strings.Contains(lower, "encrypted content for item amsg_") && strings.Contains(lower, "could not be verified") && strings.Contains(lower, "encrypted content hydration failed"):
+		return AgentHistoryUnavailable
 	case containsAny(lower, "model_not_found", "model not found", "model is not supported", "unsupported model"):
 		return ModelNotFound
 	default:

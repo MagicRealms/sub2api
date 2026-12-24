@@ -196,3 +196,23 @@ func TestSSEErrorCommentsAndMalformedPayloadNeverReflectDiagnostic(t *testing.T)
 		}
 	}
 }
+
+func TestAgentHistoryUnavailable(t *testing.T) {
+	const msg = "request_id: private-example 上游说明：The encrypted content for item amsg_private could not be verified. Reason: encrypted content hydration failed: Encrypted content could not be decrypted or parsed."
+	if reason := RejectedRequestReason(msg, "invalid_request", "invalid_request"); reason != AgentHistoryUnavailable {
+		t.Fatal(reason)
+	}
+	for _, envelope := range []string{
+		`{"error":{"code":"invalid_request","message":"` + msg + `"}}`,
+		`{"type":"error","message":"` + msg + `"}`,
+		`{"type":"response.failed","response":{"error":{"message":"` + msg + `"}}}`,
+	} {
+		b, changed := JSON([]byte(envelope), true)
+		if !changed || !strings.Contains(string(b), "历史协作消息") || containsAny(string(b), "private", "amsg_", "hydration") {
+			t.Fatal(string(b))
+		}
+	}
+	if reason := RejectedRequestReason("could not be verified", "invalid_request", ""); reason != InvalidRequest {
+		t.Fatal(reason)
+	}
+}

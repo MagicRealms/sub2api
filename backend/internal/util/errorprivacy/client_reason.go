@@ -21,6 +21,7 @@ const (
 	VideoReadUnavailable        ClientReason = "video_read_unavailable"
 	ToolsRequireResponses       ClientReason = "tools_require_responses"
 	DuplicateToolCall           ClientReason = "duplicate_tool_call_id"
+	AgentHistoryUnavailable     ClientReason = "agent_history_unavailable"
 	InvalidToolContext          ClientReason = "invalid_tool_context"
 	ContextTooLong              ClientReason = "context_length_exceeded"
 	InvalidPreviousResponseID   ClientReason = "invalid_previous_response_id"
@@ -83,6 +84,7 @@ var publicErrors = map[ClientReason]publicErrorDetails{
 	VideoReadUnavailable:        {message: "当前模型服务不支持视频读取。请切换到支持视频读取的模型或分组。"},
 	ToolsRequireResponses:       {message: "所选路由不支持当前工具。请通过 /v1/responses 使用支持这些工具的分组。"},
 	DuplicateToolCall:           {message: "工具调用 ID 重复，请保留对话，核对结果后继续。", param: "input"},
+	AgentHistoryUnavailable:     {message: "当前线路无法读取部分历史协作消息。请保留对话，补充任务目标和已完成的步骤，或联系管理员恢复原线路。", param: "input"},
 	InvalidToolContext:          {message: "工具结果缺少对应的调用。请检查 call_id 和对应的 item_reference，或开启新对话。"},
 	ContextTooLong:              {message: "对话内容过长。请缩短输入、压缩对话或开启新对话。 (context_length_exceeded: prompt is too long)"},
 	InvalidPreviousResponseID:   {message: "previous_response_id 格式错误。请使用形如 resp_* 的响应 ID。", param: "previous_response_id"},

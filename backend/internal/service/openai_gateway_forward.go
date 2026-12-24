@@ -1174,6 +1174,13 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 	// connection reset that happened before any byte reached the client. The
 	// retry stays on the same account and is invisible to failover accounting.
 	connectionResetRetryUsed := false
+	agentHistory, preparedBody := s.prepareAgentHistory(ctx, c, account, body)
+	defer agentHistory.close()
+	if len(preparedBody) != len(body) {
+		body = preparedBody
+		requestView = newOpenAIRequestView(body)
+		reqBody = nil
+	}
 	rejectedFieldRetryState := openAIResponsesRejectedFieldRetryStateForRequest(c, body)
 	for {
 		// Build upstream request
@@ -1267,12 +1274,24 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 			}
 			respBody = s.redactAgentIdentitySensitiveBody(ctx, account, respBody)
 			resp.Body = io.NopCloser(bytes.NewReader(respBody))
+			agentID := rejectedAgentHistoryID(resp.StatusCode, respBody)
+			if !httpInvalidEncryptedContentRetryTried && agentID != "" {
+				if next := agentHistory.retry(c, body, agentID, rejectedFieldRetryState); next != nil {
+					body = next
+					requestView = newOpenAIRequestView(body)
+					reqBody = nil
+					httpInvalidEncryptedContentRetryTried = true
+					continue
+				}
+			}
 			invalidEncryptedContentError := upstreamCode == "invalid_encrypted_content" ||
 				(upstreamCode == "thinking_signature_invalid" &&
 					strings.Contains(upstreamMsg, "The encrypted content") &&
 					strings.Contains(upstreamMsg, "could not be verified") &&
 					strings.Contains(upstreamMsg, "could not be decrypted or parsed"))
-			if !httpInvalidEncryptedContentRetryTried && resp.StatusCode == http.StatusBadRequest && invalidEncryptedContentError {
+			// A rejected agent message is not evidence of a broken reasoning or compaction item.
+			if !httpInvalidEncryptedContentRetryTried && resp.StatusCode == http.StatusBadRequest && invalidEncryptedContentError &&
+				!strings.Contains(strings.ToLower(upstreamMsg), "encrypted content for item amsg_") {
 				decoded, decodeErr := ensureReqBody()
 				if decodeErr != nil {
 					return nil, decodeErr
