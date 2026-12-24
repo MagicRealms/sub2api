@@ -34,6 +34,15 @@ func TestCustomBalanceGift(t *testing.T) {
 	c := mustCreateAffiliateWithdrawUser(t, client, "gift-third")
 	now := time.Now().UnixNano()
 	name := fmt.Sprintf("圣诞节快乐abc%x", now)
+	// 领取会提交独立事务，结束时仅清理本用例的数据，避免污染后续兑换码分页测试。
+	t.Cleanup(func() {
+		_, err := integrationDB.ExecContext(ctx, "DELETE FROM redeem_codes WHERE used_by IN ($1, $2, $3) OR code = $4", a.ID, b.ID, c.ID, fmt.Sprintf("pay%x", now))
+		require.NoError(t, err)
+		_, err = integrationDB.ExecContext(ctx, "DELETE FROM promo_codes WHERE code IN ($1, $2, $3)", strings.ToUpper(name), strings.ToUpper(name+"reg"), strings.ToUpper(name+"2"))
+		require.NoError(t, err)
+		_, err = integrationDB.ExecContext(ctx, "DELETE FROM users WHERE id IN ($1, $2, $3)", a.ID, b.ID, c.ID)
+		require.NoError(t, err)
+	})
 	create := func(suffix string, gift bool) *service.PromoCode {
 		p, err := promo.Create(ctx, &service.CreatePromoCodeInput{IsGift: gift, Code: " " + name + suffix + " ", BonusAmount: 2.35, MaxUses: 2, Notes: "internal only"})
 		require.NoError(t, err)
