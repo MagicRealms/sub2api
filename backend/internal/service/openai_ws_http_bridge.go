@@ -611,9 +611,12 @@ func (s *OpenAIGatewayService) proxyOpenAIWSHTTPBridgeTurn(
 	}
 
 	turnStart := time.Now()
-	agentHistory, body := s.prepareAgentHistory(ctx, c, account, body)
+	agentHistory, preparedBody := s.prepareAgentHistory(ctx, c, account, body)
 	defer agentHistory.close()
-	payloadBytes = len(body)
+	if len(preparedBody) != len(body) {
+		body = preparedBody
+		payloadBytes = len(body)
+	}
 	rejectedFieldRetryState := newOpenAIResponsesRejectedFieldRetryState(body)
 	var resp *http.Response
 	for {
