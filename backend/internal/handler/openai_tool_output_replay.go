@@ -1,6 +1,11 @@
 package handler
 
-import "github.com/tidwall/gjson"
+import (
+	"strings"
+
+	"github.com/tidwall/gjson"
+	"go.uber.org/zap"
+)
 
 // Only compare surplus results against the last completed pair for this call_id.
 // A new call always consumes its own result, even if a previous execution had
@@ -9,22 +14,23 @@ type toolOutputReplay struct {
 	callName string
 	fields   map[string]gjson.Result
 	metadata map[string]gjson.Result
+	text     replayText
 }
 
 // Return only fixed diagnostic labels. No output, field names supplied by the
 // client, call IDs or metadata values are suitable for logging.
-func (r *toolOutputReplay) difference(call, first, extra *historyToolItem) string {
+func (r *toolOutputReplay) compare(call, first, extra *historyToolItem) (string, replayCompletion) {
 	if first.kind != extra.kind {
-		return "tool_type"
+		return "tool_type", noCompletion
 	}
 	if first.raw == extra.raw {
-		return ""
+		return "", noCompletion
 	}
 	if first.kind != "function_call" && first.kind != "custom_tool_call" {
 		if sameToolItem(first.raw, extra.raw) {
-			return ""
+			return "", noCompletion
 		}
-		return "structured_result"
+		return "structured_result", noCompletion
 	}
 
 	// Cache the first envelope for this pair. A long result can be followed
@@ -35,35 +41,43 @@ func (r *toolOutputReplay) difference(call, first, extra *historyToolItem) strin
 	other := replayOutputFields(extra.raw, r.callName)
 	if r.fields == nil || other.fields == nil {
 		if sameToolItem(first.raw, extra.raw) {
-			return ""
+			return "", noCompletion
 		}
-		return "comparison_limit"
+		return "comparison_limit", noCompletion
 	}
 	if !sameToolItem(r.fields["name"].Raw, other.fields["name"].Raw) {
-		return "tool_name"
+		return "tool_name", noCompletion
 	}
 	if !sameToolItem(r.fields["status"].Raw, other.fields["status"].Raw) {
-		return "status"
-	}
-	left, right := r.fields["output"], other.fields["output"]
-	if left.Raw != right.Raw {
-		x, xok := replayOutputText(left)
-		y, yok := replayOutputText(right)
-		switch {
-		case xok && yok:
-			if x != y {
-				return "content"
-			}
-		case len(left.Raw)+len(right.Raw) > toolItemComparisonLimit:
-			return "comparison_limit"
-		case !sameToolItem(left.Raw, right.Raw):
-			return "content"
-		}
+		return "status", noCompletion
 	}
 	if !sameReplayFields(r.fields, other.fields, true) || !sameReplayFields(r.metadata, other.metadata, false) {
-		return "metadata"
+		return "metadata", noCompletion
 	}
-	return ""
+	left, right := r.fields["output"], other.fields["output"]
+	if left.Raw == right.Raw {
+		return "", noCompletion
+	}
+	if r.text.shape == "" {
+		r.text = replayOutputText(left)
+	}
+	y := replayOutputText(right)
+	if r.text.plain && y.plain {
+		if r.text.value == y.value {
+			return "", noCompletion
+		}
+		if completion := r.completion(call, first, extra, r.text.value, y.value); completion != noCompletion {
+			return "", completion
+		}
+		return "content", noCompletion
+	}
+	if len(left.Raw)+len(right.Raw) > toolItemComparisonLimit {
+		return "comparison_limit", noCompletion
+	}
+	if !sameToolItem(left.Raw, right.Raw) {
+		return "content", noCompletion
+	}
+	return "", noCompletion
 }
 
 func sameReplayFields(a, b map[string]gjson.Result, envelope bool) bool {
@@ -134,26 +148,86 @@ func stripReplayTelemetry(fields map[string]gjson.Result) {
 	}
 }
 
-// A single plain input_text block and the same exact string carry the same
-// result. Never flatten multiple blocks, attachments, annotations or JSON text.
-func replayOutputText(output gjson.Result) (string, bool) {
+type replayText struct {
+	value string
+	shape string
+	plain bool
+}
+
+// Compare exact text, without normalizing whitespace, parsing embedded JSON or
+// inserting separators. Keep the first representation on the wire. A single
+// large block borrows its string. Bound new allocations for multi-part results.
+func replayOutputText(output gjson.Result) replayText {
 	if output.Type == gjson.String {
-		return output.Str, true
+		return replayText{output.Str, "string", true}
 	}
 	if !output.IsArray() {
-		return "", false
+		return replayText{output.Raw, "structured", false}
 	}
-	var text string
-	var found bool
+	var first string
+	var joined strings.Builder
+	count := 0
+	shape := "other_blocks"
 	output.ForEach(func(_, part gjson.Result) bool {
-		if found || !part.IsObject() {
-			found = false
+		if count >= 256 || (count > 0 && len(output.Raw) > toolItemComparisonLimit) {
+			count = 0
+			shape = "block_limit"
+			return false
+		}
+		if !part.IsObject() {
+			count = 0
 			return false
 		}
 		block := replayFields(part)
-		found = len(block) == 2 && block["type"].Str == "input_text" && block["text"].Type == gjson.String
-		text = block["text"].Str
-		return found
+		if len(block) != 2 || block["type"].Str != "input_text" || block["text"].Type != gjson.String {
+			switch block["type"].Str {
+			case "input_image", "input_file", "input_audio":
+				shape = "media_blocks"
+			case "input_text":
+				shape = "decorated_text"
+			}
+			count = 0
+			return false
+		}
+		count++
+		if count == 1 {
+			first = block["text"].Str
+		} else {
+			if count == 2 {
+				joined.WriteString(first)
+			}
+			joined.WriteString(block["text"].Str)
+		}
+		return true
 	})
-	return text, found
+	switch count {
+	case 0:
+		return replayText{output.Raw, shape, false}
+	case 1:
+		return replayText{first, "text_block", true}
+	default:
+		return replayText{joined.String(), "text_blocks", true}
+	}
+}
+
+// Log only bounded classifications and a size difference. Unknown block
+// types, IDs, commands, metadata and the outputs themselves stay private.
+func replayConflictFields(x, y replayText) []zap.Field {
+	relation := "non_text"
+	if x.plain && y.plain {
+		switch {
+		case x.value == "":
+			relation = "first_empty"
+		case y.value == "":
+			relation = "extra_empty"
+		case strings.HasPrefix(y.value, x.value):
+			relation = "first_prefix"
+		case strings.HasPrefix(x.value, y.value):
+			relation = "extra_prefix"
+		default:
+			relation = "different"
+		}
+	}
+	return []zap.Field{zap.String("first_shape", x.shape), zap.String("extra_shape", y.shape),
+		zap.Int("output_bytes_delta", len(y.value)-len(x.value)), zap.String("text_relation", relation)}
 }

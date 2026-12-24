@@ -112,10 +112,7 @@ func normalizeResponsesToolHistory(ctx context.Context, body []byte, log *zap.Lo
 	}
 	for _, id := range order {
 		if reason := plan.planID(id, duplicates[id]); reason != "" {
-			if plan.outputConflict != "" {
-				return conflict(reason, zap.String("output_difference", plan.outputConflict), zap.Bool("separated", plan.conflictSeparated))
-			}
-			return conflict(reason)
+			return conflict(reason, plan.outputConflict...)
 		}
 	}
 	out, err := plan.apply(ctx, body, input)
@@ -126,8 +123,12 @@ func normalizeResponsesToolHistory(ctx context.Context, body []byte, log *zap.Lo
 		return body, 0, err
 	}
 	if plan.removed > 0 {
-		log.Info("openai.duplicate_tool_calls_removed", zap.Int("items", plan.removed),
-			zap.Int("separated_outputs", plan.separatedOutputs), zap.Int("equivalent_outputs", plan.equivalentOutputs))
+		details := []zap.Field{zap.Int("items", plan.removed),
+			zap.Int("separated_outputs", plan.separatedOutputs), zap.Int("equivalent_outputs", plan.equivalentOutputs)}
+		if plan.completedOutputs > 0 {
+			details = append(details, zap.Int("completed_outputs", plan.completedOutputs))
+		}
+		log.Info("openai.duplicate_tool_calls_removed", details...)
 	}
 	if plan.renamed > 0 {
 		log.Info("openai.duplicate_tool_calls_remapped", zap.Int("pairs", plan.renamed), zap.Int("duplicate_ids", len(order)))

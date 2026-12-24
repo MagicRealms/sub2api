@@ -137,6 +137,10 @@ func TestDuplicateToolHistoryUnsafeIsAtomic(t *testing.T) {
 			if tc.reason == "conflicting_outputs" {
 				want["output_difference"] = "content"
 				want["separated"] = false
+				want["first_shape"] = "string"
+				want["extra_shape"] = "string"
+				want["output_bytes_delta"] = int64(len("second call_x") - len("first"))
+				want["text_relation"] = "different"
 			}
 			require.Equal(t, want, entries[0].ContextMap())
 			_, err = normalizeWSToolHistory(input, zap.NewNop())

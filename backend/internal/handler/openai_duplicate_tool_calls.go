@@ -82,8 +82,8 @@ type toolHistoryPlan struct {
 	keptItemIDs                         map[string]bool
 	removed, renamed                    int
 	separatedOutputs, equivalentOutputs int
-	outputConflict                      string
-	conflictSeparated                   bool
+	completedOutputs                    int
+	outputConflict                      []zap.Field
 }
 
 func (p *toolHistoryPlan) remove(item historyToolItem) {
@@ -176,9 +176,33 @@ func (p *toolHistoryPlan) planID(id string, items []historyToolItem) string {
 				return "repeated_item_id"
 			}
 			separated := item.index != items[i-1].index+1
-			if detail := replay.difference(lastCall, lastOutput, item); detail != "" {
-				p.outputConflict, p.conflictSeparated = detail, separated
+			detail, completion := replay.compare(lastCall, lastOutput, item)
+			if detail != "" {
+				p.outputConflict = []zap.Field{zap.String("output_difference", detail), zap.Bool("separated", separated)}
+				if detail == "content" {
+					p.outputConflict = append(p.outputConflict, replayConflictFields(replay.text, replayOutputText(gjson.Get(item.raw, "output")))...)
+				}
 				return "conflicting_outputs"
+			}
+			if completion != noCompletion {
+				// A collapsed, repeated call/result pair no longer owns a
+				// result slot. Never upgrade a different execution in its place.
+				replacement, edited := p.edits[lastOutput.index]
+				if edited && replacement == "" {
+					return "ambiguous_completion"
+				}
+				if completion == useFullResult {
+					if edited {
+						p.edits[item.index] = replacement
+					}
+					p.remove(*lastOutput)
+					lastOutput = item
+					replay = toolOutputReplay{}
+				} else {
+					p.remove(*item)
+				}
+				p.completedOutputs++
+				continue
 			}
 			if separated {
 				p.separatedOutputs++

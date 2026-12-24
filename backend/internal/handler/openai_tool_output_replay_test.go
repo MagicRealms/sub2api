@@ -97,7 +97,11 @@ func TestToolOutputReplayConflictsStayAtomicAndPrivate(t *testing.T) {
 		{"changed", historyOutput, historyNext, "content"},
 		{"whitespace", historyOutput, output(`"first "`), "content"},
 		{"annotations", historyOutput, output(`[{"text":"first","type":"input_text","extra":0}]`), "content"},
-		{"multiple", historyOutput, output(`[{"text":"first","type":"input_text"},{"text":"","type":"input_text"}]`), "content"},
+		{"multiple different", historyOutput, output(`[{"text":"first","type":"input_text"},{"text":" ","type":"input_text"}]`), "content"},
+		{"no inferred separator", output(`"fir\nst"`), output(`[{"text":"fir","type":"input_text"},{"text":"st","type":"input_text"}]`), "content"},
+		{"smuggled annotation", historyOutput, output(`[{"text":"first","type":"input_text"},{"text":"","type":"input_text","annotations":[]}]`), "content"},
+		{"empty array", output(`""`), output(`[]`), "content"},
+		{"unrecognized type", historyOutput, output(`[{"text":"first","type":"sensitive"}]`), "content"},
 		{"attachment", historyOutput, output(`[{"text":"first","type":"input_text"},{"type":"input_image","image_url":"private"}]`), "content"},
 		{"nested", output(`{"timestamp":1}`), output(`{"timestamp":2}`), "content"},
 		{"tool", historyOutput, add(`"name":"other"`), "tool_name"},
@@ -121,9 +125,20 @@ func TestToolOutputReplayConflictsStayAtomicAndPrivate(t *testing.T) {
 			entries := logs.All()
 			require.Len(t, entries, 1)
 			require.Equal(t, "openai.duplicate_tool_call_conflict", entries[0].Message)
+			fields := entries[0].ContextMap()
+			if tc.detail == "content" {
+				for _, key := range []string{"first_shape", "extra_shape"} {
+					require.Contains(t, []string{"string", "text_block", "text_blocks", "structured", "other_blocks", "media_blocks", "decorated_text"}, fields[key])
+					delete(fields, key)
+				}
+				require.Contains(t, []string{"first_prefix", "extra_prefix", "different", "non_text", "first_empty", "extra_empty"}, fields["text_relation"])
+				require.IsType(t, int64(0), fields["output_bytes_delta"])
+				delete(fields, "text_relation")
+				delete(fields, "output_bytes_delta")
+			}
 			require.Equal(t, map[string]any{
 				"reason": "conflicting_outputs", "duplicate_ids": int64(1), "output_difference": tc.detail, "separated": true,
-			}, entries[0].ContextMap())
+			}, fields)
 		})
 	}
 }
