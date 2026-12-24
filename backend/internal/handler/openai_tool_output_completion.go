@@ -23,10 +23,15 @@ const (
 func (r *toolOutputReplay) completion(call, first, extra *historyToolItem, x, y string) replayCompletion {
 	// After stripping transport-only fields, require precisely the type,
 	// call_id and output. An error indicator on either copy vetoes completion.
-	if first.kind != "function_call" || extra.index != first.index+1 ||
-		(r.callName != "exec_command" && r.callName != "write_stdin") ||
-		len(r.fields) != 3 || len(r.metadata) != 0 || len(x)+len(y) > toolItemComparisonLimit ||
-		gjson.Get(call.raw, "status").Str == "failed" || gjson.Get(first.raw, "id").Raw != gjson.Get(extra.raw, "id").Raw {
+	if extra.index != first.index+1 || len(r.fields) != 3 || len(r.metadata) != 0 || len(r.codex) != 0 ||
+		len(x)+len(y) > toolItemComparisonLimit || gjson.Get(call.raw, "status").Str == "failed" {
+		return noCompletion
+	}
+	if codexRecoveryPair(call, first, extra, x, y) {
+		return useFullResult
+	}
+	if first.kind != "function_call" || (r.call.name != "exec_command" && r.call.name != "write_stdin") ||
+		gjson.Get(first.raw, "id").Raw != gjson.Get(extra.raw, "id").Raw {
 		return noCompletion
 	}
 	if codexPreviewOf(x, y) {

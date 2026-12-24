@@ -125,6 +125,9 @@ func normalizeResponsesToolHistory(ctx context.Context, body []byte, log *zap.Lo
 	if plan.removed > 0 {
 		details := []zap.Field{zap.Int("items", plan.removed),
 			zap.Int("separated_outputs", plan.separatedOutputs), zap.Int("equivalent_outputs", plan.equivalentOutputs)}
+		if len(plan.secondReports) > 0 {
+			details = append(details, zap.Int("paired_reports", len(plan.secondReports)))
+		}
 		if plan.completedOutputs > 0 {
 			details = append(details, zap.Int("completed_outputs", plan.completedOutputs))
 		}

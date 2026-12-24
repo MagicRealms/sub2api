@@ -11,10 +11,12 @@ import (
 // A new call always consumes its own result, even if a previous execution had
 // exactly the same output. Never search older pairs for a convenient match.
 type toolOutputReplay struct {
-	callName string
+	call     replayCallContext
 	fields   map[string]gjson.Result
 	metadata map[string]gjson.Result
 	text     replayText
+	codex    map[string]gjson.Result
+	conflict []zap.Field
 }
 
 // Return only fixed diagnostic labels. No output, field names supplied by the
@@ -36,9 +38,9 @@ func (r *toolOutputReplay) compare(call, first, extra *historyToolItem) (string,
 	// Cache the first envelope for this pair. A long result can be followed
 	// by many small replays. Keep output as a raw view, not a decoded tree.
 	if r.fields == nil {
-		*r = replayOutputFields(first.raw, gjson.Get(call.raw, "name").Str)
+		*r = replayOutputFields(first.raw, replayCallFields(call.raw))
 	}
-	other := replayOutputFields(extra.raw, r.callName)
+	other := replayOutputFields(extra.raw, r.call)
 	if r.fields == nil || other.fields == nil {
 		if sameToolItem(first.raw, extra.raw) {
 			return "", noCompletion
@@ -51,17 +53,19 @@ func (r *toolOutputReplay) compare(call, first, extra *historyToolItem) (string,
 	if !sameToolItem(r.fields["status"].Raw, other.fields["status"].Raw) {
 		return "status", noCompletion
 	}
-	if !sameReplayFields(r.fields, other.fields, true) || !sameReplayFields(r.metadata, other.metadata, false) {
-		return "metadata", noCompletion
-	}
+	detail := r.metadataDifference(&other)
 	left, right := r.fields["output"], other.fields["output"]
-	if left.Raw == right.Raw {
+	if detail == "" && left.Raw == right.Raw {
 		return "", noCompletion
 	}
 	if r.text.shape == "" {
 		r.text = replayOutputText(left)
 	}
 	y := replayOutputText(right)
+	if detail != "" {
+		r.conflict = append(replayConflictFields(r.text, y), zap.String("metadata_difference", detail))
+		return "metadata", noCompletion
+	}
 	if r.text.plain && y.plain {
 		if r.text.value == y.value {
 			return "", noCompletion
@@ -69,12 +73,14 @@ func (r *toolOutputReplay) compare(call, first, extra *historyToolItem) (string,
 		if completion := r.completion(call, first, extra, r.text.value, y.value); completion != noCompletion {
 			return "", completion
 		}
+		r.conflict = replayConflictFields(r.text, y)
 		return "content", noCompletion
 	}
 	if len(left.Raw)+len(right.Raw) > toolItemComparisonLimit {
 		return "comparison_limit", noCompletion
 	}
 	if !sameToolItem(left.Raw, right.Raw) {
+		r.conflict = replayConflictFields(r.text, y)
 		return "content", noCompletion
 	}
 	return "", noCompletion
@@ -113,12 +119,12 @@ func replayFields(object gjson.Result) map[string]gjson.Result {
 // Preserve the original item in the request. Ignore only unreferenced item IDs
 // (references are checked separately), redundant name/completion markers and
 // transport telemetry. Unknown fields, error flags and nested output data matter.
-func replayOutputFields(raw, callName string) toolOutputReplay {
+func replayOutputFields(raw string, call replayCallContext) toolOutputReplay {
 	fields := replayFields(gjson.Parse(raw))
 	if fields["id"].Type == gjson.String && fields["id"].Str != "" {
 		delete(fields, "id")
 	}
-	if name := fields["name"]; name.Type == gjson.String && name.Str == callName {
+	if name := fields["name"]; name.Type == gjson.String && name.Str == call.name {
 		delete(fields, "name")
 	}
 	if fields["status"].Str == "completed" {
@@ -134,7 +140,11 @@ func replayOutputFields(raw, callName string) toolOutputReplay {
 	}
 	stripReplayTelemetry(fields)
 	stripReplayTelemetry(metadata)
-	return toolOutputReplay{callName: callName, fields: fields, metadata: metadata}
+	codex, ok := replayCodexFields(fields, call)
+	if !ok {
+		return toolOutputReplay{}
+	}
+	return toolOutputReplay{call: call, fields: fields, metadata: metadata, codex: codex}
 }
 
 func stripReplayTelemetry(fields map[string]gjson.Result) {
@@ -216,6 +226,8 @@ func replayConflictFields(x, y replayText) []zap.Field {
 	relation := "non_text"
 	if x.plain && y.plain {
 		switch {
+		case x.value == y.value:
+			relation = "equal"
 		case x.value == "":
 			relation = "first_empty"
 		case y.value == "":

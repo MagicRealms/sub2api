@@ -126,12 +126,17 @@ func TestToolOutputReplayConflictsStayAtomicAndPrivate(t *testing.T) {
 			require.Len(t, entries, 1)
 			require.Equal(t, "openai.duplicate_tool_call_conflict", entries[0].Message)
 			fields := entries[0].ContextMap()
-			if tc.detail == "content" {
+			if tc.detail == "metadata" {
+				require.Contains(t, []string{"result_metadata", "result_fields"}, fields["metadata_difference"])
+				require.Equal(t, "equal", fields["text_relation"])
+				delete(fields, "metadata_difference")
+			}
+			if tc.detail == "content" || tc.detail == "metadata" {
 				for _, key := range []string{"first_shape", "extra_shape"} {
 					require.Contains(t, []string{"string", "text_block", "text_blocks", "structured", "other_blocks", "media_blocks", "decorated_text"}, fields[key])
 					delete(fields, key)
 				}
-				require.Contains(t, []string{"first_prefix", "extra_prefix", "different", "non_text", "first_empty", "extra_empty"}, fields["text_relation"])
+				require.Contains(t, []string{"equal", "first_prefix", "extra_prefix", "different", "non_text", "first_empty", "extra_empty"}, fields["text_relation"])
 				require.IsType(t, int64(0), fields["output_bytes_delta"])
 				delete(fields, "text_relation")
 				delete(fields, "output_bytes_delta")

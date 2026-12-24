@@ -77,6 +77,7 @@ type toolHistoryPlan struct {
 	// Edits refer to input indices, never to a text match in a prompt or output.
 	// The empty string means remove a retransmitted item.
 	edits                               map[int]string
+	secondReports                       map[int]string
 	reserved                            map[string]bool
 	references                          map[string]bool
 	keptItemIDs                         map[string]bool
@@ -177,11 +178,19 @@ func (p *toolHistoryPlan) planID(id string, items []historyToolItem) string {
 			}
 			separated := item.index != items[i-1].index+1
 			detail, completion := replay.compare(lastCall, lastOutput, item)
+			if detail == "content" && len(items) == 3 && items[0].index == lastCall.index {
+				if raw, ok := replay.orderedReports(lastCall, lastOutput, item); ok {
+					if p.secondReports == nil {
+						p.secondReports = make(map[int]string)
+					}
+					p.secondReports[lastOutput.index] = raw
+					p.remove(*item)
+					continue
+				}
+			}
 			if detail != "" {
 				p.outputConflict = []zap.Field{zap.String("output_difference", detail), zap.Bool("separated", separated)}
-				if detail == "content" {
-					p.outputConflict = append(p.outputConflict, replayConflictFields(replay.text, replayOutputText(gjson.Get(item.raw, "output")))...)
-				}
+				p.outputConflict = append(p.outputConflict, replay.conflict...)
 				return "conflicting_outputs"
 			}
 			if completion != noCompletion {
@@ -259,7 +268,9 @@ func (p *toolHistoryPlan) apply(ctx context.Context, body []byte, input gjson.Re
 	if input.Index <= 0 || input.Index+len(input.Raw) > len(body) {
 		return body, errConflictingToolCall
 	}
-	size := len(body)
+	const block = `{"type":"input_text","text":`
+	// Both strings are already in body. Reserve the array wrappers too.
+	size := len(body) + len(p.secondReports)*(2*len(block)+5)
 	for _, id := range p.edits {
 		size += len(id)
 	}
@@ -281,6 +292,23 @@ func (p *toolHistoryPlan) apply(ctx context.Context, body []byte, input gjson.Re
 			out = append(out, ',')
 		}
 		written = true
+		if second, ok := p.secondReports[index-1]; ok {
+			slot := gjson.Get(item.Raw, "output")
+			if edit || slot.Type != gjson.String || slot.Index <= 0 || slot.Index+len(slot.Raw) > len(item.Raw) {
+				valid = false
+				return false
+			}
+			out = append(out, item.Raw[:slot.Index]...)
+			out = append(out, '[')
+			out = append(out, block...)
+			out = append(out, slot.Raw...)
+			out = append(out, '}', ',')
+			out = append(out, block...)
+			out = append(out, second...)
+			out = append(out, '}', ']')
+			out = append(out, item.Raw[slot.Index+len(slot.Raw):]...)
+			return true
+		}
 		if !edit {
 			out = append(out, item.Raw...)
 			return true
