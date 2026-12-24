@@ -107,7 +107,7 @@ func TestDuplicateToolHistoryUnsafeIsAtomic(t *testing.T) {
 	for _, tc := range []struct{ reason, items string }{
 		{"overlapping_calls", historyCall + "," + strings.Replace(historyCall, "exec", "write", 1) + "," + historyOutput + "," + historyNext},
 		{"overlapping_calls", historyCall + "," + historyTurn + "," + historyPair},
-		{"conflicting_outputs", historyPair + "," + historyNext},
+		{"conflicting_outputs", historyPair + "," + historyTurn + "," + historyNext},
 		{"missing_output", historyPair + "," + historyCall},
 		{"orphan_output", historyOutput + "," + historyPair},
 		{"linked_reference", historyPair + "," + historyPair + `,{"type":"item_reference","id":"fc_x"}`},
@@ -120,37 +120,38 @@ func TestDuplicateToolHistoryUnsafeIsAtomic(t *testing.T) {
 		{"incomplete_item", historyPair + "," + strings.Replace(historyCall, `"name"`, `"status":"in_progress","name"`, 1) + "," + historyNext},
 		{"type_mismatch", historyPair + "," + historyCall + "," + strings.Replace(historyOutput, "function_call", "custom_tool_call", 1)},
 		{"name_mismatch", historyPair + "," + historyCall + "," + strings.Replace(historyNext, `"output"`, `"name":"different","output"`, 1)},
-		{"ambiguous_json", historyPair + "," + historyCall + "," + strings.Replace(historyNext, `"output"`, `"output":"a","output"`, 1)},
 	} {
 		t.Run(tc.reason, func(t *testing.T) {
 			input := historyRequest(otherID, tc.items)
 			before := string(input)
 			core, logs := observer.New(zap.InfoLevel)
 			got, n, err := normalizeResponsesToolHistory(t.Context(), input, zap.New(core))
-			require.ErrorIs(t, err, errConflictingToolCall)
+			require.NoError(t, err)
 			require.Zero(t, n)
 			require.Equal(t, before, string(got))
 			entries := logs.All()
 			require.Len(t, entries, 1)
-			require.Equal(t, "openai.duplicate_tool_call_conflict", entries[0].Message)
+			require.Equal(t, "openai.duplicate_tool_history_passthrough", entries[0].Message)
 			want := map[string]any{"reason": tc.reason, "duplicate_ids": int64(2)}
 			if tc.reason == "conflicting_outputs" {
 				want["output_difference"] = "content"
-				want["separated"] = false
+				want["separated"] = true
 				want["first_shape"] = "string"
 				want["extra_shape"] = "string"
 				want["output_bytes_delta"] = int64(len("second call_x") - len("first"))
 				want["text_relation"] = "different"
 			}
 			require.Equal(t, want, entries[0].ContextMap())
-			_, err = normalizeWSToolHistory(input, zap.NewNop())
-			require.ErrorIs(t, err, errConflictingToolCall)
+			ws, err := normalizeWSToolHistory(input, zap.NewNop())
+			require.NoError(t, err)
+			require.Equal(t, before, string(ws))
 		})
 	}
 	for _, field := range []string{`"conversation":"conv_1"`, `"previous_response_id":"resp_1"`, `"store":true`, `"background":true`} {
 		input := strings.Replace(string(historyRequest(historyPair, historyCall, historyNext)), `"store":false`, field, 1)
-		_, err := normalizeWSToolHistory([]byte(input), zap.NewNop())
-		require.ErrorIs(t, err, errConflictingToolCall)
+		got, err := normalizeWSToolHistory([]byte(input), zap.NewNop())
+		require.NoError(t, err)
+		require.Equal(t, input, string(got))
 	}
 }
 
@@ -185,4 +186,70 @@ func TestDuplicateToolHistoryMemoryBudget(t *testing.T) {
 	_, n, err = normalizeResponsesToolHistory(ctx, historyRequest(historyPair), zap.NewNop())
 	require.NoError(t, err)
 	require.Zero(t, n)
+}
+
+func assertTextReportsPreserved(t *testing.T, input, got []byte) {
+	t.Helper()
+	require.True(t, gjson.ValidBytes(got))
+	src, dst := gjson.GetBytes(input, "input").Array(), gjson.GetBytes(got, "input").Array()
+	require.Len(t, dst, 2)
+	require.Equal(t, src[0].Raw, dst[0].Raw)
+	require.Equal(t, src[0].Get("call_id").Str, dst[1].Get("call_id").Str)
+	parts := dst[1].Get("output").Array()
+	require.Len(t, parts, len(src)-1)
+	for i, part := range parts {
+		require.Equal(t, "input_text", part.Get("type").Str)
+		require.Equal(t, src[i+1].Get("output").Raw, part.Get("text").Raw)
+	}
+}
+
+func TestDuplicateToolHistoryContinuity(t *testing.T) {
+	// Same shape as the reported incident. No real command or result data.
+	first := "aborted"
+	second := strings.Repeat("z", len(first)+12535)
+	for _, kind := range []string{"function_call", "custom_tool_call"} {
+		call := replayExec
+		if kind == "custom_tool_call" {
+			call = `{"type":"custom_tool_call","name":"patch","call_id":"call_x","input":"x"}`
+		}
+		report := func(s string) string { return strings.Replace(replayResult(s), "function_call", kind, 1) }
+		input := historyRequest(call, report(first), report(second))
+		core, logs := observer.New(zap.InfoLevel)
+		original := string(input)
+		got, n, err := normalizeResponsesToolHistory(t.Context(), input, zap.New(core))
+		require.NoError(t, err)
+		require.Equal(t, 1, n)
+		require.Equal(t, original, string(input))
+		assertTextReportsPreserved(t, input, got)
+		require.Len(t, logs.All(), 1)
+		require.Equal(t, "openai.duplicate_tool_calls_removed", logs.All()[0].Message)
+		require.Equal(t, int64(2), logs.All()[0].ContextMap()["report_parts"])
+		require.NotContains(t, fmt.Sprint(logs.All()[0].ContextMap()), first)
+		for _, body := range [][]byte{input, got} {
+			ws, err := normalizeWSToolHistory(body, zap.NewNop())
+			require.NoError(t, err)
+			require.Equal(t, got, ws)
+		}
+		extended, err := normalizeWSToolHistory(historyRequest(call, report(first), report(second), historyTurn), zap.NewNop())
+		require.NoError(t, err)
+		require.Equal(t, gjson.GetBytes(got, "input.1").Raw, gjson.GetBytes(extended, "input.1").Raw)
+		require.Equal(t, historyTurn, gjson.GetBytes(extended, "input.2").Raw)
+	}
+}
+
+func TestDuplicateToolHistoryConsecutiveBlocks(t *testing.T) {
+	first := `{"type":"function_call_output","call_id":"call_x","output":[{"type":"input_text","text":"A"},{"type":"input_text","text":"B"}]}`
+	other := strings.ReplaceAll(historyCall, "call_x", "call_b")
+	result := strings.ReplaceAll(historyOutput, "call_x", "call_b")
+	body := historyRequest(historyTurn, historyCall, other, first, replayResult("C\n\"💬"), replayResult("D"), result, historyTurn)
+	got, n, err := normalizeResponsesToolHistory(t.Context(), body, zap.NewNop())
+	require.NoError(t, err)
+	require.Equal(t, 2, n)
+	require.Equal(t, historyRequest(historyTurn, historyCall, other, strings.Replace(first, "]}", `,{"type":"input_text","text":"C\n\"💬"},{"type":"input_text","text":"D"}]}`, 1), result, historyTurn), got)
+	ctx, release := httputil.WithRequestBodyMemoryBudget(t.Context(), httputil.NewBodyMemoryBudget(1))
+	defer release()
+	original, n, err := normalizeResponsesToolHistory(ctx, body, zap.NewNop())
+	require.ErrorIs(t, err, httputil.ErrRequestBodyMemoryBudget)
+	require.Zero(t, n)
+	require.Equal(t, body, original)
 }

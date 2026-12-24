@@ -81,7 +81,7 @@ func TestToolOutputReplayOnlyMatchesLatestExecution(t *testing.T) {
 	// An old execution has the same ID and text, but the latest result is different.
 	body := historyRequest(historyPair, historyCall, historyNext, historyTurn, historyOutput)
 	got, n, err := normalizeResponsesToolHistory(t.Context(), body, zap.NewNop())
-	require.ErrorIs(t, err, errConflictingToolCall)
+	require.NoError(t, err)
 	require.Zero(t, n)
 	require.Equal(t, body, got)
 }
@@ -119,12 +119,12 @@ func TestToolOutputReplayConflictsStayAtomicAndPrivate(t *testing.T) {
 			before := string(body)
 			core, logs := observer.New(zap.InfoLevel)
 			got, n, err := normalizeResponsesToolHistory(t.Context(), body, zap.New(core))
-			require.ErrorIs(t, err, errConflictingToolCall)
+			require.NoError(t, err)
 			require.Zero(t, n)
 			require.Equal(t, before, string(got))
 			entries := logs.All()
 			require.Len(t, entries, 1)
-			require.Equal(t, "openai.duplicate_tool_call_conflict", entries[0].Message)
+			require.Equal(t, "openai.duplicate_tool_history_passthrough", entries[0].Message)
 			fields := entries[0].ContextMap()
 			if tc.detail == "metadata" {
 				require.Contains(t, []string{"result_metadata", "result_fields"}, fields["metadata_difference"])
@@ -158,8 +158,8 @@ func TestToolOutputReplayPreservesLinkedAndIncompleteHistory(t *testing.T) {
 	} {
 		before := string(body)
 		got, err := normalizeWSToolHistory(body, zap.NewNop())
-		require.ErrorIs(t, err, errConflictingToolCall)
-		require.Nil(t, got)
+		require.NoError(t, err)
+		require.Equal(t, before, string(got))
 		require.Equal(t, before, string(body))
 	}
 }

@@ -1,8 +1,6 @@
 package handler
 
 import (
-	"strings"
-
 	"github.com/google/uuid"
 	"github.com/tidwall/gjson"
 )
@@ -89,53 +87,4 @@ func codexRecoveryPair(call, first, extra *historyToolItem, x, y string) bool {
 	synthetic := prefix + "_" + uuid.NewSHA1(codexSyntheticNamespace, []byte(prefix+":"+source)).String()
 	actual := gjson.Get(extra.raw, "id").Str
 	return gjson.Get(first.raw, "id").Str == synthetic && actual != "" && actual != synthetic
-}
-
-// Two separately stamped observations can share a result slot only when
-// the complete history identifies exactly one call and one turn. Neither
-// observation wins. Keep both original strings in separate content blocks.
-// This path never rewrites linked items, commands, partial results or media.
-func (r *toolOutputReplay) orderedReports(call, first, extra *historyToolItem) (string, bool) {
-	if r.call.turn == "" || len(r.call.turn) > 256 || call.index+1 != first.index || first.index+1 != extra.index ||
-		len(r.fields) != 3 || len(r.metadata) != 0 || len(r.codex) != 0 ||
-		gjson.Get(call.raw, "status").Str == "failed" {
-		return "", false
-	}
-	const meta = codexHistoryMetadata + "."
-	// Do not use an absent or inferred stamp as evidence. Distinct item
-	// IDs and increasing creation times distinguish records from edits.
-	ids := [3]string{}
-	last := 0.0
-	for i, item := range []*historyToolItem{call, first, extra} {
-		if gjson.Get(item.raw, meta+"turn_id").Str != r.call.turn {
-			return "", false
-		}
-		at := gjson.Get(item.raw, meta+"create_time")
-		if at.Type != gjson.Number || !(at.Num > last) {
-			return "", false
-		}
-		last = at.Num
-		ids[i] = gjson.Get(item.raw, "id").Str
-		if ids[i] == "" || len(ids[i]) > 256 {
-			return "", false
-		}
-	}
-	if ids[0] == ids[1] || ids[0] == ids[2] || ids[1] == ids[2] {
-		return "", false
-	}
-	x, y := r.fields["output"], gjson.Get(extra.raw, "output")
-	if x.Type != gjson.String || y.Type != gjson.String || len(x.Raw)+len(y.Raw) > toolItemComparisonLimit ||
-		strings.HasPrefix(x.Str, y.Str) || strings.HasPrefix(y.Str, x.Str) {
-		return "", false
-	}
-	// A pair of process reports may disagree about exit state, execution
-	// identity or cancellation. Only the verified completion path handles it.
-	for _, s := range []string{x.Str, y.Str} {
-		if strings.TrimSpace(s) == "" || strings.HasPrefix(s, "Chunk ID:") || strings.HasPrefix(s, "Exit code:") ||
-			strings.HasPrefix(s, "Wall time:") || strings.HasPrefix(s, "Warning: truncated output") ||
-			strings.HasPrefix(s, "aborted") {
-			return "", false
-		}
-	}
-	return y.Raw, true
 }

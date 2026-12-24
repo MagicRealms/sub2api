@@ -50,17 +50,23 @@ func normalizeResponsesToolHistory(ctx context.Context, body []byte, log *zap.Lo
 	if len(order) == 0 {
 		return body, 0, nil
 	}
-	conflict := func(reason string, details ...zap.Field) ([]byte, int, error) {
+	// A duplicate ID is not a protocol violation on its own. If we cannot
+	// assign every result safely, discard the entire edit plan. The upstream
+	// may know more (in particular for persisted responses). Keep the normal
+	// ownership, moderation, tool-context and billing checks on this request.
+	passthrough := func(reason string, details ...zap.Field) ([]byte, int, error) {
 		details = append(details, zap.String("reason", reason), zap.Int("duplicate_ids", len(order)))
-		log.Warn("openai.duplicate_tool_call_conflict", details...)
-		return body, 0, errConflictingToolCall
+		log.Info("openai.duplicate_tool_history_passthrough", details...)
+		return body, 0, nil
+	}
+	// Duplicate JSON keys can give different parsers different views of the
+	// same request. They are unrelated to reuse of a call_id across items.
+	if !hasUniqueJSONMembers(body) {
+		return body, 0, errAmbiguousToolHistoryJSON
 	}
 	if root.Get("previous_response_id").String() != "" || root.Get("conversation").Type != gjson.Null ||
 		root.Get("store").Bool() || root.Get("background").Bool() {
-		return conflict("external_history")
-	}
-	if !hasUniqueJSONMembers(body) {
-		return conflict("ambiguous_json")
+		return passthrough("external_history")
 	}
 
 	plan := toolHistoryPlan{
@@ -108,25 +114,25 @@ func normalizeResponsesToolHistory(ctx context.Context, body []byte, log *zap.Lo
 		return true
 	})
 	if badReference {
-		return conflict("invalid_reference")
+		return passthrough("invalid_reference")
 	}
 	for _, id := range order {
 		if reason := plan.planID(id, duplicates[id]); reason != "" {
-			return conflict(reason, plan.outputConflict...)
+			return passthrough(reason, plan.outputConflict...)
 		}
 	}
 	out, err := plan.apply(ctx, body, input)
 	if err != nil {
-		if err == errConflictingToolCall {
-			return conflict("invalid_offset")
+		if err == errToolHistoryOffset {
+			return passthrough("invalid_offset")
 		}
 		return body, 0, err
 	}
 	if plan.removed > 0 {
 		details := []zap.Field{zap.Int("items", plan.removed),
 			zap.Int("separated_outputs", plan.separatedOutputs), zap.Int("equivalent_outputs", plan.equivalentOutputs)}
-		if len(plan.secondReports) > 0 {
-			details = append(details, zap.Int("paired_reports", len(plan.secondReports)))
+		if len(plan.reports) > 0 {
+			details = append(details, zap.Int("paired_reports", len(plan.reports)), zap.Int("report_parts", plan.reportParts))
 		}
 		if plan.completedOutputs > 0 {
 			details = append(details, zap.Int("completed_outputs", plan.completedOutputs))

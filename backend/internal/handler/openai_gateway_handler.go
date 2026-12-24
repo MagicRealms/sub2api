@@ -566,7 +566,7 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 		if h.handleForwardRequestBodyMemoryOverload(c, err, streamStarted) {
 			return
 		}
-		errorprivacy.MarkRequestReason(c.Request, errorprivacy.DuplicateToolCall)
+		errorprivacy.MarkRequestReason(c.Request, errorprivacy.InvalidJSON)
 		h.errorResponse(c, http.StatusBadRequest, "invalid_request_error", err.Error())
 		return
 	} else if changedItems > 0 {
@@ -3189,7 +3189,7 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 	}
 	firstMessage, err = normalizeWSToolHistory(firstMessage, reqLog)
 	if err != nil {
-		closeOpenAIClientWSWithMessage(c.Request.Context(), wsConn, coderws.StatusPolicyViolation, errorprivacy.DuplicateToolCall, errConflictingToolCall.Error())
+		closeOpenAIClientWSWithMessage(c.Request.Context(), wsConn, coderws.StatusPolicyViolation, errorprivacy.InvalidJSON, errAmbiguousToolHistoryJSON.Error())
 		return
 	}
 	reqModel := strings.TrimSpace(gjson.GetBytes(firstMessage, "model").String())
@@ -4011,7 +4011,7 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 					var historyErr error
 					retryPayload, historyErr = normalizeWSToolHistory(retryPayload, reqLog)
 					if historyErr != nil {
-						closeOpenAIClientWSWithMessage(c.Request.Context(), wsConn, coderws.StatusPolicyViolation, errorprivacy.DuplicateToolCall, errConflictingToolCall.Error())
+						closeOpenAIClientWSWithMessage(c.Request.Context(), wsConn, coderws.StatusPolicyViolation, errorprivacy.InvalidJSON, errAmbiguousToolHistoryJSON.Error())
 						return
 					}
 				}
@@ -4138,8 +4138,8 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 			reqLog.Warn("openai.websocket_proxy_failed", proxyFailedFields...)
 			if hasClientCloseErr {
 				reason := billingClientReason(closeErr, "")
-				if closeErr.Reason() == errConflictingToolCall.Error() {
-					reason = errorprivacy.DuplicateToolCall
+				if closeErr.Reason() == errAmbiguousToolHistoryJSON.Error() {
+					reason = errorprivacy.InvalidJSON
 				}
 				if reason == "" && closeErr.Reason() == "billing check failed" {
 					reason = errorprivacy.GenericFailure

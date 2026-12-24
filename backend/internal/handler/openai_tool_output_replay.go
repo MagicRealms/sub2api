@@ -204,9 +204,9 @@ func replayOutputText(output gjson.Result) replayText {
 			first = block["text"].Str
 		} else {
 			if count == 2 {
-				joined.WriteString(first)
+				_, _ = joined.WriteString(first)
 			}
-			joined.WriteString(block["text"].Str)
+			_, _ = joined.WriteString(block["text"].Str)
 		}
 		return true
 	})
@@ -242,4 +242,53 @@ func replayConflictFields(x, y replayText) []zap.Field {
 	}
 	return []zap.Field{zap.String("first_shape", x.shape), zap.String("extra_shape", y.shape),
 		zap.Int("output_bytes_delta", len(y.value)-len(x.value)), zap.String("text_relation", relation)}
+}
+
+// A single local call can have several consecutive reports, even without
+// item IDs, timestamps or Codex-specific stamps. Keep the text in wire order
+// under that call. Never infer success, choose the longest output, or create
+// another invocation. Any other call for this ID vetoes grouping.
+func (p *toolHistoryPlan) groupTextReports(call, first *historyToolItem, rest []historyToolItem, replay *toolOutputReplay) bool {
+	if !replay.text.plain || len(rest) >= 256 ||
+		gjson.Get(call.raw, "status").Str == "failed" || replay.fields["status"].Exists() ||
+		(replay.call.namespace != "" && replay.fields["namespace"].Exists()) ||
+		(replay.call.turn != "" && replay.codex["turn_id"].Exists()) {
+		return false
+	}
+	if _, edited := p.edits[first.index]; edited {
+		return false
+	}
+	parts := []string{replay.fields["output"].Raw}
+	for j := range rest {
+		item := &rest[j]
+		if !item.output || item.kind != call.kind || !item.complete() {
+			return false
+		}
+		if id := gjson.Get(item.raw, "id").Str; id != "" && (p.references[historyIDKey(id)] ||
+			(p.keptItemIDs[id] && id != gjson.Get(first.raw, "id").Str)) {
+			return false
+		}
+		other := replayOutputFields(item.raw, replay.call)
+		if other.fields == nil || other.fields["name"].Exists() || other.fields["status"].Exists() ||
+			replay.metadataDifference(&other) != "" {
+			return false
+		}
+		output := other.fields["output"]
+		if !replayOutputText(output).plain {
+			return false
+		}
+		// Identical adjacent retransmissions do not add another report.
+		if output.Raw != parts[len(parts)-1] {
+			parts = append(parts, output.Raw)
+		}
+	}
+	if p.reports == nil {
+		p.reports = make(map[int][]string)
+	}
+	p.reports[first.index] = parts
+	p.reportParts += len(parts)
+	for _, item := range rest {
+		p.remove(item)
+	}
+	return true
 }

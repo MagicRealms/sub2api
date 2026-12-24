@@ -101,23 +101,42 @@ func TestToolOutputReplayUnprovenCompletion(t *testing.T) {
 		input := historyRequest(items)
 		before := string(input)
 		got, n, err := normalizeResponsesToolHistory(t.Context(), input, zap.NewNop())
-		require.ErrorIs(t, err, errConflictingToolCall, "case %d", i)
-		require.Zero(t, n)
-		require.Equal(t, before, string(got))
+		require.NoError(t, err, "case %d", i)
+		require.Equal(t, before, string(input))
+		if n == 0 {
+			require.Equal(t, before, string(got))
+		} else {
+			// If the preview cannot be verified, both reports must survive.
+			// In the one verified preview + full + third report case the
+			// proven preview alone may be discarded.
+			results := gjson.GetBytes(input, "input.#(type==\"function_call_output\")#.output").Array()
+			if len(results) == 3 {
+				require.Equal(t, replayPreview, results[0].Str)
+				require.Equal(t, replayFull, results[1].Str)
+				results = results[1:]
+			}
+			require.Len(t, gjson.GetBytes(got, "input").Array(), 2)
+			require.Equal(t, gjson.GetBytes(input, "input.0").Raw, gjson.GetBytes(got, "input.0").Raw)
+			blocks := gjson.GetBytes(got, "input.1.output").Array()
+			require.Len(t, blocks, len(results))
+			for j, result := range results {
+				require.Equal(t, result.Str, blocks[j].Get("text").Str)
+			}
+		}
 		ws, err := normalizeWSToolHistory(input, zap.NewNop())
-		require.ErrorIs(t, err, errConflictingToolCall)
-		require.Nil(t, ws)
+		require.NoError(t, err)
+		require.Equal(t, got, ws)
 	}
 }
 
 func TestToolOutputReplayPrivateDifference(t *testing.T) {
 	core, logs := observer.New(zap.InfoLevel)
-	input := historyRequest(historyPair, `{"type":"function_call_output","call_id":"call_x","output":[{"type":"input_text","text":"first"},{"type":"input_text","text":"秘密"}]}`)
+	input := historyRequest(historyPair, historyTurn, `{"type":"function_call_output","call_id":"call_x","output":[{"type":"input_text","text":"first"},{"type":"input_text","text":"秘密"}]}`)
 	_, _, err := normalizeResponsesToolHistory(t.Context(), input, zap.New(core))
-	require.ErrorIs(t, err, errConflictingToolCall)
+	require.NoError(t, err)
 	require.Len(t, logs.All(), 1)
 	require.Equal(t, map[string]any{
-		"reason": "conflicting_outputs", "duplicate_ids": int64(1), "output_difference": "content", "separated": false,
+		"reason": "conflicting_outputs", "duplicate_ids": int64(1), "output_difference": "content", "separated": true,
 		"first_shape": "string", "extra_shape": "text_blocks", "output_bytes_delta": int64(6), "text_relation": "first_prefix",
 	}, logs.All()[0].ContextMap())
 }
@@ -145,7 +164,7 @@ func TestToolOutputReplayLimits(t *testing.T) {
 			require.Equal(t, 1, n)
 			require.Equal(t, strings.Repeat("a", length), gjson.GetBytes(got, "input.1.output").Str)
 		} else {
-			require.ErrorIs(t, err, errConflictingToolCall)
+			require.NoError(t, err)
 			require.Zero(t, n)
 			require.Equal(t, input, got)
 		}

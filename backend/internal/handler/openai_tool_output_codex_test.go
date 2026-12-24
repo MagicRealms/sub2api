@@ -62,6 +62,9 @@ func TestToolOutputReplayCodexRecoveredPlaceholder(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, got, ws)
 	}
+	got, err := normalizeWSToolHistory(historyRequest(call, placeholder, result, historyNext), zap.NewNop())
+	require.NoError(t, err)
+	assertTextReportsPreserved(t, historyRequest(call, result, historyNext), got)
 	for _, input := range [][]byte{
 		historyRequest(call, replayResult("aborted"), result),
 		historyRequest(call, strings.Replace(placeholder, "530e", "530f", 1), result),
@@ -73,13 +76,16 @@ func TestToolOutputReplayCodexRecoveredPlaceholder(t *testing.T) {
 		historyRequest(call, placeholder, strings.Replace(result, "private-turn", "elsewhere", 1)),
 		historyRequest(call, placeholder, withReplayFields(replayResult(""), `"id":"result_id"`)),
 		historyRequest(call, placeholder, result, `{"type":"item_reference",`+codexSynthetic+`}`),
-		historyRequest(call, placeholder, result, historyNext),
 	} {
 		before := string(input)
 		got, n, err := normalizeResponsesToolHistory(t.Context(), input, zap.NewNop())
-		require.ErrorIs(t, err, errConflictingToolCall)
-		require.Zero(t, n)
-		require.Equal(t, before, string(got))
+		require.NoError(t, err)
+		if n == 0 {
+			require.Equal(t, before, string(got))
+		} else {
+			// An unverified placeholder cannot replace or erase a report.
+			assertTextReportsPreserved(t, input, got)
+		}
 	}
 }
 
@@ -100,7 +106,7 @@ func TestToolOutputReplayCodexStampMismatch(t *testing.T) {
 		core, logs := observer.New(zap.InfoLevel)
 		body := historyRequest(call, first, withReplayFields(historyNext, fields))
 		got, n, err := normalizeResponsesToolHistory(t.Context(), body, zap.New(core))
-		require.ErrorIs(t, err, errConflictingToolCall)
+		require.NoError(t, err)
 		require.Zero(t, n)
 		require.Equal(t, body, got)
 		require.Len(t, logs.All(), 1)
@@ -111,8 +117,10 @@ func TestToolOutputReplayCodexStampMismatch(t *testing.T) {
 		require.Contains(t, []string{"codex_scope", "codex_turn", "codex_metadata", "result_metadata"}, detail["metadata_difference"])
 		require.NotContains(t, logs.All()[0].Message, "private")
 		for _, output := range []string{historyNext, historyOutput} {
-			_, err := normalizeWSToolHistory(historyRequest(call, first, withReplayFields(output, fields)), zap.NewNop())
-			require.ErrorIs(t, err, errConflictingToolCall)
+			input := historyRequest(call, first, withReplayFields(output, fields))
+			ws, err := normalizeWSToolHistory(input, zap.NewNop())
+			require.NoError(t, err)
+			require.Equal(t, input, ws)
 		}
 	}
 }
@@ -137,26 +145,32 @@ func TestToolOutputReplayCodexOrderedReports(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, got, again)
 	require.Zero(t, n)
-	for _, bad := range [][]byte{
+	for _, input := range [][]byte{
 		historyRequest(historyCall, a, b),
 		historyRequest(call, b, a),
-		historyRequest(call, a, historyTurn, b),
 		historyRequest(call, a, strings.Replace(b, "result_2", "result_1", 1)),
-		historyRequest(call, a, strings.Replace(b, "private-turn", "unrelated", 1)),
 		historyRequest(call, a, strings.Replace(b, "123.375", "123.25", 1)),
 		historyRequest(call, a, strings.Replace(b, "two", "Chunk ID: 000000", 1)),
 		historyRequest(call, a, strings.Replace(b, "two", "Exit code: 1", 1)),
 		historyRequest(call, a, strings.Replace(b, "two", "aborted", 1)),
+		historyRequest(call, a, b, historyNext),
+	} {
+		got, err := normalizeWSToolHistory(input, zap.NewNop())
+		require.NoError(t, err)
+		assertTextReportsPreserved(t, input, got)
+	}
+	for _, bad := range [][]byte{
+		historyRequest(call, a, historyTurn, b),
+		historyRequest(call, a, strings.Replace(b, "private-turn", "unrelated", 1)),
 		historyRequest(call, a, withReplayFields(b, `"status":"failed"`)),
 		historyRequest(call, a, withReplayFields(b, `"exit_code":0`)),
-		historyRequest(call, a, b, historyNext),
 		historyRequest(call, a, b, `{"type":"item_reference","id":"result_2"}`),
 		historyRequest(historyPair, call, a, b),
-		historyRequest(call, a, b, strings.ReplaceAll(historyPair+","+historyNext, "call_x", "call_b")),
+		historyRequest(call, a, b, strings.ReplaceAll(historyPair+","+historyTurn+","+historyNext, "call_x", "call_b")),
 	} {
 		before := string(bad)
 		got, n, err := normalizeResponsesToolHistory(t.Context(), bad, zap.NewNop())
-		require.ErrorIs(t, err, errConflictingToolCall)
+		require.NoError(t, err)
 		require.Zero(t, n)
 		require.Equal(t, before, string(got))
 	}

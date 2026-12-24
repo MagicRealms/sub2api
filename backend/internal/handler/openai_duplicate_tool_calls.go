@@ -16,7 +16,10 @@ import (
 	"go.uber.org/zap"
 )
 
-var errConflictingToolCall = errors.New("conflicting duplicate tool call_id")
+var (
+	errAmbiguousToolHistoryJSON = errors.New("invalid JSON: duplicate or invalid object members in Responses request")
+	errToolHistoryOffset        = errors.New("invalid tool history edit offset")
+)
 
 // A tool call and its output normally share an ID. Only repeated occurrences
 // of the same side of a pair need inspection.
@@ -77,7 +80,8 @@ type toolHistoryPlan struct {
 	// Edits refer to input indices, never to a text match in a prompt or output.
 	// The empty string means remove a retransmitted item.
 	edits                               map[int]string
-	secondReports                       map[int]string
+	reports                             map[int][]string
+	reportParts                         int
 	reserved                            map[string]bool
 	references                          map[string]bool
 	keptItemIDs                         map[string]bool
@@ -178,15 +182,10 @@ func (p *toolHistoryPlan) planID(id string, items []historyToolItem) string {
 			}
 			separated := item.index != items[i-1].index+1
 			detail, completion := replay.compare(lastCall, lastOutput, item)
-			if detail == "content" && len(items) == 3 && items[0].index == lastCall.index {
-				if raw, ok := replay.orderedReports(lastCall, lastOutput, item); ok {
-					if p.secondReports == nil {
-						p.secondReports = make(map[int]string)
-					}
-					p.secondReports[lastOutput.index] = raw
-					p.remove(*item)
-					continue
-				}
+			if detail == "content" && lastCall == &items[0] && items[1].output &&
+				items[len(items)-1].index-items[1].index == len(items)-2 &&
+				p.groupTextReports(lastCall, lastOutput, items[i:], &replay) {
+				return ""
 			}
 			if detail != "" {
 				p.outputConflict = []zap.Field{zap.String("output_difference", detail), zap.Bool("separated", separated)}
@@ -266,11 +265,12 @@ func (p *toolHistoryPlan) planID(id string, items []historyToolItem) string {
 // unaffected items verbatim, including large integers and escaped strings.
 func (p *toolHistoryPlan) apply(ctx context.Context, body []byte, input gjson.Result) ([]byte, error) {
 	if input.Index <= 0 || input.Index+len(input.Raw) > len(body) {
-		return body, errConflictingToolCall
+		return body, errToolHistoryOffset
 	}
 	const block = `{"type":"input_text","text":`
-	// Both strings are already in body. Reserve the array wrappers too.
-	size := len(body) + len(p.secondReports)*(2*len(block)+5)
+	// All report payloads are already in body. Reserve at most one
+	// input_text wrapper, its delimiter and array framing per part.
+	size := len(body) + p.reportParts*(len(block)+4)
 	for _, id := range p.edits {
 		size += len(id)
 	}
@@ -292,20 +292,28 @@ func (p *toolHistoryPlan) apply(ctx context.Context, body []byte, input gjson.Re
 			out = append(out, ',')
 		}
 		written = true
-		if second, ok := p.secondReports[index-1]; ok {
+		if reports := p.reports[index-1]; len(reports) != 0 {
 			slot := gjson.Get(item.Raw, "output")
-			if edit || slot.Type != gjson.String || slot.Index <= 0 || slot.Index+len(slot.Raw) > len(item.Raw) {
+			if edit || slot.Index <= 0 || slot.Index+len(slot.Raw) > len(item.Raw) {
 				valid = false
 				return false
 			}
 			out = append(out, item.Raw[:slot.Index]...)
 			out = append(out, '[')
-			out = append(out, block...)
-			out = append(out, slot.Raw...)
-			out = append(out, '}', ',')
-			out = append(out, block...)
-			out = append(out, second...)
-			out = append(out, '}', ']')
+			for i, raw := range reports {
+				if i != 0 {
+					out = append(out, ',')
+				}
+				if raw[0] == '[' {
+					// Only nonempty arrays of plain input_text are admitted.
+					out = append(out, raw[1:len(raw)-1]...)
+				} else {
+					out = append(out, block...)
+					out = append(out, raw...)
+					out = append(out, '}')
+				}
+			}
+			out = append(out, ']')
 			out = append(out, item.Raw[slot.Index+len(slot.Raw):]...)
 			return true
 		}
@@ -327,7 +335,7 @@ func (p *toolHistoryPlan) apply(ctx context.Context, body []byte, input gjson.Re
 	})
 	if !valid {
 		httputil.ReleaseRequestBodyMemory(ctx, int64(size))
-		return body, errConflictingToolCall
+		return body, errToolHistoryOffset
 	}
 	return append(out, body[input.Index+len(input.Raw)-1:]...), nil
 }

@@ -3,6 +3,7 @@
 package handler
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -28,21 +29,32 @@ func TestDuplicateToolHistory(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, got, ws)
 	}
-	for _, bad := range []string{
-		pair + `,{"type":"function_call_output","call_id":"call_x","output":"b"}]}`,
+	for _, original := range []string{
 		pair + `,{"type":"function_call","call_id":"call_x","arguments":"different"}]}`,
 		pair + "," + pair + `],"previous_response_id":"resp_1"}`,
 		pair + "," + call + `,{"type":"item_reference","id":"fc_z"}]}`,
 		result + "," + result + "]}", result + "," + call + "," + result + "]}",
+	} {
+		body := []byte(prefix + original)
+		got, n, err := normalizeResponsesToolHistory(t.Context(), body, zap.NewNop())
+		require.NoError(t, err)
+		require.Equal(t, body, got)
+		require.Zero(t, n)
+		ws, err := normalizeWSToolHistory(body, zap.NewNop())
+		require.NoError(t, err)
+		require.Equal(t, body, ws)
+	}
+	for _, bad := range []string{
 		pair + "," + pair + `],"input":[]}`,
+		pair + "," + strings.Replace(result, `"output"`, `"output":"other","output"`, 1) + "]}",
 	} {
 		body := []byte(prefix + bad)
 		got, n, err := normalizeResponsesToolHistory(t.Context(), body, zap.NewNop())
-		require.ErrorIs(t, err, errConflictingToolCall)
+		require.ErrorIs(t, err, errAmbiguousToolHistoryJSON)
 		require.Equal(t, body, got)
 		require.Zero(t, n)
 		_, err = normalizeWSToolHistory(body, zap.NewNop())
-		require.ErrorIs(t, err, errConflictingToolCall)
+		require.ErrorIs(t, err, errAmbiguousToolHistoryJSON)
 	}
 	for _, good := range []string{prefix + pair + "]}", `{"input":"call_id call_id"}`, prefix + result + `],"previous_response_id":"resp_continuation"}`, prefix + pair + `,{"type":"message","content":"call_id"}]}`} {
 		got, n, err := normalizeResponsesToolHistory(t.Context(), []byte(good), zap.NewNop())
