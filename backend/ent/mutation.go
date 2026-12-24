@@ -36955,6 +36955,7 @@ type PromoCodeMutation struct {
 	typ                  string
 	id                   *int64
 	code                 *string
+	is_gift              *bool
 	bonus_amount         *float64
 	addbonus_amount      *float64
 	max_uses             *int
@@ -37107,6 +37108,42 @@ func (m *PromoCodeMutation) OldCode(ctx context.Context) (v string, err error) {
 // ResetCode resets all changes to the "code" field.
 func (m *PromoCodeMutation) ResetCode() {
 	m.code = nil
+}
+
+// SetIsGift sets the "is_gift" field.
+func (m *PromoCodeMutation) SetIsGift(b bool) {
+	m.is_gift = &b
+}
+
+// IsGift returns the value of the "is_gift" field in the mutation.
+func (m *PromoCodeMutation) IsGift() (r bool, exists bool) {
+	v := m.is_gift
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldIsGift returns the old "is_gift" field's value of the PromoCode entity.
+// If the PromoCode object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *PromoCodeMutation) OldIsGift(ctx context.Context) (v bool, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldIsGift is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldIsGift requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldIsGift: %w", err)
+	}
+	return oldValue.IsGift, nil
+}
+
+// ResetIsGift resets all changes to the "is_gift" field.
+func (m *PromoCodeMutation) ResetIsGift() {
+	m.is_gift = nil
 }
 
 // SetBonusAmount sets the "bonus_amount" field.
@@ -37571,9 +37608,12 @@ func (m *PromoCodeMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *PromoCodeMutation) Fields() []string {
-	fields := make([]string, 0, 9)
+	fields := make([]string, 0, 10)
 	if m.code != nil {
 		fields = append(fields, promocode.FieldCode)
+	}
+	if m.is_gift != nil {
+		fields = append(fields, promocode.FieldIsGift)
 	}
 	if m.bonus_amount != nil {
 		fields = append(fields, promocode.FieldBonusAmount)
@@ -37609,6 +37649,8 @@ func (m *PromoCodeMutation) Field(name string) (ent.Value, bool) {
 	switch name {
 	case promocode.FieldCode:
 		return m.Code()
+	case promocode.FieldIsGift:
+		return m.IsGift()
 	case promocode.FieldBonusAmount:
 		return m.BonusAmount()
 	case promocode.FieldMaxUses:
@@ -37636,6 +37678,8 @@ func (m *PromoCodeMutation) OldField(ctx context.Context, name string) (ent.Valu
 	switch name {
 	case promocode.FieldCode:
 		return m.OldCode(ctx)
+	case promocode.FieldIsGift:
+		return m.OldIsGift(ctx)
 	case promocode.FieldBonusAmount:
 		return m.OldBonusAmount(ctx)
 	case promocode.FieldMaxUses:
@@ -37667,6 +37711,13 @@ func (m *PromoCodeMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetCode(v)
+		return nil
+	case promocode.FieldIsGift:
+		v, ok := value.(bool)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetIsGift(v)
 		return nil
 	case promocode.FieldBonusAmount:
 		v, ok := value.(float64)
@@ -37829,6 +37880,9 @@ func (m *PromoCodeMutation) ResetField(name string) error {
 	switch name {
 	case promocode.FieldCode:
 		m.ResetCode()
+		return nil
+	case promocode.FieldIsGift:
+		m.ResetIsGift()
 		return nil
 	case promocode.FieldBonusAmount:
 		m.ResetBonusAmount()
@@ -39993,6 +40047,7 @@ type RedeemCodeMutation struct {
 	_type                  *string
 	value                  *float64
 	addvalue               *float64
+	gift_code              *string
 	exclude_from_affiliate *bool
 	status                 *string
 	used_at                *time.Time
@@ -40235,6 +40290,55 @@ func (m *RedeemCodeMutation) AddedValue() (r float64, exists bool) {
 func (m *RedeemCodeMutation) ResetValue() {
 	m.value = nil
 	m.addvalue = nil
+}
+
+// SetGiftCode sets the "gift_code" field.
+func (m *RedeemCodeMutation) SetGiftCode(s string) {
+	m.gift_code = &s
+}
+
+// GiftCode returns the value of the "gift_code" field in the mutation.
+func (m *RedeemCodeMutation) GiftCode() (r string, exists bool) {
+	v := m.gift_code
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldGiftCode returns the old "gift_code" field's value of the RedeemCode entity.
+// If the RedeemCode object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *RedeemCodeMutation) OldGiftCode(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldGiftCode is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldGiftCode requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldGiftCode: %w", err)
+	}
+	return oldValue.GiftCode, nil
+}
+
+// ClearGiftCode clears the value of the "gift_code" field.
+func (m *RedeemCodeMutation) ClearGiftCode() {
+	m.gift_code = nil
+	m.clearedFields[redeemcode.FieldGiftCode] = struct{}{}
+}
+
+// GiftCodeCleared returns if the "gift_code" field was cleared in this mutation.
+func (m *RedeemCodeMutation) GiftCodeCleared() bool {
+	_, ok := m.clearedFields[redeemcode.FieldGiftCode]
+	return ok
+}
+
+// ResetGiftCode resets all changes to the "gift_code" field.
+func (m *RedeemCodeMutation) ResetGiftCode() {
+	m.gift_code = nil
+	delete(m.clearedFields, redeemcode.FieldGiftCode)
 }
 
 // SetExcludeFromAffiliate sets the "exclude_from_affiliate" field.
@@ -40747,7 +40851,7 @@ func (m *RedeemCodeMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *RedeemCodeMutation) Fields() []string {
-	fields := make([]string, 0, 12)
+	fields := make([]string, 0, 13)
 	if m.code != nil {
 		fields = append(fields, redeemcode.FieldCode)
 	}
@@ -40756,6 +40860,9 @@ func (m *RedeemCodeMutation) Fields() []string {
 	}
 	if m.value != nil {
 		fields = append(fields, redeemcode.FieldValue)
+	}
+	if m.gift_code != nil {
+		fields = append(fields, redeemcode.FieldGiftCode)
 	}
 	if m.exclude_from_affiliate != nil {
 		fields = append(fields, redeemcode.FieldExcludeFromAffiliate)
@@ -40798,6 +40905,8 @@ func (m *RedeemCodeMutation) Field(name string) (ent.Value, bool) {
 		return m.GetType()
 	case redeemcode.FieldValue:
 		return m.Value()
+	case redeemcode.FieldGiftCode:
+		return m.GiftCode()
 	case redeemcode.FieldExcludeFromAffiliate:
 		return m.ExcludeFromAffiliate()
 	case redeemcode.FieldStatus:
@@ -40831,6 +40940,8 @@ func (m *RedeemCodeMutation) OldField(ctx context.Context, name string) (ent.Val
 		return m.OldType(ctx)
 	case redeemcode.FieldValue:
 		return m.OldValue(ctx)
+	case redeemcode.FieldGiftCode:
+		return m.OldGiftCode(ctx)
 	case redeemcode.FieldExcludeFromAffiliate:
 		return m.OldExcludeFromAffiliate(ctx)
 	case redeemcode.FieldStatus:
@@ -40878,6 +40989,13 @@ func (m *RedeemCodeMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetValue(v)
+		return nil
+	case redeemcode.FieldGiftCode:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetGiftCode(v)
 		return nil
 	case redeemcode.FieldExcludeFromAffiliate:
 		v, ok := value.(bool)
@@ -40999,6 +41117,9 @@ func (m *RedeemCodeMutation) AddField(name string, value ent.Value) error {
 // mutation.
 func (m *RedeemCodeMutation) ClearedFields() []string {
 	var fields []string
+	if m.FieldCleared(redeemcode.FieldGiftCode) {
+		fields = append(fields, redeemcode.FieldGiftCode)
+	}
 	if m.FieldCleared(redeemcode.FieldUsedBy) {
 		fields = append(fields, redeemcode.FieldUsedBy)
 	}
@@ -41028,6 +41149,9 @@ func (m *RedeemCodeMutation) FieldCleared(name string) bool {
 // error if the field is not defined in the schema.
 func (m *RedeemCodeMutation) ClearField(name string) error {
 	switch name {
+	case redeemcode.FieldGiftCode:
+		m.ClearGiftCode()
+		return nil
 	case redeemcode.FieldUsedBy:
 		m.ClearUsedBy()
 		return nil
@@ -41059,6 +41183,9 @@ func (m *RedeemCodeMutation) ResetField(name string) error {
 		return nil
 	case redeemcode.FieldValue:
 		m.ResetValue()
+		return nil
+	case redeemcode.FieldGiftCode:
+		m.ResetGiftCode()
 		return nil
 	case redeemcode.FieldExcludeFromAffiliate:
 		m.ResetExcludeFromAffiliate()

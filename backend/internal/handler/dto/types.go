@@ -522,6 +522,7 @@ type ProxyAccountSummary struct {
 }
 
 type RedeemCode struct {
+	GiftCode  string     `json:"gift_code,omitempty"`
 	ID        int64      `json:"id"`
 	Code      string     `json:"code"`
 	Type      string     `json:"type"`
@@ -821,8 +822,9 @@ type BulkAssignResult struct {
 	Statuses      map[string]string       `json:"statuses,omitempty"`
 }
 
-// PromoCode 注册优惠码
+// PromoCode 注册优惠码或活动赠送码
 type PromoCode struct {
+	IsGift      bool       `json:"is_gift"`
 	ID          int64      `json:"id"`
 	Code        string     `json:"code"`
 	BonusAmount float64    `json:"bonus_amount"`

@@ -60,6 +60,11 @@ func Code(v string) predicate.PromoCode {
 	return predicate.PromoCode(sql.FieldEQ(FieldCode, v))
 }
 
+// IsGift applies equality check predicate on the "is_gift" field. It's identical to IsGiftEQ.
+func IsGift(v bool) predicate.PromoCode {
+	return predicate.PromoCode(sql.FieldEQ(FieldIsGift, v))
+}
+
 // BonusAmount applies equality check predicate on the "bonus_amount" field. It's identical to BonusAmountEQ.
 func BonusAmount(v float64) predicate.PromoCode {
 	return predicate.PromoCode(sql.FieldEQ(FieldBonusAmount, v))
@@ -163,6 +168,16 @@ func CodeEqualFold(v string) predicate.PromoCode {
 // CodeContainsFold applies the ContainsFold predicate on the "code" field.
 func CodeContainsFold(v string) predicate.PromoCode {
 	return predicate.PromoCode(sql.FieldContainsFold(FieldCode, v))
+}
+
+// IsGiftEQ applies the EQ predicate on the "is_gift" field.
+func IsGiftEQ(v bool) predicate.PromoCode {
+	return predicate.PromoCode(sql.FieldEQ(FieldIsGift, v))
+}
+
+// IsGiftNEQ applies the NEQ predicate on the "is_gift" field.
+func IsGiftNEQ(v bool) predicate.PromoCode {
+	return predicate.PromoCode(sql.FieldNEQ(FieldIsGift, v))
 }
 
 // BonusAmountEQ applies the EQ predicate on the "bonus_amount" field.

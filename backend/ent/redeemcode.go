@@ -25,6 +25,8 @@ type RedeemCode struct {
 	Type string `json:"type,omitempty"`
 	// Value holds the value of the "value" field.
 	Value float64 `json:"value,omitempty"`
+	// GiftCode holds the value of the "gift_code" field.
+	GiftCode string `json:"gift_code,omitempty"`
 	// ExcludeFromAffiliate holds the value of the "exclude_from_affiliate" field.
 	ExcludeFromAffiliate bool `json:"exclude_from_affiliate,omitempty"`
 	// Status holds the value of the "status" field.
@@ -93,7 +95,7 @@ func (*RedeemCode) scanValues(columns []string) ([]any, error) {
 			values[i] = new(sql.NullFloat64)
 		case redeemcode.FieldID, redeemcode.FieldUsedBy, redeemcode.FieldGroupID, redeemcode.FieldValidityDays:
 			values[i] = new(sql.NullInt64)
-		case redeemcode.FieldCode, redeemcode.FieldType, redeemcode.FieldStatus, redeemcode.FieldNotes:
+		case redeemcode.FieldCode, redeemcode.FieldType, redeemcode.FieldGiftCode, redeemcode.FieldStatus, redeemcode.FieldNotes:
 			values[i] = new(sql.NullString)
 		case redeemcode.FieldUsedAt, redeemcode.FieldCreatedAt, redeemcode.FieldExpiresAt:
 			values[i] = new(sql.NullTime)
@@ -135,6 +137,12 @@ func (_m *RedeemCode) assignValues(columns []string, values []any) error {
 				return fmt.Errorf("unexpected type %T for field value", values[i])
 			} else if value.Valid {
 				_m.Value = value.Float64
+			}
+		case redeemcode.FieldGiftCode:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field gift_code", values[i])
+			} else if value.Valid {
+				_m.GiftCode = value.String
 			}
 		case redeemcode.FieldExcludeFromAffiliate:
 			if value, ok := values[i].(*sql.NullBool); !ok {
@@ -249,6 +257,9 @@ func (_m *RedeemCode) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("value=")
 	builder.WriteString(fmt.Sprintf("%v", _m.Value))
+	builder.WriteString(", ")
+	builder.WriteString("gift_code=")
+	builder.WriteString(_m.GiftCode)
 	builder.WriteString(", ")
 	builder.WriteString("exclude_from_affiliate=")
 	builder.WriteString(fmt.Sprintf("%v", _m.ExcludeFromAffiliate))

@@ -141,6 +141,7 @@ type RedeemCodeBatchUpdateResult struct {
 
 // RedeemService 兑换码服务
 type RedeemService struct {
+	promoService         *PromoService
 	redeemRepo           RedeemCodeRepository
 	userRepo             UserRepository
 	redeemUserRepo       RedeemUserAdjustmentRepository
@@ -252,11 +253,11 @@ func (s *RedeemService) GenerateCodes(ctx context.Context, req GenerateCodesRequ
 // It is primarily used by admin integrations that require an external order ID
 // to be mapped to a deterministic redeem code.
 func (s *RedeemService) CreateCode(ctx context.Context, code *RedeemCode) error {
-	if code.ExcludeFromAffiliate && (code.Type != RedeemTypeBalance || code.Value <= 0) {
-		return ErrInvalidAffiliateGiftCode
-	}
 	if code == nil {
 		return errors.New("redeem code is required")
+	}
+	if code.ExcludeFromAffiliate && (code.Type != RedeemTypeBalance || code.Value <= 0) {
+		return ErrInvalidAffiliateGiftCode
 	}
 	code.Code = strings.TrimSpace(code.Code)
 	if code.Code == "" {
@@ -275,6 +276,15 @@ func (s *RedeemService) CreateCode(ctx context.Context, code *RedeemCode) error 
 		return ErrRedeemCodeExpired
 	}
 
+	if s.promoService != nil {
+		promo, err := s.promoService.promoRepo.GetByCode(ctx, code.Code)
+		if err != nil && !errors.Is(err, ErrPromoCodeNotFound) {
+			return err
+		}
+		if promo != nil && promo.IsGift {
+			return ErrPromoCodeExists
+		}
+	}
 	if err := s.redeemRepo.Create(ctx, code); err != nil {
 		return fmt.Errorf("create redeem code: %w", err)
 	}
@@ -416,11 +426,30 @@ func (s *RedeemService) RedeemForAdminFulfillment(ctx context.Context, userID in
 	return s.redeem(ctx, userID, code, bypassRedeemRateLimit, nil)
 }
 
+func (s *RedeemService) redeemGift(ctx context.Context, userID int64, code string) (*RedeemCode, error) {
+	receipt, err := s.promoService.applyCode(ctx, userID, code, true)
+	if errors.Is(err, ErrPromoCodeNotFound) {
+		err = ErrRedeemCodeNotFound
+	}
+	if errors.Is(err, ErrRedeemCodeNotFound) || errors.Is(err, ErrPromoCodeDisabled) || errors.Is(err, ErrPromoCodeExpired) || errors.Is(err, ErrPromoCodeAlreadyUsed) || errors.Is(err, ErrPromoCodeMaxUsed) {
+		s.incrementRedeemErrorCount(ctx, userID)
+	}
+	return receipt, err
+}
+
 func (s *RedeemService) redeem(ctx context.Context, userID int64, code string, rateLimitPolicy redeemRateLimitPolicy, settle func(context.Context) error) (*RedeemCode, error) {
 	if rateLimitPolicy == enforceRedeemRateLimit {
 		if err := s.checkRedeemRateLimit(ctx, userID); err != nil {
 			return nil, err
 		}
+	}
+
+	// 查找兑换码
+	redeemCode, err := s.redeemRepo.GetByCode(ctx, code)
+	// 同一活动允许多人领取，由活动行锁和用户唯一约束串行扣减名额。
+	// 普通兑换码优先，支付与管理员履约不得回退到活动码。
+	if errors.Is(err, ErrRedeemCodeNotFound) && rateLimitPolicy == enforceRedeemRateLimit && s.promoService != nil {
+		return s.redeemGift(ctx, userID, strings.ToUpper(strings.TrimSpace(code)))
 	}
 
 	// 获取分布式锁，防止同一兑换码并发使用
@@ -429,8 +458,6 @@ func (s *RedeemService) redeem(ctx context.Context, userID int64, code string, r
 	}
 	defer s.releaseRedeemLock(ctx, code)
 
-	// 查找兑换码
-	redeemCode, err := s.redeemRepo.GetByCode(ctx, code)
 	if err != nil {
 		if errors.Is(err, ErrRedeemCodeNotFound) {
 			if rateLimitPolicy == enforceRedeemRateLimit {

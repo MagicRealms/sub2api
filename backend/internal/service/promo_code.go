@@ -4,8 +4,9 @@ import (
 	"time"
 )
 
-// PromoCode 注册优惠码
+// PromoCode 注册优惠码或活动赠送码
 type PromoCode struct {
+	IsGift      bool
 	ID          int64
 	Code        string
 	BonusAmount float64
@@ -55,6 +56,7 @@ func (p *PromoCode) IsExpired() bool {
 
 // CreatePromoCodeInput 创建优惠码输入
 type CreatePromoCodeInput struct {
+	IsGift      bool
 	Code        string
 	BonusAmount float64
 	MaxUses     int

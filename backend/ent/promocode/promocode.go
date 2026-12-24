@@ -16,6 +16,8 @@ const (
 	FieldID = "id"
 	// FieldCode holds the string denoting the code field in the database.
 	FieldCode = "code"
+	// FieldIsGift holds the string denoting the is_gift field in the database.
+	FieldIsGift = "is_gift"
 	// FieldBonusAmount holds the string denoting the bonus_amount field in the database.
 	FieldBonusAmount = "bonus_amount"
 	// FieldMaxUses holds the string denoting the max_uses field in the database.
@@ -49,6 +51,7 @@ const (
 var Columns = []string{
 	FieldID,
 	FieldCode,
+	FieldIsGift,
 	FieldBonusAmount,
 	FieldMaxUses,
 	FieldUsedCount,
@@ -72,6 +75,8 @@ func ValidColumn(column string) bool {
 var (
 	// CodeValidator is a validator for the "code" field. It is called by the builders before save.
 	CodeValidator func(string) error
+	// DefaultIsGift holds the default value on creation for the "is_gift" field.
+	DefaultIsGift bool
 	// DefaultBonusAmount holds the default value on creation for the "bonus_amount" field.
 	DefaultBonusAmount float64
 	// DefaultMaxUses holds the default value on creation for the "max_uses" field.
@@ -101,6 +106,11 @@ func ByID(opts ...sql.OrderTermOption) OrderOption {
 // ByCode orders the results by the code field.
 func ByCode(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldCode, opts...).ToFunc()
+}
+
+// ByIsGift orders the results by the is_gift field.
+func ByIsGift(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldIsGift, opts...).ToFunc()
 }
 
 // ByBonusAmount orders the results by the bonus_amount field.

@@ -27,6 +27,7 @@ func NewPromoHandler(promoService *service.PromoService) *PromoHandler {
 
 // CreatePromoCodeRequest represents create promo code request
 type CreatePromoCodeRequest struct {
+	IsGift      bool    `json:"is_gift"`
 	Code        string  `json:"code"`                                  // 可选，为空则自动生成
 	BonusAmount float64 `json:"bonus_amount" binding:"required,min=0"` // 赠送余额
 	MaxUses     int     `json:"max_uses" binding:"min=0"`              // 最大使用次数，0=无限
@@ -102,6 +103,7 @@ func (h *PromoHandler) Create(c *gin.Context) {
 	}
 
 	input := &service.CreatePromoCodeInput{
+		IsGift:      req.IsGift,
 		Code:        req.Code,
 		BonusAmount: req.BonusAmount,
 		MaxUses:     req.MaxUses,

@@ -58,6 +58,20 @@ func (_c *RedeemCodeCreate) SetNillableValue(v *float64) *RedeemCodeCreate {
 	return _c
 }
 
+// SetGiftCode sets the "gift_code" field.
+func (_c *RedeemCodeCreate) SetGiftCode(v string) *RedeemCodeCreate {
+	_c.mutation.SetGiftCode(v)
+	return _c
+}
+
+// SetNillableGiftCode sets the "gift_code" field if the given value is not nil.
+func (_c *RedeemCodeCreate) SetNillableGiftCode(v *string) *RedeemCodeCreate {
+	if v != nil {
+		_c.SetGiftCode(*v)
+	}
+	return _c
+}
+
 // SetExcludeFromAffiliate sets the "exclude_from_affiliate" field.
 func (_c *RedeemCodeCreate) SetExcludeFromAffiliate(v bool) *RedeemCodeCreate {
 	_c.mutation.SetExcludeFromAffiliate(v)
@@ -290,6 +304,11 @@ func (_c *RedeemCodeCreate) check() error {
 	if _, ok := _c.mutation.Value(); !ok {
 		return &ValidationError{Name: "value", err: errors.New(`ent: missing required field "RedeemCode.value"`)}
 	}
+	if v, ok := _c.mutation.GiftCode(); ok {
+		if err := redeemcode.GiftCodeValidator(v); err != nil {
+			return &ValidationError{Name: "gift_code", err: fmt.Errorf(`ent: validator failed for field "RedeemCode.gift_code": %w`, err)}
+		}
+	}
 	if _, ok := _c.mutation.ExcludeFromAffiliate(); !ok {
 		return &ValidationError{Name: "exclude_from_affiliate", err: errors.New(`ent: missing required field "RedeemCode.exclude_from_affiliate"`)}
 	}
@@ -345,6 +364,10 @@ func (_c *RedeemCodeCreate) createSpec() (*RedeemCode, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.Value(); ok {
 		_spec.SetField(redeemcode.FieldValue, field.TypeFloat64, value)
 		_node.Value = value
+	}
+	if value, ok := _c.mutation.GiftCode(); ok {
+		_spec.SetField(redeemcode.FieldGiftCode, field.TypeString, value)
+		_node.GiftCode = value
 	}
 	if value, ok := _c.mutation.ExcludeFromAffiliate(); ok {
 		_spec.SetField(redeemcode.FieldExcludeFromAffiliate, field.TypeBool, value)
@@ -633,6 +656,9 @@ func (u *RedeemCodeUpsert) AddValidityDays(v int) *RedeemCodeUpsert {
 func (u *RedeemCodeUpsertOne) UpdateNewValues() *RedeemCodeUpsertOne {
 	u.create.conflict = append(u.create.conflict, sql.ResolveWithNewValues())
 	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(s *sql.UpdateSet) {
+		if _, exists := u.create.mutation.GiftCode(); exists {
+			s.SetIgnore(redeemcode.FieldGiftCode)
+		}
 		if _, exists := u.create.mutation.ExcludeFromAffiliate(); exists {
 			s.SetIgnore(redeemcode.FieldExcludeFromAffiliate)
 		}
@@ -1035,6 +1061,9 @@ func (u *RedeemCodeUpsertBulk) UpdateNewValues() *RedeemCodeUpsertBulk {
 	u.create.conflict = append(u.create.conflict, sql.ResolveWithNewValues())
 	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(s *sql.UpdateSet) {
 		for _, b := range u.create.builders {
+			if _, exists := b.mutation.GiftCode(); exists {
+				s.SetIgnore(redeemcode.FieldGiftCode)
+			}
 			if _, exists := b.mutation.ExcludeFromAffiliate(); exists {
 				s.SetIgnore(redeemcode.FieldExcludeFromAffiliate)
 			}

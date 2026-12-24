@@ -24,6 +24,7 @@ func NewPromoCodeRepository(client *dbent.Client) service.PromoCodeRepository {
 func (r *promoCodeRepository) Create(ctx context.Context, code *service.PromoCode) error {
 	client := clientFromContext(ctx, r.client)
 	builder := client.PromoCode.Create().
+		SetIsGift(code.IsGift).
 		SetCode(code.Code).
 		SetBonusAmount(code.BonusAmount).
 		SetMaxUses(code.MaxUses).
@@ -36,6 +37,9 @@ func (r *promoCodeRepository) Create(ctx context.Context, code *service.PromoCod
 	}
 
 	created, err := builder.Save(ctx)
+	if dbent.IsConstraintError(err) {
+		return service.ErrPromoCodeExists
+	}
 	if err != nil {
 		return err
 	}
@@ -109,6 +113,9 @@ func (r *promoCodeRepository) Update(ctx context.Context, code *service.PromoCod
 	}
 
 	updated, err := builder.Save(ctx)
+	if dbent.IsConstraintError(err) {
+		return service.ErrPromoCodeExists
+	}
 	if err != nil {
 		if dbent.IsNotFound(err) {
 			return service.ErrPromoCodeNotFound
@@ -122,8 +129,16 @@ func (r *promoCodeRepository) Update(ctx context.Context, code *service.PromoCod
 
 func (r *promoCodeRepository) Delete(ctx context.Context, id int64) error {
 	client := clientFromContext(ctx, r.client)
-	_, err := client.PromoCode.Delete().Where(promocode.IDEQ(id)).Exec(ctx)
-	return err
+	// 与领取共用行锁，已有领取记录的活动只能停用，不能级联删除后重建刷领。
+	n, err := client.PromoCode.Delete().Where(promocode.IDEQ(id),
+		promocode.Or(promocode.IsGiftEQ(false), promocode.UsedCountEQ(0))).Exec(ctx)
+	if err != nil || n > 0 {
+		return err
+	}
+	if _, err := r.GetByID(ctx, id); err != nil {
+		return err
+	}
+	return service.ErrGiftHasClaims
 }
 
 func (r *promoCodeRepository) List(ctx context.Context, params pagination.PaginationParams) ([]service.PromoCode, *pagination.PaginationResult, error) {
@@ -205,7 +220,7 @@ func (r *promoCodeRepository) CreateUsage(ctx context.Context, usage *service.Pr
 }
 
 func (r *promoCodeRepository) GetUsageByPromoCodeAndUser(ctx context.Context, promoCodeID, userID int64) (*service.PromoCodeUsage, error) {
-	m, err := r.client.PromoCodeUsage.Query().
+	m, err := clientFromContext(ctx, r.client).PromoCodeUsage.Query().
 		Where(
 			promocodeusage.PromoCodeIDEQ(promoCodeID),
 			promocodeusage.UserIDEQ(userID),
@@ -259,6 +274,7 @@ func promoCodeEntityToService(m *dbent.PromoCode) *service.PromoCode {
 		return nil
 	}
 	return &service.PromoCode{
+		IsGift:      m.IsGift,
 		ID:          m.ID,
 		Code:        m.Code,
 		BonusAmount: m.BonusAmount,

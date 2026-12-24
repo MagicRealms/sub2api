@@ -2547,6 +2547,7 @@ export interface UserAttributeValuesMap {
 // ==================== Promo Code Types ====================
 
 export interface PromoCode {
+  is_gift: boolean
   id: number
   code: string
   bonus_amount: number
@@ -2569,6 +2570,7 @@ export interface PromoCodeUsage {
 }
 
 export interface CreatePromoCodeRequest {
+  is_gift?: boolean
   code?: string
   bonus_amount: number
   max_uses?: number

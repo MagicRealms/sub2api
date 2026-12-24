@@ -9,6 +9,7 @@ import type { PaginatedResponse, RedeemCodeRequest } from '@/types'
 export interface RedeemHistoryItem {
   id: number
   code: string
+  gift_code?: string
   type: string
   value: number
   status: string

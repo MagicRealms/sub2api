@@ -21,7 +21,7 @@
           />
 
           <!-- Right: Action buttons -->
-          <div class="flex flex-1 flex-wrap items-center justify-end gap-2">
+          <div class="flex w-full flex-wrap items-center justify-end gap-2 sm:w-auto sm:flex-1 sm:basis-auto">
             <button
               @click="loadCodes"
               :disabled="loading"
@@ -30,9 +30,13 @@
             >
               <Icon name="refresh" size="md" :class="loading ? 'animate-spin' : ''" />
             </button>
-            <button @click="showCreateDialog = true" class="btn btn-primary">
+            <button @click="openCreate(false)" class="btn btn-primary">
               <Icon name="plus" size="md" class="mr-1" />
               {{ t('admin.promo.createCode') }}
+            </button>
+            <button @click="openCreate(true)" class="btn btn-secondary">
+              <Icon name="gift" size="md" class="mr-1" />
+              {{ t('admin.promo.createGift') }}
             </button>
           </div>
         </div>
@@ -74,6 +78,12 @@
             </div>
           </template>
 
+          <template #cell-is_gift="{ value }">
+            <span class="badge" :class="value ? 'badge-success' : 'badge-gray'">
+              {{ value ? t('admin.promo.gift') : t('admin.promo.registration') }}
+            </span>
+          </template>
+
           <template #cell-bonus_amount="{ value }">
             <span class="text-sm font-medium text-gray-900 dark:text-white">
               ${{ value.toFixed(2) }}
@@ -112,6 +122,7 @@
           <template #cell-actions="{ row }">
             <div class="flex items-center space-x-1">
               <button
+                v-if="!row.is_gift"
                 @click="copyRegisterLink(row)"
                 class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-green-50 hover:text-green-600 dark:hover:bg-green-900/20 dark:hover:text-green-400"
                 :title="t('admin.promo.copyRegisterLink')"
@@ -133,6 +144,7 @@
                 <Icon name="edit" size="sm" />
               </button>
               <button
+                v-if="!row.is_gift || row.used_count === 0"
                 @click="handleDelete(row)"
                 class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-900/20 dark:hover:text-red-400"
                 :title="t('common.delete')"
@@ -159,21 +171,26 @@
     <!-- Create Dialog -->
     <BaseDialog
       :show="showCreateDialog"
-      :title="t('admin.promo.createCode')"
+      :title="creatingGift ? t('admin.promo.createGift') : t('admin.promo.createCode')"
       width="normal"
       @close="showCreateDialog = false"
     >
       <form id="create-promo-form" @submit.prevent="handleCreate" class="space-y-4">
         <div>
-          <label class="input-label">
-            {{ t('admin.promo.code') }}
-            <span class="ml-1 text-xs font-normal text-gray-400">({{ t('admin.promo.autoGenerate') }})</span>
+          <p v-if="creatingGift" class="mb-4 rounded-lg bg-primary-50 p-3 text-sm text-primary-800 dark:bg-primary-900/25 dark:text-primary-200">
+            {{ t('admin.promo.giftHint') }}
+          </p>
+          <label class="input-label" for="new-promo-code">
+            {{ creatingGift ? t('admin.promo.giftCode') : t('admin.promo.code') }}
+            <span v-if="!creatingGift" class="ml-1 text-xs font-normal text-gray-400">({{ t('admin.promo.autoGenerate') }})</span>
           </label>
           <input
+            id="new-promo-code"
             v-model="createForm.code"
+            :required="creatingGift"
             type="text"
             class="input font-mono uppercase"
-            :placeholder="t('admin.promo.codePlaceholder')"
+            :placeholder="creatingGift ? t('admin.promo.giftPlaceholder') : t('admin.promo.codePlaceholder')"
           />
         </div>
         <div>
@@ -182,7 +199,7 @@
             v-model.number="createForm.bonus_amount"
             type="number"
             step="0.01"
-            min="0"
+            :min="creatingGift ? 0.01 : 0"
             required
             class="input"
           />
@@ -194,10 +211,16 @@
           </label>
           <input
             v-model.number="createForm.max_uses"
+            :required="creatingGift"
             type="number"
             min="0"
             class="input"
           />
+          <p v-if="creatingGift" class="input-hint">
+            {{ createForm.max_uses > 0
+              ? t('admin.promo.giftBudget', { amount: (createForm.bonus_amount * createForm.max_uses).toFixed(2) })
+              : t('admin.promo.giftUnlimited') }}
+          </p>
         </div>
         <div>
           <label class="input-label">
@@ -238,15 +261,16 @@
     <!-- Edit Dialog -->
     <BaseDialog
       :show="showEditDialog"
-      :title="t('admin.promo.editCode')"
+      :title="editingCode?.is_gift ? t('admin.promo.editGift') : t('admin.promo.editCode')"
       width="normal"
       @close="closeEditDialog"
     >
       <form id="edit-promo-form" @submit.prevent="handleUpdate" class="space-y-4">
         <div>
-          <label class="input-label">{{ t('admin.promo.code') }}</label>
+          <label class="input-label">{{ editingCode?.is_gift ? t('admin.promo.giftCode') : t('admin.promo.code') }}</label>
           <input
             v-model="editForm.code"
+            :readonly="editingCode?.is_gift"
             type="text"
             class="input font-mono uppercase"
           />
@@ -257,7 +281,7 @@
             v-model.number="editForm.bonus_amount"
             type="number"
             step="0.01"
-            min="0"
+            :min="editingCode?.is_gift ? 0.01 : 0"
             required
             class="input"
           />
@@ -269,6 +293,7 @@
           </label>
           <input
             v-model.number="editForm.max_uses"
+            :required="editingCode?.is_gift"
             type="number"
             min="0"
             class="input"
@@ -374,8 +399,8 @@
     <!-- Delete Confirmation Dialog -->
     <ConfirmDialog
       :show="showDeleteDialog"
-      :title="t('admin.promo.deleteCode')"
-      :message="t('admin.promo.deleteCodeConfirm')"
+      :title="deletingCode?.is_gift ? t('admin.promo.deleteGift') : t('admin.promo.deleteCode')"
+      :message="deletingCode?.is_gift ? t('admin.promo.deleteGiftConfirm') : t('admin.promo.deleteCodeConfirm')"
       :confirm-text="t('common.delete')"
       :cancel-text="t('common.cancel')"
       danger
@@ -432,6 +457,7 @@ const sortState = reactive({
 
 // Dialogs
 const showCreateDialog = ref(false)
+const creatingGift = ref(false)
 const showEditDialog = ref(false)
 const showDeleteDialog = ref(false)
 const showUsagesDialog = ref(false)
@@ -479,6 +505,7 @@ const statusOptions = computed(() => [
 
 const columns = computed<Column[]>(() => [
   { key: 'code', label: t('admin.promo.columns.code') },
+  { key: 'is_gift', label: t('admin.promo.purpose') },
   { key: 'bonus_amount', label: t('admin.promo.columns.bonusAmount'), sortable: true },
   { key: 'usage', label: t('admin.promo.columns.usage') },
   { key: 'status', label: t('admin.promo.columns.status'), sortable: true },
@@ -592,22 +619,45 @@ const copyToClipboard = async (text: string) => {
 }
 
 // Create
+const openCreate = (gift: boolean) => {
+  resetCreateForm()
+  creatingGift.value = gift
+  showCreateDialog.value = true
+}
+
+const promoError = (error: { reason?: string }, fallback: string) => {
+  switch (error?.reason) {
+    case 'PROMO_CODE_EXISTS': return t('admin.promo.codeExists')
+    case 'GIFT_CODE_INVALID': return t('admin.promo.invalidGift')
+    case 'GIFT_AMOUNT_INVALID': return t('admin.promo.invalidAmount')
+    case 'GIFT_HAS_CLAIMS': return t('admin.promo.hasClaims')
+    default: return fallback
+  }
+}
+
 const handleCreate = async () => {
+  const code = createForm.code.trim()
+  if (creatingGift.value && (!code || Array.from(code).length > 32)) {
+    appStore.showError(t('admin.promo.invalidGift'))
+    return
+  }
   creating.value = true
   try {
     await adminAPI.promo.create({
-      code: createForm.code || undefined,
+      code: code || undefined,
+      is_gift: creatingGift.value,
       bonus_amount: createForm.bonus_amount,
       max_uses: createForm.max_uses,
       expires_at: createForm.expires_at_str ? Math.floor(new Date(createForm.expires_at_str).getTime() / 1000) : undefined,
       notes: createForm.notes || undefined
     })
-    appStore.showSuccess(t('admin.promo.codeCreated'))
+    appStore.showSuccess(creatingGift.value ? t('admin.promo.giftCreated') : t('admin.promo.codeCreated'))
+    pagination.page = 1
     showCreateDialog.value = false
     resetCreateForm()
     loadCodes()
   } catch (error: any) {
-    appStore.showError(error.response?.data?.detail || t('admin.promo.failedToCreate'))
+    appStore.showError(promoError(error, t('admin.promo.failedToCreate')))
   } finally {
     creating.value = false
   }
@@ -653,11 +703,11 @@ const handleUpdate = async () => {
       expires_at: editForm.expires_at_str ? Math.floor(new Date(editForm.expires_at_str).getTime() / 1000) : 0,
       notes: editForm.notes
     })
-    appStore.showSuccess(t('admin.promo.codeUpdated'))
+    appStore.showSuccess(editingCode.value.is_gift ? t('admin.promo.giftUpdated') : t('admin.promo.codeUpdated'))
     closeEditDialog()
     loadCodes()
   } catch (error: any) {
-    appStore.showError(error.response?.data?.detail || t('admin.promo.failedToUpdate'))
+    appStore.showError(promoError(error, t('admin.promo.failedToUpdate')))
   } finally {
     updating.value = false
   }
@@ -694,12 +744,12 @@ const confirmDelete = async () => {
 
   try {
     await adminAPI.promo.delete(deletingCode.value.id)
-    appStore.showSuccess(t('admin.promo.codeDeleted'))
+    appStore.showSuccess(deletingCode.value.is_gift ? t('admin.promo.giftDeleted') : t('admin.promo.codeDeleted'))
     showDeleteDialog.value = false
     deletingCode.value = null
     loadCodes()
   } catch (error: any) {
-    appStore.showError(error.response?.data?.detail || t('admin.promo.failedToDelete'))
+    appStore.showError(promoError(error, t('admin.promo.failedToDelete')))
   }
 }
 

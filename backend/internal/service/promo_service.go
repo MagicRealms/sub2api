@@ -5,15 +5,24 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
+	"math"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	dbent "github.com/Wei-Shaw/sub2api/ent"
+	"github.com/Wei-Shaw/sub2api/ent/redeemcode"
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/pagination"
 )
 
 var (
+	ErrPromoCodeExists      = infraerrors.Conflict("PROMO_CODE_EXISTS", "code is already in use")
+	ErrGiftCodeInvalid      = infraerrors.BadRequest("GIFT_CODE_INVALID", "enter a gift code of 1 to 32 characters")
+	ErrGiftAmountInvalid    = infraerrors.BadRequest("GIFT_AMOUNT_INVALID", "enter a positive gift amount with at most two decimal places")
+	ErrGiftHasClaims        = infraerrors.Conflict("GIFT_HAS_CLAIMS", "disable a gift with claims instead of deleting it")
+	ErrGiftCodeImmutable    = infraerrors.BadRequest("GIFT_CODE_IMMUTABLE", "gift code cannot be renamed")
 	ErrPromoCodeNotFound    = infraerrors.NotFound("PROMO_CODE_NOT_FOUND", "promo code not found")
 	ErrPromoCodeExpired     = infraerrors.BadRequest("PROMO_CODE_EXPIRED", "promo code has expired")
 	ErrPromoCodeDisabled    = infraerrors.BadRequest("PROMO_CODE_DISABLED", "promo code is disabled")
@@ -24,6 +33,7 @@ var (
 
 // PromoService 优惠码服务
 type PromoService struct {
+	redeemRepo           RedeemCodeRepository
 	promoRepo            PromoCodeRepository
 	userRepo             UserRepository
 	billingCacheService  *BillingCacheService
@@ -38,8 +48,10 @@ func NewPromoService(
 	billingCacheService *BillingCacheService,
 	entClient *dbent.Client,
 	authCacheInvalidator APIKeyAuthCacheInvalidator,
+	redeemRepo RedeemCodeRepository,
 ) *PromoService {
 	return &PromoService{
+		redeemRepo:           redeemRepo,
 		promoRepo:            promoRepo,
 		userRepo:             userRepo,
 		billingCacheService:  billingCacheService,
@@ -62,6 +74,9 @@ func (s *PromoService) ValidatePromoCode(ctx context.Context, code string) (*Pro
 		return nil, err
 	}
 
+	if promoCode.IsGift {
+		return nil, ErrPromoCodeNotFound
+	}
 	if err := s.validatePromoCodeStatus(promoCode); err != nil {
 		return nil, err
 	}
@@ -94,10 +109,15 @@ func (s *PromoService) ApplyPromoCode(ctx context.Context, userID int64, code st
 		return nil
 	}
 
+	_, err := s.applyCode(ctx, userID, code, false)
+	return err
+}
+
+func (s *PromoService) applyCode(ctx context.Context, userID int64, code string, gift bool) (*RedeemCode, error) {
 	// 开启事务
 	tx, err := s.entClient.Tx(ctx)
 	if err != nil {
-		return fmt.Errorf("begin transaction: %w", err)
+		return nil, fmt.Errorf("begin transaction: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
 
@@ -106,29 +126,27 @@ func (s *PromoService) ApplyPromoCode(ctx context.Context, userID int64, code st
 	// 在事务中获取并锁定优惠码记录（FOR UPDATE）
 	promoCode, err := s.promoRepo.GetByCodeForUpdate(txCtx, code)
 	if err != nil {
-		return err
+		return nil, err
+	}
+
+	// 注册、OAuth 和登录兑换都在锁内重新核对用途，避免预检后被删除重建。
+	if promoCode.IsGift != gift {
+		return nil, ErrPromoCodeNotFound
+	}
+	// 在事务中检查用户是否已使用过此优惠码
+	existing, err := s.promoRepo.GetUsageByPromoCodeAndUser(txCtx, promoCode.ID, userID)
+	if err != nil {
+		return nil, fmt.Errorf("check existing usage: %w", err)
+	}
+	if existing != nil {
+		return nil, ErrPromoCodeAlreadyUsed
 	}
 
 	// 在事务中验证优惠码状态
 	if err := s.validatePromoCodeStatus(promoCode); err != nil {
-		return err
+		return nil, err
 	}
 
-	// 在事务中检查用户是否已使用过此优惠码
-	existing, err := s.promoRepo.GetUsageByPromoCodeAndUser(txCtx, promoCode.ID, userID)
-	if err != nil {
-		return fmt.Errorf("check existing usage: %w", err)
-	}
-	if existing != nil {
-		return ErrPromoCodeAlreadyUsed
-	}
-
-	// 增加用户余额
-	if err := s.userRepo.UpdateBalance(txCtx, userID, promoCode.BonusAmount); err != nil {
-		return fmt.Errorf("update user balance: %w", err)
-	}
-
-	// 创建使用记录
 	usage := &PromoCodeUsage{
 		PromoCodeID: promoCode.ID,
 		UserID:      userID,
@@ -136,16 +154,29 @@ func (s *PromoService) ApplyPromoCode(ctx context.Context, userID int64, code st
 		UsedAt:      time.Now(),
 	}
 	if err := s.promoRepo.CreateUsage(txCtx, usage); err != nil {
-		return fmt.Errorf("create usage record: %w", err)
+		return nil, fmt.Errorf("create usage record: %w", err)
+	}
+
+	var receipt *RedeemCode
+	if gift {
+		if err := validateGift(promoCode); err != nil {
+			return nil, err
+		}
+		receipt, err = s.creditGift(txCtx, tx, promoCode, usage)
+		if err != nil {
+			return nil, err
+		}
+	} else if err := s.userRepo.UpdateBalance(txCtx, userID, promoCode.BonusAmount); err != nil {
+		return nil, fmt.Errorf("update user balance: %w", err)
 	}
 
 	// 增加使用次数
 	if err := s.promoRepo.IncrementUsedCount(txCtx, promoCode.ID); err != nil {
-		return fmt.Errorf("increment used count: %w", err)
+		return nil, fmt.Errorf("increment used count: %w", err)
 	}
 
 	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("commit transaction: %w", err)
+		return nil, fmt.Errorf("commit transaction: %w", err)
 	}
 
 	s.invalidatePromoCaches(ctx, userID, promoCode.BonusAmount)
@@ -159,6 +190,37 @@ func (s *PromoService) ApplyPromoCode(ctx context.Context, userID int64, code st
 		}()
 	}
 
+	return receipt, nil
+}
+
+// 活动仅增加可消费余额，不累计实充或邀请返利。独立流水直接标为已使用。
+func (s *PromoService) creditGift(ctx context.Context, tx *dbent.Tx, code *PromoCode, usage *PromoCodeUsage) (*RedeemCode, error) {
+	id, err := GenerateRedeemCode()
+	if err != nil {
+		return nil, err
+	}
+	receipt := &RedeemCode{
+		Code: id, GiftCode: code.Code, Type: RedeemTypeBalance, Value: usage.BonusAmount,
+		Status: StatusUsed, UsedBy: &usage.UserID, UsedAt: &usage.UsedAt,
+		ExcludeFromAffiliate: true,
+	}
+	if err := s.redeemRepo.Create(ctx, receipt); err != nil {
+		return nil, fmt.Errorf("record gift: %w", err)
+	}
+	if err := tx.Client().User.UpdateOneID(usage.UserID).AddBalance(usage.BonusAmount).Exec(ctx); err != nil {
+		return nil, fmt.Errorf("credit gift: %w", err)
+	}
+	return receipt, nil
+}
+
+func validateGift(code *PromoCode) error {
+	if code.Code == "" || utf8.RuneCountInString(code.Code) > 32 || strings.IndexFunc(code.Code, unicode.IsControl) >= 0 {
+		return ErrGiftCodeInvalid
+	}
+	amount := code.BonusAmount
+	if !(amount > 0 && amount < 1e12) || math.Round(amount*100)/100 != amount {
+		return ErrGiftAmountInvalid
+	}
 	return nil
 }
 
@@ -181,7 +243,7 @@ func (s *PromoService) GenerateRandomCode() (string, error) {
 // Create 创建优惠码
 func (s *PromoService) Create(ctx context.Context, input *CreatePromoCodeInput) (*PromoCode, error) {
 	code := strings.TrimSpace(input.Code)
-	if code == "" {
+	if code == "" && !input.IsGift {
 		// 自动生成
 		var err error
 		code, err = s.GenerateRandomCode()
@@ -191,6 +253,7 @@ func (s *PromoService) Create(ctx context.Context, input *CreatePromoCodeInput) 
 	}
 
 	promoCode := &PromoCode{
+		IsGift:      input.IsGift,
 		Code:        strings.ToUpper(code),
 		BonusAmount: input.BonusAmount,
 		MaxUses:     input.MaxUses,
@@ -200,6 +263,18 @@ func (s *PromoService) Create(ctx context.Context, input *CreatePromoCodeInput) 
 		Notes:       input.Notes,
 	}
 
+	if promoCode.IsGift {
+		if err := validateGift(promoCode); err != nil {
+			return nil, err
+		}
+		exists, err := s.entClient.RedeemCode.Query().Where(redeemcode.CodeEqualFold(promoCode.Code)).Exist(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if exists {
+			return nil, ErrPromoCodeExists
+		}
+	}
 	if err := s.promoRepo.Create(ctx, promoCode); err != nil {
 		return nil, fmt.Errorf("create promo code: %w", err)
 	}
@@ -224,7 +299,11 @@ func (s *PromoService) Update(ctx context.Context, id int64, input *UpdatePromoC
 	}
 
 	if input.Code != nil {
-		promoCode.Code = strings.ToUpper(strings.TrimSpace(*input.Code))
+		name := strings.ToUpper(strings.TrimSpace(*input.Code))
+		if promoCode.IsGift && name != promoCode.Code {
+			return nil, ErrGiftCodeImmutable
+		}
+		promoCode.Code = name
 	}
 	if input.BonusAmount != nil {
 		promoCode.BonusAmount = *input.BonusAmount
@@ -245,6 +324,11 @@ func (s *PromoService) Update(ctx context.Context, id int64, input *UpdatePromoC
 		promoCode.Notes = *input.Notes
 	}
 
+	if promoCode.IsGift {
+		if err := validateGift(promoCode); err != nil {
+			return nil, err
+		}
+	}
 	if err := s.promoRepo.Update(ctx, promoCode); err != nil {
 		return nil, fmt.Errorf("update promo code: %w", err)
 	}

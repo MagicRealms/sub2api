@@ -307,7 +307,7 @@
                   v-if="!isAdminAdjustment(item.type)"
                   class="font-mono text-xs text-gray-400 dark:text-dark-500"
                 >
-                  {{ item.code.slice(0, 8) }}...
+                  {{ item.gift_code || item.code.slice(0, 8) + '...' }}
                 </p>
                 <p v-else class="text-xs text-gray-400 dark:text-dark-500">
                   {{ t('redeem.adminAdjustment') }}
@@ -420,6 +420,7 @@ const isAdminAdjustment = (type: string) => {
 }
 
 const getHistoryItemTitle = (item: RedeemHistoryItem) => {
+  if (item.gift_code) return t('redeem.giftReceived')
   if (item.type === 'balance') {
     return t('redeem.balanceAddedRedeem')
   } else if (item.type === 'admin_balance') {
@@ -513,7 +514,14 @@ const handleRedeem = async () => {
     // Show success toast
     appStore.showSuccess(t('redeem.codeRedeemSuccess'))
   } catch (error: any) {
-    errorMessage.value = error.response?.data?.detail || t('redeem.failedToRedeem')
+    const messages: Record<string, string> = {
+      PROMO_CODE_ALREADY_USED: t('redeem.giftAlreadyClaimed'),
+      PROMO_CODE_MAX_USED: t('redeem.giftExhausted'),
+      PROMO_CODE_DISABLED: t('redeem.giftDisabled'),
+      PROMO_CODE_EXPIRED: t('redeem.giftExpired'),
+      REDEEM_CODE_NOT_FOUND: t('redeem.codeNotFound')
+    }
+    errorMessage.value = messages[error.reason] || error.response?.data?.detail || t('redeem.failedToRedeem')
 
     appStore.showError(t('redeem.redeemFailed'))
   } finally {

@@ -660,6 +660,7 @@ func RedeemCodeFromServiceAdmin(rc *service.RedeemCode) *AdminRedeemCode {
 
 func redeemCodeFromServiceBase(rc *service.RedeemCode) RedeemCode {
 	out := RedeemCode{
+		GiftCode:     rc.GiftCode,
 		ID:           rc.ID,
 		Code:         rc.Code,
 		Type:         rc.Type,
@@ -979,6 +980,7 @@ func PromoCodeFromService(pc *service.PromoCode) *PromoCode {
 		return nil
 	}
 	return &PromoCode{
+		IsGift:      pc.IsGift,
 		ID:          pc.ID,
 		Code:        pc.Code,
 		BonusAmount: pc.BonusAmount,

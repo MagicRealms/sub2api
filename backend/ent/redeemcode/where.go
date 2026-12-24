@@ -70,6 +70,11 @@ func Value(v float64) predicate.RedeemCode {
 	return predicate.RedeemCode(sql.FieldEQ(FieldValue, v))
 }
 
+// GiftCode applies equality check predicate on the "gift_code" field. It's identical to GiftCodeEQ.
+func GiftCode(v string) predicate.RedeemCode {
+	return predicate.RedeemCode(sql.FieldEQ(FieldGiftCode, v))
+}
+
 // ExcludeFromAffiliate applies equality check predicate on the "exclude_from_affiliate" field. It's identical to ExcludeFromAffiliateEQ.
 func ExcludeFromAffiliate(v bool) predicate.RedeemCode {
 	return predicate.RedeemCode(sql.FieldEQ(FieldExcludeFromAffiliate, v))
@@ -283,6 +288,81 @@ func ValueLT(v float64) predicate.RedeemCode {
 // ValueLTE applies the LTE predicate on the "value" field.
 func ValueLTE(v float64) predicate.RedeemCode {
 	return predicate.RedeemCode(sql.FieldLTE(FieldValue, v))
+}
+
+// GiftCodeEQ applies the EQ predicate on the "gift_code" field.
+func GiftCodeEQ(v string) predicate.RedeemCode {
+	return predicate.RedeemCode(sql.FieldEQ(FieldGiftCode, v))
+}
+
+// GiftCodeNEQ applies the NEQ predicate on the "gift_code" field.
+func GiftCodeNEQ(v string) predicate.RedeemCode {
+	return predicate.RedeemCode(sql.FieldNEQ(FieldGiftCode, v))
+}
+
+// GiftCodeIn applies the In predicate on the "gift_code" field.
+func GiftCodeIn(vs ...string) predicate.RedeemCode {
+	return predicate.RedeemCode(sql.FieldIn(FieldGiftCode, vs...))
+}
+
+// GiftCodeNotIn applies the NotIn predicate on the "gift_code" field.
+func GiftCodeNotIn(vs ...string) predicate.RedeemCode {
+	return predicate.RedeemCode(sql.FieldNotIn(FieldGiftCode, vs...))
+}
+
+// GiftCodeGT applies the GT predicate on the "gift_code" field.
+func GiftCodeGT(v string) predicate.RedeemCode {
+	return predicate.RedeemCode(sql.FieldGT(FieldGiftCode, v))
+}
+
+// GiftCodeGTE applies the GTE predicate on the "gift_code" field.
+func GiftCodeGTE(v string) predicate.RedeemCode {
+	return predicate.RedeemCode(sql.FieldGTE(FieldGiftCode, v))
+}
+
+// GiftCodeLT applies the LT predicate on the "gift_code" field.
+func GiftCodeLT(v string) predicate.RedeemCode {
+	return predicate.RedeemCode(sql.FieldLT(FieldGiftCode, v))
+}
+
+// GiftCodeLTE applies the LTE predicate on the "gift_code" field.
+func GiftCodeLTE(v string) predicate.RedeemCode {
+	return predicate.RedeemCode(sql.FieldLTE(FieldGiftCode, v))
+}
+
+// GiftCodeContains applies the Contains predicate on the "gift_code" field.
+func GiftCodeContains(v string) predicate.RedeemCode {
+	return predicate.RedeemCode(sql.FieldContains(FieldGiftCode, v))
+}
+
+// GiftCodeHasPrefix applies the HasPrefix predicate on the "gift_code" field.
+func GiftCodeHasPrefix(v string) predicate.RedeemCode {
+	return predicate.RedeemCode(sql.FieldHasPrefix(FieldGiftCode, v))
+}
+
+// GiftCodeHasSuffix applies the HasSuffix predicate on the "gift_code" field.
+func GiftCodeHasSuffix(v string) predicate.RedeemCode {
+	return predicate.RedeemCode(sql.FieldHasSuffix(FieldGiftCode, v))
+}
+
+// GiftCodeIsNil applies the IsNil predicate on the "gift_code" field.
+func GiftCodeIsNil() predicate.RedeemCode {
+	return predicate.RedeemCode(sql.FieldIsNull(FieldGiftCode))
+}
+
+// GiftCodeNotNil applies the NotNil predicate on the "gift_code" field.
+func GiftCodeNotNil() predicate.RedeemCode {
+	return predicate.RedeemCode(sql.FieldNotNull(FieldGiftCode))
+}
+
+// GiftCodeEqualFold applies the EqualFold predicate on the "gift_code" field.
+func GiftCodeEqualFold(v string) predicate.RedeemCode {
+	return predicate.RedeemCode(sql.FieldEqualFold(FieldGiftCode, v))
+}
+
+// GiftCodeContainsFold applies the ContainsFold predicate on the "gift_code" field.
+func GiftCodeContainsFold(v string) predicate.RedeemCode {
+	return predicate.RedeemCode(sql.FieldContainsFold(FieldGiftCode, v))
 }
 
 // ExcludeFromAffiliateEQ applies the EQ predicate on the "exclude_from_affiliate" field.

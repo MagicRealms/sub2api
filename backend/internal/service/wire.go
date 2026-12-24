@@ -53,6 +53,15 @@ func ProvideEmailQueueService(emailService *EmailService) *EmailQueueService {
 	return NewEmailQueueService(emailService, 3)
 }
 
+// ProvideRedeemService wires in the public gift-code path separately from trusted fulfillment.
+func ProvideRedeemService(repo RedeemCodeRepository, users UserRepository, subscriptions *SubscriptionService,
+	cache RedeemCache, billing *BillingCacheService, client *dbent.Client, auth APIKeyAuthCacheInvalidator,
+	affiliate *AffiliateService, promo *PromoService) *RedeemService {
+	s := NewRedeemService(repo, users, subscriptions, cache, billing, client, auth, affiliate)
+	s.promoService = promo
+	return s
+}
+
 // ProvideAuthService wires the optional captcha providers into AuthService while
 // keeping NewAuthService's public constructor compatible with existing tests.
 func ProvideAuthService(
@@ -903,7 +912,7 @@ var ProviderSet = wire.NewSet(
 	NewCompositeRouteResolver,
 	NewAccountService,
 	NewProxyService,
-	NewRedeemService,
+	ProvideRedeemService,
 	NewPromoService,
 	NewUsageService,
 	NewDashboardService,

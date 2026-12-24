@@ -29,6 +29,20 @@ func (_c *PromoCodeCreate) SetCode(v string) *PromoCodeCreate {
 	return _c
 }
 
+// SetIsGift sets the "is_gift" field.
+func (_c *PromoCodeCreate) SetIsGift(v bool) *PromoCodeCreate {
+	_c.mutation.SetIsGift(v)
+	return _c
+}
+
+// SetNillableIsGift sets the "is_gift" field if the given value is not nil.
+func (_c *PromoCodeCreate) SetNillableIsGift(v *bool) *PromoCodeCreate {
+	if v != nil {
+		_c.SetIsGift(*v)
+	}
+	return _c
+}
+
 // SetBonusAmount sets the "bonus_amount" field.
 func (_c *PromoCodeCreate) SetBonusAmount(v float64) *PromoCodeCreate {
 	_c.mutation.SetBonusAmount(v)
@@ -191,6 +205,10 @@ func (_c *PromoCodeCreate) ExecX(ctx context.Context) {
 
 // defaults sets the default values of the builder before save.
 func (_c *PromoCodeCreate) defaults() {
+	if _, ok := _c.mutation.IsGift(); !ok {
+		v := promocode.DefaultIsGift
+		_c.mutation.SetIsGift(v)
+	}
 	if _, ok := _c.mutation.BonusAmount(); !ok {
 		v := promocode.DefaultBonusAmount
 		_c.mutation.SetBonusAmount(v)
@@ -226,6 +244,9 @@ func (_c *PromoCodeCreate) check() error {
 		if err := promocode.CodeValidator(v); err != nil {
 			return &ValidationError{Name: "code", err: fmt.Errorf(`ent: validator failed for field "PromoCode.code": %w`, err)}
 		}
+	}
+	if _, ok := _c.mutation.IsGift(); !ok {
+		return &ValidationError{Name: "is_gift", err: errors.New(`ent: missing required field "PromoCode.is_gift"`)}
 	}
 	if _, ok := _c.mutation.BonusAmount(); !ok {
 		return &ValidationError{Name: "bonus_amount", err: errors.New(`ent: missing required field "PromoCode.bonus_amount"`)}
@@ -280,6 +301,10 @@ func (_c *PromoCodeCreate) createSpec() (*PromoCode, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.Code(); ok {
 		_spec.SetField(promocode.FieldCode, field.TypeString, value)
 		_node.Code = value
+	}
+	if value, ok := _c.mutation.IsGift(); ok {
+		_spec.SetField(promocode.FieldIsGift, field.TypeBool, value)
+		_node.IsGift = value
 	}
 	if value, ok := _c.mutation.BonusAmount(); ok {
 		_spec.SetField(promocode.FieldBonusAmount, field.TypeFloat64, value)
@@ -518,6 +543,9 @@ func (u *PromoCodeUpsert) UpdateUpdatedAt() *PromoCodeUpsert {
 func (u *PromoCodeUpsertOne) UpdateNewValues() *PromoCodeUpsertOne {
 	u.create.conflict = append(u.create.conflict, sql.ResolveWithNewValues())
 	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(s *sql.UpdateSet) {
+		if _, exists := u.create.mutation.IsGift(); exists {
+			s.SetIgnore(promocode.FieldIsGift)
+		}
 		if _, exists := u.create.mutation.CreatedAt(); exists {
 			s.SetIgnore(promocode.FieldCreatedAt)
 		}
@@ -875,6 +903,9 @@ func (u *PromoCodeUpsertBulk) UpdateNewValues() *PromoCodeUpsertBulk {
 	u.create.conflict = append(u.create.conflict, sql.ResolveWithNewValues())
 	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(s *sql.UpdateSet) {
 		for _, b := range u.create.builders {
+			if _, exists := b.mutation.IsGift(); exists {
+				s.SetIgnore(promocode.FieldIsGift)
+			}
 			if _, exists := b.mutation.CreatedAt(); exists {
 				s.SetIgnore(promocode.FieldCreatedAt)
 			}

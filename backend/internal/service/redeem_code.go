@@ -7,6 +7,7 @@ import (
 )
 
 type RedeemCode struct {
+	GiftCode             string
 	ID                   int64
 	Code                 string
 	Type                 string

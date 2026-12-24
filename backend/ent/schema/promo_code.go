@@ -16,7 +16,7 @@ import (
 
 // PromoCode holds the schema definition for the PromoCode entity.
 //
-// 注册优惠码：用户注册时使用，可获得赠送余额
+// 注册优惠码或登录后领取的活动赠送码，创建后不可切换用途
 // 与 RedeemCode 不同，PromoCode 支持多次使用（有使用次数限制）
 //
 // 删除策略：硬删除
@@ -33,10 +33,11 @@ func (PromoCode) Annotations() []schema.Annotation {
 func (PromoCode) Fields() []ent.Field {
 	return []ent.Field{
 		field.String("code").
-			MaxLen(32).
+			MaxRuneLen(32).
 			NotEmpty().
 			Unique().
 			Comment("优惠码"),
+		field.Bool("is_gift").Default(false).Immutable(),
 		field.Float("bonus_amount").
 			SchemaType(map[string]string{dialect.Postgres: "decimal(20,8)"}).
 			Default(0).

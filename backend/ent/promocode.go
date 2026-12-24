@@ -19,6 +19,8 @@ type PromoCode struct {
 	ID int64 `json:"id,omitempty"`
 	// 优惠码
 	Code string `json:"code,omitempty"`
+	// IsGift holds the value of the "is_gift" field.
+	IsGift bool `json:"is_gift,omitempty"`
 	// 赠送余额金额
 	BonusAmount float64 `json:"bonus_amount,omitempty"`
 	// 最大使用次数，0表示无限制
@@ -64,6 +66,8 @@ func (*PromoCode) scanValues(columns []string) ([]any, error) {
 	values := make([]any, len(columns))
 	for i := range columns {
 		switch columns[i] {
+		case promocode.FieldIsGift:
+			values[i] = new(sql.NullBool)
 		case promocode.FieldBonusAmount:
 			values[i] = new(sql.NullFloat64)
 		case promocode.FieldID, promocode.FieldMaxUses, promocode.FieldUsedCount:
@@ -98,6 +102,12 @@ func (_m *PromoCode) assignValues(columns []string, values []any) error {
 				return fmt.Errorf("unexpected type %T for field code", values[i])
 			} else if value.Valid {
 				_m.Code = value.String
+			}
+		case promocode.FieldIsGift:
+			if value, ok := values[i].(*sql.NullBool); !ok {
+				return fmt.Errorf("unexpected type %T for field is_gift", values[i])
+			} else if value.Valid {
+				_m.IsGift = value.Bool
 			}
 		case promocode.FieldBonusAmount:
 			if value, ok := values[i].(*sql.NullFloat64); !ok {
@@ -192,6 +202,9 @@ func (_m *PromoCode) String() string {
 	builder.WriteString(fmt.Sprintf("id=%v, ", _m.ID))
 	builder.WriteString("code=")
 	builder.WriteString(_m.Code)
+	builder.WriteString(", ")
+	builder.WriteString("is_gift=")
+	builder.WriteString(fmt.Sprintf("%v", _m.IsGift))
 	builder.WriteString(", ")
 	builder.WriteString("bonus_amount=")
 	builder.WriteString(fmt.Sprintf("%v", _m.BonusAmount))
