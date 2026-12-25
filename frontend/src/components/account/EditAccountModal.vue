@@ -3537,6 +3537,10 @@
         </div>
       </div>
 
+      <AccountPricePreview
+        :models="modelRestrictionMode === 'mapping' ? modelMappings.map(m => m.to || m.from).filter(Boolean) : allowedModels"
+        :groups="form.group_ids"
+      />
       <!-- Group Selection - 仅标准模式显示 -->
       <GroupSelector
         v-model="form.group_ids"
@@ -3604,6 +3608,7 @@
 </template>
 
 <script setup lang="ts">
+import AccountPricePreview from './AccountPricePreview.vue'
 import { DASHBOARD_TIMEZONE } from '@/utils/dashboardTime'
 import { ref, reactive, computed, watch, nextTick, onBeforeUnmount, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'

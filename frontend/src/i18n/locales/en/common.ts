@@ -163,6 +163,7 @@ export default {
 
   // Navigation
   nav: {
+    priceBook: 'Pricing',
     dashboard: 'Data Board',
     announcements: 'Announcements',
     apiKeys: 'API Keys',

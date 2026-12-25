@@ -3994,7 +3994,11 @@
           </div>
         </div>
 
-        <!-- Group Selection - 仅标准模式显示 -->
+        <AccountPricePreview
+        :models="modelRestrictionMode === 'mapping' ? modelMappings.map(m => m.to || m.from).filter(Boolean) : allowedModels"
+        :groups="form.group_ids"
+      />
+      <!-- Group Selection - 仅标准模式显示 -->
         <GroupSelector
           v-model="form.group_ids"
           :label="t('admin.accounts.finalFallback.normalGroups')"
@@ -4362,6 +4366,7 @@
 </template>
 
 <script setup lang="ts">
+import AccountPricePreview from './AccountPricePreview.vue'
 import { ref, reactive, computed, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/stores/app'

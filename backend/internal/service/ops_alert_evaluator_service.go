@@ -32,6 +32,7 @@ return 0
 `)
 
 type OpsAlertEvaluatorService struct {
+	book         *PriceBook
 	opsService   *OpsService
 	opsRepo      OpsRepository
 	emailService *EmailService
@@ -284,6 +285,10 @@ func (s *OpsAlertEvaluatorService) evaluateOnce(interval time.Duration) {
 				CreatedAt:      now,
 			}
 
+			if rule.MetricType == "pricing_risk" && s.book != nil {
+				issues := s.book.Risks()
+				firedEvent.Description = "请在定价管理中核查 " + strings.Join(issues[:min(len(issues), 6)], "、")
+			}
 			created, err := s.opsRepo.CreateAlertEvent(ctx, firedEvent)
 			if err != nil {
 				logger.LegacyPrintf("service.ops_alert_evaluator", "[OpsAlertEvaluator] create event failed (rule=%d): %v", rule.ID, err)
@@ -445,6 +450,11 @@ func (s *OpsAlertEvaluatorService) computeRuleMetric(
 		return 0, false
 	}
 	switch strings.TrimSpace(rule.MetricType) {
+	case "pricing_risk":
+		if s.book == nil {
+			return 0, false
+		}
+		return float64(len(s.book.Risks())), true
 	case "cpu_usage_percent":
 		if systemMetrics != nil && systemMetrics.CPUUsagePercent != nil {
 			return *systemMetrics.CPUUsagePercent, true

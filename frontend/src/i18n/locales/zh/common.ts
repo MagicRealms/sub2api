@@ -163,6 +163,7 @@ export default {
 
   // Navigation
   nav: {
+    priceBook: '定价管理',
     dashboard: '数据看板',
     announcements: '公告',
     apiKeys: 'API 密钥',

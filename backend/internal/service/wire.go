@@ -594,8 +594,14 @@ func ProvideOpsAlertEvaluatorService(
 	redisClient *redis.Client,
 	cfg *config.Config,
 	proxyRepo ProxyRepository,
+	billing *BillingService,
+	resolver *ModelPricingResolver,
 ) *OpsAlertEvaluatorService {
 	svc := NewOpsAlertEvaluatorService(opsService, opsRepo, emailService, redisClient, cfg, proxyRepo)
+	svc.book = billing.Book
+	if billing.Book != nil {
+		billing.Book.Start(resolver)
+	}
 	svc.Start()
 	return svc
 }
@@ -917,7 +923,7 @@ var ProviderSet = wire.NewSet(
 	NewUsageService,
 	NewDashboardService,
 	ProvidePricingService,
-	NewBillingService,
+	ProvideBookBilling,
 	ProvideBillingCacheService,
 	NewAnnouncementService,
 	NewAdminService,

@@ -538,6 +538,12 @@ const routes: RouteRecordRaw[] = [
     }
   },
   {
+    path: '/admin/price-book',
+    name: 'AdminPriceBook',
+    component: () => import('@/views/admin/PriceBookView.vue'),
+    meta: { requiresAuth: true, requiresAdmin: true, title: 'Pricing', titleKey: 'nav.priceBook' }
+  },
+  {
     path: '/admin/channels',
     redirect: '/admin/channels/pricing'
   },

@@ -120,6 +120,10 @@ func RegisterAdminRoutes(
 
 		// 渠道管理
 		registerChannelRoutes(admin, h)
+		admin.GET("/price-book", h.Admin.Channel.Prices)
+		admin.POST("/price-book/preview", h.Admin.Channel.PreviewPrices)
+		admin.PUT("/price-book", gin.HandlerFunc(stepUpAuth), h.Admin.Channel.UpdatePrices)
+		admin.POST("/price-book/sync", gin.HandlerFunc(stepUpAuth), h.Admin.Channel.SyncPrices)
 		registerChannelIQRoutes(admin, h)
 
 		// 渠道监控

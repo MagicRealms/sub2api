@@ -269,7 +269,13 @@ func (s *ModelPlazaService) listGroups(ctx context.Context, publicOnly bool) ([]
 				if pg.Platform != PlatformComposite && account.Platform != pg.Platform && !mixedListingAccountAllowed(pg.Platform, account) {
 					continue
 				}
-				for name := range account.GetModelMapping() {
+				for name, target := range account.GetModelMapping() {
+					if target == "" {
+						target = name
+					}
+					if s.billingService.pendingCard(ctx, target, g, s.resolver) {
+						continue
+					}
 					name = strings.TrimSpace(name)
 					if name == "" || strings.Contains(name, "*") {
 						continue

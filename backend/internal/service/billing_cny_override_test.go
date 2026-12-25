@@ -94,6 +94,8 @@ func TestCNYNominalPricingConfigBillsSameNumbersAndPopulatesPlaza(t *testing.T) 
 		{"deepseek-v4-1-flash-1214", PlatformDeepseek, 1, 4, 0.02, 0.5, 0, 0},
 		{"deepseek-v4-flash-vision", PlatformDeepseek, 1, 4, 0.02, 0.35, 0, 0},
 		{"deepseek-v4-pro", PlatformDeepseek, 4.5, 13.5, 0.15, 0.2, 0, 0},
+		{"glm-5.4", PlatformZhipu, 8, 28, 2, 0.2, 0, 0},
+		{"kimi-k3.2-flash", PlatformKimi, 2, 8, 0.04, 0.3, 2, 4},
 		{"kimi-k3", PlatformKimi, 20, 100, 2, 0.3, 20, 40},
 		{"kimi-k3.1-pro", PlatformKimi, 13, 68, 1.3, 0.3, 13, 26},
 		{"kimi-k3.1-pro-highspeed", PlatformKimi, 26, 136, 1.3, 0.3, 26, 52},

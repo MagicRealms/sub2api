@@ -1721,7 +1721,20 @@ func (s *GatewayService) GetAvailableModels(ctx context.Context, groupID *int64,
 
 		mapping := acc.GetModelMapping()
 		if len(mapping) > 0 {
-			for model := range mapping {
+			for model, target := range mapping {
+				if target == "" {
+					target = model
+				}
+				if s.billingService.pendingCard(ctx, target, nil, nil) {
+					var group *Group
+					if groupID != nil && s.groupRepo != nil {
+						group, _ = s.resolveGroupByID(ctx, *groupID)
+					}
+					if s.billingService.pendingCard(ctx, target, group, s.resolver) {
+						hasAnyMapping = true
+						continue
+					}
+				}
 				// Accounts pulled in through mixed scheduling only contribute the
 				// models that belong to the listing platform (e.g. an antigravity
 				// account's claude-* mappings must not surface on a gemini group).

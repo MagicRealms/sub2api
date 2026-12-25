@@ -96,6 +96,8 @@ type BillingCache interface {
 
 // ModelPricing 模型价格配置（per-token价格，与LiteLLM格式一致）
 type ModelPricing struct {
+	bookCard                   *BookCard
+	bookVersion                *PriceVersion
 	PricingCurrency            string // 参考价卡的显示币种，不参与汇率或费用计算。
 	DeepSeekPeakPricingEnabled bool   // 显式价卡 opt-in：将 DeepSeek 峰时倍率应用到覆盖价格。
 	priceOverrides             tokenPriceOverrides
@@ -210,6 +212,7 @@ type UsageTokens struct {
 
 // CostBreakdown 费用明细
 type CostBreakdown struct {
+	priceSource, priceModel string
 	// Request-only attribution for an ordered route billing floor.
 	RoutingRateMultiplier     *float64
 	RoutingUpstreamTotalCost  *float64
@@ -333,6 +336,7 @@ func isDeepSeekProModel(model string) bool {
 
 // BillingService 计费服务
 type BillingService struct {
+	Book           *PriceBook
 	cfg            *config.Config
 	pricingService *PricingService
 	fallbackPrices map[string]*ModelPricing // 硬编码回退价格
@@ -1811,6 +1815,13 @@ func isGrokMediaFamilyModel(native string) bool {
 // 的系列兜底价上，因此凡是模型名来自外部、且"能查到价"会直接影响计费金额的场景
 // （如按上游响应自报模型计费），都必须用本函数而不是 GetModelPricing 做准入判断。
 func (s *BillingService) HasIdentifiedTokenPricing(model string) bool {
+	if s != nil {
+		if v := s.Book.at(time.Time{}); v != nil {
+			if c, ok := v.lookup(model); ok {
+				return c != nil
+			}
+		}
+	}
 	if s == nil {
 		return false
 	}
@@ -1832,6 +1843,13 @@ func (s *BillingService) HasIdentifiedTokenPricing(model string) bool {
 // 用于区分「真实标准模型名（如 claude-sonnet-4-5）」与「未识别公开别名（如 haiku-pro）或
 // LiteLLM 中的 $0 实验占位条目（如 gemini-flash-experimental）」。
 func (s *BillingService) HasIdentifiedPositiveTokenPricing(model string) bool {
+	if s != nil {
+		if v := s.Book.at(time.Time{}); v != nil {
+			if c, ok := v.lookup(model); ok {
+				return c != nil && !c.Free
+			}
+		}
+	}
 	if s == nil {
 		return false
 	}
@@ -1878,6 +1896,12 @@ func (s *BillingService) CacheStoragePricePerTokenHour(model string) float64 {
 // 兜底：剥掉 tag 的名字（如 gpt-oss:latest → gpt-oss）会被家族/OpenAI 末端
 // catch-all 猜成无关模型的价格，并让计费门禁误判为已定价。
 func (s *BillingService) getModelPricingAt(model string, pricingAt time.Time) (*ModelPricing, error) {
+	if p, managed := s.bookPrice(model, pricingAt); managed {
+		if p == nil {
+			return nil, fmt.Errorf("%w for model: %s", ErrModelPricingUnavailable, model)
+		}
+		return p, nil
+	}
 	if stripped, ok := normalizePricingModelNameForLookup(model); ok {
 		// 带 ":tag" 模型：先做字面确定性识别（保证 "foo:0" 与 bedrock "...-v1:0" 优先于剥后名），
 		// 再做剥 ":tag" 正价确定性识别（防止第一轮家族/OpenAI catch-all 在生产目录含 gpt-5.4 时把
@@ -2097,15 +2121,18 @@ func (s *BillingService) CalculateCostUnified(input CostInput) (*CostBreakdown, 
 		if err != nil {
 			return nil, err
 		}
-		breakdown := s.computeTokenBreakdown(pricing, input.Tokens, input.RateMultiplier, input.ServiceTier, applyLongContextBilling && !input.DisableModelLongContextPricing)
+		breakdown := s.computeTokenBreakdown(pricedAt(pricing, input.PricingAt), input.Tokens, input.RateMultiplier, input.ServiceTier, applyLongContextBilling && !input.DisableModelLongContextPricing)
 		applyCostBreakdownMultiplier(breakdown, reasoningEffortBillingMultiplier(input.ReasoningEffort, pricing.ReasoningEffortMultipliers))
 		return breakdown, nil
 	}
 
 	// 优先使用预解析结果，避免重复 Resolve 调用
 	resolved := input.Resolved
+	if resolved != nil && s.Book != nil && !input.PricingAt.IsZero() && s.Book.at(input.PricingAt) != s.Book.at(time.Time{}) {
+		resolved = nil
+	}
 	if resolved == nil {
-		resolved = input.Resolver.Resolve(input.Ctx, PricingInput{
+		resolved = input.Resolver.Resolve(input.Ctx, PricingInput{PricingAt: input.PricingAt,
 			Model:   input.Model,
 			GroupID: input.GroupID,
 			Group:   input.Group,
@@ -2129,6 +2156,10 @@ func (s *BillingService) CalculateCostUnified(input CostInput) (*CostBreakdown, 
 		breakdown, err = s.calculateTokenCost(resolved, input)
 	}
 	if err == nil && breakdown != nil {
+		if s.Book != nil {
+			breakdown.priceModel = input.Model
+			breakdown.priceSource = resolved.Source
+		}
 		breakdown.BillingMode = string(resolved.Mode)
 		if breakdown.BillingMode == "" {
 			breakdown.BillingMode = string(BillingModeToken)
@@ -2172,7 +2203,9 @@ func (s *BillingService) calculateTokenCost(resolved *ResolvedPricing, input Cos
 	// 06:00–10:00 UTC，仅工作日；北京时间周末全天低谷）按 2× 低谷价计费。
 	// 显式覆盖字段默认保持原值；标记 DeepSeekPeakPricingEnabled 的官方人民币价卡
 	// opt-in 叠加峰值倍率。分组/渠道自定义定价不受影响。
-	if resolved.Source == PricingSourceLiteLLM && isDeepSeekModel(input.Model) {
+	if resolved.Source == PricingSourceLiteLLM && pricing.bookCard != nil {
+		pricing = pricedAt(pricing, pricingAt)
+	} else if resolved.Source == PricingSourceLiteLLM && isDeepSeekModel(input.Model) {
 		if mult := deepseekPeakMultiplierAt(pricingAt); mult > 1 {
 			cloned := *pricing
 			if !cloned.priceOverrides.input || cloned.DeepSeekPeakPricingEnabled {
@@ -2459,6 +2492,9 @@ func (s *BillingService) calculateCostInternalWithPolicy(
 		return nil, err
 	}
 
+	if channelPricing == nil {
+		pricing = pricedAt(pricing, time.Now())
+	}
 	return s.computeTokenBreakdown(pricing, tokens, rateMultiplier, serviceTier, longContextBillingEnabled), nil
 }
 

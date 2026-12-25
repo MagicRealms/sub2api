@@ -29,6 +29,25 @@ func (d inflightEstimateDeps) validateRequestPricing(ctx context.Context, key *A
 		return nil
 	}
 	primary, fallbacks, upstream := inflightBillingModelCandidates(ctx, d, key, req.Model)
+	if d.billing.Book != nil {
+		check := func(n string) bool {
+			if d.billing.pendingCard(ctx, n, key.Group, d.resolver) {
+				d.billing.Book.note(n, "缺少有效价卡")
+				return false
+			}
+			return true
+		}
+		if !check(upstream) {
+			return ErrModelPricingUnavailable
+		}
+		if d.accountMappedModels != nil {
+			for _, n := range d.accountMappedModels(ctx, key, upstream) {
+				if !check(n) {
+					return ErrModelPricingUnavailable
+				}
+			}
+		}
+	}
 	priced := func(models []string) bool {
 		for _, model := range models {
 			_, err := d.billing.CalculateTokenCostForRequest(TokenCostRequest{
@@ -62,6 +81,9 @@ func (d inflightEstimateDeps) validateRequestPricing(ctx context.Context, key *A
 	}
 	if err := ctx.Err(); err != nil {
 		return err
+	}
+	if d.billing.Book != nil {
+		d.billing.Book.note(req.Model, "请求未命中有效价格")
 	}
 	return ErrModelPricingUnavailable
 }
