@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"math"
 	"os"
@@ -353,13 +354,21 @@ func ProvideBookBilling(cfg *config.Config, p *PricingService, db *sql.DB) (*Bil
 
 	return s, nil
 }
+
+// A close failure must not mask a query, scan or upstream read error.
+func closeBookResource(resource io.Closer) {
+	if err := resource.Close(); err != nil {
+		slog.Warn("billing.price_book_close", "resource", fmt.Sprintf("%T", resource), "error", err)
+	}
+}
+
 func (b *PriceBook) reload(ctx context.Context) error {
 	// Keep recent revisions so a long stream can settle against its starting tariff.
 	rows, err := b.db.QueryContext(ctx, "SELECT id,created_at,actor_id,reason,config FROM billing_price_versions ORDER BY id DESC LIMIT 64")
 	if err != nil {
 		return err
 	}
-	defer rows.Close()
+	defer closeBookResource(rows)
 	var h priceHistory
 	for rows.Next() {
 		v := new(PriceVersion)
@@ -428,7 +437,11 @@ func (b *PriceBook) Save(ctx context.Context, actor, expected int64, c BookConfi
 	if err != nil {
 		return 0, err
 	}
-	defer tx.Rollback()
+	defer func() {
+		if err := tx.Rollback(); err != nil && !errors.Is(err, sql.ErrTxDone) {
+			slog.Error("billing.price_book_rollback", "error", err)
+		}
+	}()
 	if _, err = tx.ExecContext(ctx, "LOCK TABLE billing_price_versions IN SHARE ROW EXCLUSIVE MODE"); err != nil {
 		return 0, err
 	}

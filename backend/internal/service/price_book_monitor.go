@@ -35,7 +35,7 @@ func (b *PriceBook) inventory(ctx context.Context) ([]BookLine, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer closeBookResource(rows)
 	v := b.at(time.Time{})
 	out := []BookLine{}
 	resolver := b.resolver.Load()
@@ -192,7 +192,7 @@ func (b *PriceBook) summary(ctx context.Context) ([]map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer closeBookResource(rows)
 	list := []map[string]any{}
 	for rows.Next() {
 		var name, cur string
@@ -227,7 +227,7 @@ func (b *PriceBook) Overview(ctx context.Context) (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer closeBookResource(rows)
 	recent := []map[string]any{}
 	for rows.Next() {
 		var id, aid, uid int64
@@ -309,7 +309,7 @@ func (b *PriceBook) Preview(ctx context.Context, models []string, groups []int64
 		if err != nil {
 			return nil, err
 		}
-		defer rows.Close()
+		defer closeBookResource(rows)
 		for rows.Next() {
 			var g Group
 			var data []byte

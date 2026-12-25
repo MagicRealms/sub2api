@@ -109,7 +109,7 @@ func fetchBookFeed(ctx context.Context, id string) (map[string]BookRates, error)
 	if err != nil {
 		return nil, err
 	}
-	defer res.Body.Close()
+	defer closeBookResource(res.Body)
 	if res.StatusCode != 200 {
 		return nil, fmt.Errorf("定价来源返回 %d", res.StatusCode)
 	}
@@ -156,7 +156,7 @@ func (b *PriceBook) references(ctx context.Context) ([]priceReference, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer closeBookResource(rows)
 	out := []priceReference{}
 	for rows.Next() {
 		var ref priceReference
