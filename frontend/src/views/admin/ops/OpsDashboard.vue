@@ -37,7 +37,17 @@
         @open-alert-rules="showAlertRulesCard = true"
         @enter-fullscreen="enterFullscreen"
         @exit-fullscreen="exitFullscreen"
-      />
+      >
+        <template #title-actions>
+          <OpsDashboardPanels
+            :show-alert-events="showAlertEvents"
+            :show-token-stats="showOpenAITokenStats"
+            :platform="platform"
+            :group-id="groupId"
+            :refresh-token="dashboardRefreshToken"
+          />
+        </template>
+      </OpsDashboardHeader>
 
       <!-- Row: Concurrency + Throughput -->
       <div v-if="opsEnabled && !(loading && !hasLoadedOnce)" class="ops-realtime-grid grid grid-cols-1 items-stretch gap-6 lg:grid-cols-4">
@@ -83,28 +93,6 @@
           @open-upstream-errors="openErrorDetails('upstream')"
         />
       </div>
-
-      <!-- Row: Token Stats -->
-      <div v-if="opsEnabled && showOpenAITokenStats && !(loading && !hasLoadedOnce)" class="grid grid-cols-1 gap-6">
-        <OpsOpenAITokenStatsCard
-          :platform-filter="platform"
-          :group-id-filter="groupId"
-        />
-      </div>
-
-      <!-- Alert Events -->
-      <OpsAlertEventsCard
-        v-if="opsEnabled && showAlertEvents && !(loading && !hasLoadedOnce)"
-        :group-id="groupId"
-      />
-
-      <!-- System Logs -->
-      <OpsSystemLogTable
-        v-if="opsEnabled && !(loading && !hasLoadedOnce)"
-        :platform-filter="platform"
-        :group-id="groupId"
-        :refresh-token="dashboardRefreshToken"
-      />
 
       <!-- Settings Dialog (hidden in fullscreen mode) -->
       <template v-if="!isFullscreen">
@@ -170,9 +158,7 @@ import OpsErrorTrendChart from './components/OpsErrorTrendChart.vue'
 import OpsLatencyChart from './components/OpsLatencyChart.vue'
 import OpsThroughputTrendChart from './components/OpsThroughputTrendChart.vue'
 import OpsSwitchRateTrendChart from './components/OpsSwitchRateTrendChart.vue'
-import OpsAlertEventsCard from './components/OpsAlertEventsCard.vue'
-import OpsOpenAITokenStatsCard from './components/OpsOpenAITokenStatsCard.vue'
-import OpsSystemLogTable from './components/OpsSystemLogTable.vue'
+import OpsDashboardPanels from './components/OpsDashboardPanels.vue'
 import OpsRequestDetailsModal, { type OpsRequestDetailsPreset } from './components/OpsRequestDetailsModal.vue'
 import OpsSettingsDialog from './components/OpsSettingsDialog.vue'
 import OpsAlertRulesCard from './components/OpsAlertRulesCard.vue'
@@ -241,7 +227,7 @@ function enterFullscreen() {
 }
 
 function handleKeydown(e: KeyboardEvent) {
-  if (e.key === 'Escape' && isFullscreen.value) {
+  if (e.key === 'Escape' && isFullscreen.value && !document.body.classList.contains('modal-open')) {
     exitFullscreen()
   }
 }
@@ -807,8 +793,8 @@ watch(
 )
 
 onMounted(async () => {
-  // Fullscreen mode: listen for ESC key
-  window.addEventListener('keydown', handleKeydown)
+  // Check the modal lock before a dialog handles Escape and releases it.
+  window.addEventListener('keydown', handleKeydown, true)
 
   await adminSettingsStore.fetch()
   if (!adminSettingsStore.opsMonitoringEnabled) {
@@ -843,7 +829,7 @@ async function loadThresholds() {
 }
 
 onUnmounted(() => {
-  window.removeEventListener('keydown', handleKeydown)
+  window.removeEventListener('keydown', handleKeydown, true)
   abortDashboardFetch()
   pauseCountdown()
 })

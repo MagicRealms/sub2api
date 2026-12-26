@@ -13,8 +13,11 @@ const props = withDefaults(defineProps<Props>(), {
     <!-- Header (matches OpsDashboardHeader + overview blocks) -->
     <div :class="['rounded-3xl bg-white shadow-sm ring-1 ring-gray-900/5 dark:bg-dark-800 dark:ring-dark-700', props.fullscreen ? 'p-8' : 'p-6']">
       <div class="flex flex-wrap items-center justify-between gap-4 border-b border-gray-100 pb-4 dark:border-dark-700">
-        <div class="space-y-2">
-          <div class="h-6 w-44 animate-pulse rounded bg-gray-200 dark:bg-dark-700"></div>
+        <div class="min-w-0 space-y-2">
+          <div class="flex flex-wrap items-center gap-2">
+            <div class="h-6 w-28 animate-pulse rounded bg-gray-200 dark:bg-dark-700"></div>
+            <div v-for="i in 3" :key="i" class="h-8 w-24 animate-pulse rounded-lg bg-gray-100 dark:bg-dark-700/70"></div>
+          </div>
           <div class="h-3 w-80 max-w-full animate-pulse rounded bg-gray-100 dark:bg-dark-700/70"></div>
         </div>
         <div v-if="!props.fullscreen" class="flex flex-wrap items-center gap-3">
@@ -77,26 +80,5 @@ const props = withDefaults(defineProps<Props>(), {
       </div>
     </div>
 
-    <!-- Alert Events -->
-    <div :class="['rounded-3xl bg-white shadow-sm ring-1 ring-gray-900/5 dark:bg-dark-800 dark:ring-dark-700', props.fullscreen ? 'p-8' : 'p-6']">
-      <div class="flex flex-wrap items-center justify-between gap-4">
-        <div class="h-4 w-48 animate-pulse rounded bg-gray-200 dark:bg-dark-700"></div>
-        <div v-if="!props.fullscreen" class="flex flex-wrap items-center gap-2">
-          <div class="h-9 w-[140px] animate-pulse rounded-xl bg-gray-200 dark:bg-dark-700"></div>
-          <div class="h-9 w-[120px] animate-pulse rounded-xl bg-gray-200 dark:bg-dark-700"></div>
-          <div class="h-9 w-[120px] animate-pulse rounded-xl bg-gray-200 dark:bg-dark-700"></div>
-        </div>
-      </div>
-
-      <div class="mt-6 space-y-3">
-        <div v-for="i in 6" :key="i" class="flex items-center justify-between gap-4 rounded-2xl bg-gray-50 p-4 dark:bg-dark-900/30">
-          <div class="flex-1 space-y-2">
-            <div class="h-3 w-56 animate-pulse rounded bg-gray-200 dark:bg-dark-700"></div>
-            <div class="h-3 w-80 max-w-full animate-pulse rounded bg-gray-100 dark:bg-dark-700/70"></div>
-          </div>
-          <div class="h-7 w-20 animate-pulse rounded-xl bg-gray-200 dark:bg-dark-700"></div>
-        </div>
-      </div>
-    </div>
   </div>
 </template>

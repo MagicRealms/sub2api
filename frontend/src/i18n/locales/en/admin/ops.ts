@@ -764,9 +764,9 @@ export default {
         refreshInterval60s: '60 seconds',
         dashboardCards: 'Dashboard Cards',
         displayAlertEvents: 'Display alert events',
-        displayAlertEventsHint: 'Show or hide the recent alert events card on the ops dashboard. Enabled by default.',
+        displayAlertEventsHint: 'Show the alert events button beside the dashboard title. Enabled by default.',
         displayOpenAITokenStats: 'Display token request stats',
-        displayOpenAITokenStatsHint: 'Show token request stats by model across all platforms, with platform and group filters. Hidden by default.',
+        displayOpenAITokenStatsHint: 'Show the token request stats button beside the dashboard title, with platform and group filters. Hidden by default.',
         autoRefreshCountdown: 'Auto refresh: {seconds}s',
         validation: {
           title: 'Please fix the following issues',

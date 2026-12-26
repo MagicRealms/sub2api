@@ -178,48 +178,43 @@ function onNextPage() {
 </script>
 
 <template>
-  <section class="card p-4 md:p-5" data-testid="token-request-stats">
-    <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
-      <h3 class="text-sm font-bold text-gray-900 dark:text-white">
-        {{ t('admin.ops.openaiTokenStats.title') }}
-      </h3>
-      <div class="flex flex-wrap items-center gap-2">
-        <div class="w-36">
-          <Select v-model="timeRange" :options="timeRangeOptions" />
-        </div>
-        <div class="w-36">
-          <Select v-model="viewMode" :options="viewModeOptions" />
-        </div>
-        <div v-if="viewMode === 'topn'" class="w-28">
-          <Select v-model="topN" :options="topNOptions" />
-        </div>
-        <template v-else>
-          <div class="w-24">
-            <Select v-model="pageSize" :options="pageSizeOptions" />
-          </div>
-          <button
-            class="btn btn-secondary btn-sm"
-            :disabled="loading || page <= 1"
-            @click="onPrevPage"
-          >
-            {{ t('admin.ops.openaiTokenStats.prevPage') }}
-          </button>
-          <button
-            class="btn btn-secondary btn-sm"
-            :disabled="loading || page >= totalPages"
-            @click="onNextPage"
-          >
-            {{ t('admin.ops.openaiTokenStats.nextPage') }}
-          </button>
-          <span class="text-xs text-gray-500 dark:text-gray-400">
-            {{ t('admin.ops.openaiTokenStats.pageInfo', { page, total: totalPages }) }}
-          </span>
-        </template>
-        <button type="button" class="btn btn-secondary btn-sm" :disabled="loading" data-testid="refresh-token-stats" @click="loadData">
-          <Icon name="refresh" size="sm" :class="{ 'animate-spin': loading }" />
-          {{ t('common.refresh') }}
-        </button>
+  <section data-testid="token-request-stats">
+    <div class="mb-4 flex flex-wrap items-center gap-2">
+      <div class="w-36">
+        <Select v-model="timeRange" :options="timeRangeOptions" />
       </div>
+      <div class="w-36">
+        <Select v-model="viewMode" :options="viewModeOptions" />
+      </div>
+      <div v-if="viewMode === 'topn'" class="w-28">
+        <Select v-model="topN" :options="topNOptions" />
+      </div>
+      <template v-else>
+        <div class="w-24">
+          <Select v-model="pageSize" :options="pageSizeOptions" />
+        </div>
+        <button
+          class="btn btn-secondary btn-sm"
+          :disabled="loading || page <= 1"
+          @click="onPrevPage"
+        >
+          {{ t('admin.ops.openaiTokenStats.prevPage') }}
+        </button>
+        <button
+          class="btn btn-secondary btn-sm"
+          :disabled="loading || page >= totalPages"
+          @click="onNextPage"
+        >
+          {{ t('admin.ops.openaiTokenStats.nextPage') }}
+        </button>
+        <span class="text-xs text-gray-500 dark:text-gray-400">
+          {{ t('admin.ops.openaiTokenStats.pageInfo', { page, total: totalPages }) }}
+        </span>
+      </template>
+      <button type="button" class="btn btn-secondary btn-sm" :disabled="loading" data-testid="refresh-token-stats" @click="loadData">
+        <Icon name="refresh" size="sm" :class="{ 'animate-spin': loading }" />
+        {{ t('common.refresh') }}
+      </button>
     </div>
 
     <div v-if="errorMessage" class="mb-4 rounded-lg bg-red-50 px-3 py-2 text-xs text-red-600 dark:bg-red-900/20 dark:text-red-400">
