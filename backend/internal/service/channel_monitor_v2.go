@@ -138,9 +138,11 @@ type ChannelMonitorV2Filter struct {
 	Models          []string
 	// ExpandModels is internal presentation state, never accepted from query input.
 	ExpandModels bool
-	Start        time.Time
-	End          time.Time
-	Bucket       time.Duration
+	// ModelView retains separate per-model histories and exact names within the authorized scope.
+	ModelView bool
+	Start     time.Time
+	End       time.Time
+	Bucket    time.Duration
 }
 
 type ChannelMonitorV2Metric struct {
@@ -265,11 +267,13 @@ type ChannelMonitorV2TrendPoint struct {
 }
 
 type ChannelMonitorV2Snapshot struct {
-	Config   ChannelMonitorV2Config       `json:"config"`
-	Coverage ChannelMonitorV2Coverage     `json:"coverage"`
-	Metrics  ChannelMonitorV2Metric       `json:"metrics"`
-	Health   ChannelMonitorV2Health       `json:"health"`
-	Trend    []ChannelMonitorV2TrendPoint `json:"trend"`
+	HasTraffic      bool                         `json:"has_traffic"`
+	HasCacheSamples bool                         `json:"has_cache_samples"`
+	Config          ChannelMonitorV2Config       `json:"config"`
+	Coverage        ChannelMonitorV2Coverage     `json:"coverage"`
+	Metrics         ChannelMonitorV2Metric       `json:"metrics"`
+	Health          ChannelMonitorV2Health       `json:"health"`
+	Trend           []ChannelMonitorV2TrendPoint `json:"trend"`
 }
 
 type ChannelMonitorV2Dimension struct {
@@ -646,6 +650,10 @@ func (s *ChannelMonitorV2Service) Snapshot(ctx context.Context, filter ChannelMo
 	snap, err := s.repo.GetSnapshot(ctx, filter, *cfg, admin)
 	if err != nil {
 		return nil, err
+	}
+	if snap != nil {
+		snap.HasTraffic = snap.Metrics.RequestCount > 0
+		snap.HasCacheSamples = snap.Metrics.CacheRateDenominator > 0
 	}
 	if !admin && snap != nil {
 		redactChannelMonitorV2Snapshot(snap, s.hideThroughputForViewer(ctx, admin))

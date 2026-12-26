@@ -5,7 +5,7 @@ import { createI18n } from 'vue-i18n'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { getDimensions, getGroupCards, getSnapshot } from '@/api/channelMonitorV2'
 import type { MonitorCoverage, MonitorGroupCardsResponse } from '@/api/channelMonitorV2'
-import MonitorGroupCards from '@/features/channel-monitor-v2/MonitorGroupCards.vue'
+import MarketList from '@/features/channel-monitor-v2/MarketList.vue'
 import zhChannelMonitor from '@/i18n/locales/zh/channelMonitorV2'
 import zhCommon from '@/i18n/locales/zh/common'
 import ChannelStatusV2View from '../ChannelStatusV2View.vue'
@@ -34,7 +34,7 @@ async function render(path: string) {
     messages: { zh: { ...zhCommon, ...zhChannelMonitor } },
   })
   return shallowMount(ChannelStatusV2View, {
-    global: { plugins: [createPinia(), router, i18n], renderStubDefaultSlot: true },
+    global: { stubs: { MarketPicker: false }, plugins: [createPinia(), router, i18n], renderStubDefaultSlot: true },
   })
 }
 
@@ -67,7 +67,7 @@ it('does not render another window while switching or accept a delayed 24h respo
     .mockResolvedValueOnce(cards(43200))
   const wrapper = await render('/monitor')
   const selectRange = (range: string) => wrapper.findAll('[aria-label="时间范围"] button').find(button => button.text() === range)!.trigger('click')
-  const visibleBucket = () => wrapper.getComponent(MonitorGroupCards).props('coverage').bucket_seconds
+  const visibleBucket = () => wrapper.getComponent(MarketList).props('coverage').bucket_seconds
   await flushPromises()
   expect(visibleBucket()).toBe(43200)
   await selectRange('24h')
@@ -77,7 +77,7 @@ it('does not render another window while switching or accept a delayed 24h respo
   await flushPromises()
   expect(visibleBucket()).toBe(43200)
   await selectRange('24h')
-  expect(wrapper.findComponent(MonitorGroupCards).exists()).toBe(false)
+  expect(wrapper.findComponent(MarketList).exists()).toBe(false)
   const staleSignal = vi.mocked(getGroupCards).mock.calls[3]![2]
   await selectRange('7d')
   await flushPromises()
@@ -96,5 +96,5 @@ it('automatically refreshes the selected range, without switching the visible da
   await vi.advanceTimersByTimeAsync(0)
   await vi.advanceTimersByTimeAsync(300_000)
   expect(getGroupCards).toHaveBeenLastCalledWith({ range: '24h', platforms: [], groupIds: [], models: [] }, false, expect.any(AbortSignal))
-  expect(wrapper.getComponent(MonitorGroupCards).props('coverage').bucket_seconds).toBe(3600)
+  expect(wrapper.getComponent(MarketList).props('coverage').bucket_seconds).toBe(3600)
 })

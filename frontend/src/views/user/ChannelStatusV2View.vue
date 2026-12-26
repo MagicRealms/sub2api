@@ -1,245 +1,206 @@
 <template>
   <AppLayout>
-    <div class="space-y-6 pb-12">
-      <!-- Ops-style elevated shell: title toolbar + filters (mirrors OpsDashboardHeader) -->
-      <section
-        class="card !rounded-3xl !border-0 p-0 shadow-sm ring-1 ring-gray-900/5 dark:!bg-dark-800 dark:ring-dark-700"
-      >
-        <header class="page-header monitor-overview-header mb-0 flex flex-col items-start gap-5 xl:flex-row xl:items-center border-b border-gray-100 px-5 py-4 dark:border-dark-700 sm:px-6">
-          <div class="min-w-0 shrink-0 xl:w-56">
-            <h1 class="page-title flex items-center gap-2 text-xl font-black text-gray-900 dark:text-white">
-              <span class="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-blue-50 text-blue-500 dark:bg-blue-900/30 dark:text-blue-400">
-                <Icon name="chart" size="sm" />
-              </span>
-              {{ t('channelMonitorV2.title') }}
-            </h1>
-            <div class="page-description mt-1.5 flex flex-wrap items-center gap-2 text-xs text-gray-500 dark:text-gray-400">
-              <span class="relative flex h-2 w-2 shrink-0">
-                <span
-                  class="relative inline-flex h-2 w-2 rounded-full"
-                  :class="refreshing || !snapshot ? 'bg-gray-400' : 'bg-green-500'"
-                ></span>
-              </span>
-              <span v-if="refreshing" class="inline-flex items-center gap-1 text-primary-600 dark:text-primary-300">
-                <LoadingSpinner size="sm" />
-                {{ t('channelMonitorV2.updating') }}
-              </span>
-              <span v-else-if="snapshot?.coverage.data_through">
-                {{ t('channelMonitorV2.updatedTo', { time: formatTime(snapshot.coverage.data_through) }) }}
-              </span>
-              <span v-else class="text-gray-400">{{ t('channelMonitorV2.cards.noTraffic') }}</span>
-              <span
-                v-if="snapshot && !snapshot.coverage.coverage_complete && !bootstrapActive"
-                class="badge badge-warning"
-              >
-                {{ t('channelMonitorV2.partialCoverage') }}
-              </span>
-              <span
-                v-if="bootstrapActive"
-                class="badge badge-primary inline-flex items-center gap-1"
-              >
-                <LoadingSpinner size="sm" />
-                {{ t('channelMonitorV2.bootstrap.progress', { percent: bootstrapPercent }) }}
-              </span>
-            </div>
+    <div class="market-theme market-view">
+      <section class="surface market-hero" :aria-label="t('channelMonitorV2.summaryAria')">
+        <div class="heading">
+          <h1>
+            <span class="heading-icon"><Icon name="chartBar" size="lg" /></span
+            >{{ t('channelMonitorV2.market.title') }}
+          </h1>
+          <div class="fresh" role="status">
+            <i :class="{ stale: !snapshot || failed }" />
+            <span v-if="refreshing">{{ t('channelMonitorV2.updating') }}</span>
+            <span v-else-if="snapshot?.coverage.data_through">{{
+              t('channelMonitorV2.updatedTo', { time: formatTime(snapshot.coverage.data_through) })
+            }}</span>
+            <span v-else>{{ t('channelMonitorV2.cards.noTraffic') }}</span>
           </div>
-
-          <section
-            v-if="snapshot"
-            class="monitor-summary grid w-full min-w-0 grid-cols-2 gap-2 sm:grid-cols-3 xl:w-auto xl:flex-1"
-            :class="showThroughput ? 'lg:grid-cols-5' : 'sm:grid-cols-3'"
-            :aria-label="t('channelMonitorV2.summaryAria')"
+          <span
+            v-if="snapshot && !snapshot.coverage.coverage_complete && !bootstrapActive"
+            class="badge badge-warning"
+            >{{ t('channelMonitorV2.partialCoverage') }}</span
           >
-            <MetricCell
-              compact
-              :label="t('channelMonitorV2.metrics.successRate')"
-              :value="formatPercent(1 - snapshot.metrics.error_rate)"
-              :detail="t('channelMonitorV2.metrics.errorRateValue', { value: formatPercent(snapshot.metrics.error_rate) })"
-              :state="snapshot.health.error_rate"
-            />
-            <MetricCell
-              compact
-              :label="t('channelMonitorV2.metrics.ttftP50')"
-              :value="formatMs(snapshot.metrics.ttft.p50_ms)"
-              :detail="latencyKpiSecondary(snapshot.metrics.ttft)"
-              :title="latencyDetail(snapshot.metrics.ttft)"
-              :state="ttftCellState(snapshot.health.ttft, snapshot.metrics.ttft)"
-            />
-            <MetricCell
-              compact
-              v-if="showThroughput"
-              :label="t('channelMonitorV2.metrics.tps')"
-              :value="formatTps(snapshot.metrics.tpm)"
-              :detail="t('channelMonitorV2.metrics.tpsDetail')"
-              :title="exactTps(snapshot.metrics.tpm)"
-            />
-            <MetricCell
-              compact
-              :label="t('channelMonitorV2.metrics.cacheRate')"
-              :value="formatPercent(snapshot.metrics.cache_rate)"
-              :detail="t('channelMonitorV2.metrics.cacheDetail')"
-              :state="snapshot.health.cache || snapshot.health.overall"
-            />
-            <MetricCell
-              compact
-              v-if="showThroughput"
-              :label="t('channelMonitorV2.metrics.rpm')"
-              :value="formatRate(snapshot.metrics.rpm)"
-              :detail="t('channelMonitorV2.metrics.rpmDetail')"
-              :title="exactRate(snapshot.metrics.rpm)"
-            />
-          </section>
-          <section
-            v-else-if="refreshing"
-            class="monitor-summary grid w-full min-w-0 grid-cols-2 gap-2 sm:grid-cols-3 xl:w-auto xl:flex-1"
-            :class="showThroughput ? 'lg:grid-cols-5' : 'sm:grid-cols-3'"
-            aria-hidden="true"
-          >
-            <div
-              v-for="i in (showThroughput ? 5 : 3)"
-              :key="i"
-              class="h-24 animate-pulse rounded-2xl bg-gray-50 dark:bg-dark-900/30"
-            />
-          </section>
-        </header>
-
-        <!-- First-upgrade silent backfill: show until 30d product window is covered -->
-        <div
-          v-if="bootstrapActive"
-          class="border-b border-blue-100 bg-blue-50/90 px-5 py-3 dark:border-blue-900/40 dark:bg-blue-950/40 sm:px-6"
-          role="status"
-          aria-live="polite"
-        >
-          <div class="flex flex-wrap items-start justify-between gap-3">
-            <div class="min-w-0 flex-1">
-              <p class="text-sm font-semibold text-blue-900 dark:text-blue-100">
-                {{ t('channelMonitorV2.bootstrap.title') }}
-              </p>
-              <p class="mt-0.5 text-xs text-blue-800/80 dark:text-blue-200/80">
-                {{ t('channelMonitorV2.bootstrap.description') }}
-              </p>
-            </div>
-            <span class="shrink-0 text-xs font-medium tabular-nums text-blue-700 dark:text-blue-300">
-              {{ t('channelMonitorV2.bootstrap.progress', { percent: bootstrapPercent }) }}
-            </span>
-          </div>
-          <div
-            class="mt-2.5 h-1.5 overflow-hidden rounded-full bg-blue-200/80 dark:bg-blue-900/60"
-            role="progressbar"
-            :aria-valuenow="bootstrapPercent"
-            aria-valuemin="0"
-            aria-valuemax="100"
-            :aria-label="t('channelMonitorV2.bootstrap.working')"
-          >
-            <div
-              class="h-full rounded-full bg-blue-500 transition-[width] duration-500 ease-out dark:bg-blue-400"
-              :style="{ width: `${bootstrapPercent}%` }"
-            />
-          </div>
         </div>
-
-        <!-- Compact controls wrap on narrow screens so health modes stay together. -->
-        <div class="monitor-toolbar flex flex-wrap items-center gap-1.5 px-4 py-3 sm:gap-2 sm:px-5">
-          <div
-            class="tabs inline-flex shrink-0"
-            role="group"
-            :aria-label="t('channelMonitorV2.timeRange')"
+        <div v-if="snapshot" class="summary" :class="{ expanded: showThroughput }">
+          <section
+            v-for="stat in statistics"
+            :key="stat.label"
+            class="kpi"
+            :data-state="stat.state"
+            :title="stat.title"
           >
-            <button
-              v-for="option in ranges"
-              :key="option.value"
-              type="button"
-              class="tab !px-2 !py-1 text-xs sm:!px-2.5"
-              :class="filter.range === option.value ? 'tab-active' : ''"
-              :aria-pressed="filter.range === option.value"
-              @click="setRange(option.value)"
-            >
-              {{ option.label }}
-            </button>
-          </div>
+            <span><Icon :name="stat.icon" size="sm" />{{ stat.label }}</span>
+            <strong>{{ stat.value }}</strong>
+            <small>{{ stat.caption }}</small>
+          </section>
+        </div>
+        <div v-else class="summary" :class="{ expanded: showThroughput }" aria-hidden="true">
+          <div v-for="n in showThroughput ? 5 : 3" :key="n" class="kpi animate-pulse" />
+        </div>
+      </section>
+      <div v-if="bootstrapActive" role="status" class="surface flex items-center gap-3 p-3 text-xs">
+        <LoadingSpinner size="sm" />{{ t('channelMonitorV2.bootstrap.title') }}
+        <progress
+          class="flex-1"
+          :value="bootstrapPercent"
+          max="100"
+          :aria-label="t('channelMonitorV2.bootstrap.working')"
+        />
+        {{ t('channelMonitorV2.bootstrap.progress', { percent: bootstrapPercent }) }}
+      </div>
 
-          <span class="mx-0.5 hidden h-5 w-px shrink-0 bg-gray-200 dark:bg-dark-700 sm:block" aria-hidden="true"></span>
-
-          <FilterMultiSelect
-            v-model="filter.platforms"
-            compact
-            :label="t('channelMonitorV2.filters.platform')"
-            :all-label="t('channelMonitorV2.filters.allPlatforms')"
-            :options="platformOptions"
-          />
-          <FilterMultiSelect
-            v-model="selectedGroupIds"
-            compact
-            :label="t('channelMonitorV2.filters.group')"
-            :all-label="t('channelMonitorV2.filters.allGroups')"
-            :options="groupOptions"
-          />
-          <FilterMultiSelect
-            v-model="filter.models"
-            compact
-            :label="t('channelMonitorV2.filters.model')"
-            :all-label="t('channelMonitorV2.filters.allModels')"
-            :options="modelOptions"
-          />
-          <button
-            type="button"
-            class="btn btn-ghost btn-sm shrink-0 !px-2 !py-1 text-xs"
-            :disabled="!hasDimensionFilter"
-            :class="!hasDimensionFilter ? 'opacity-40' : ''"
-            @click="clearDimensions"
-          >
-            {{ t('channelMonitorV2.clearFilters') }}
-          </button>
-
-          <span class="mx-0.5 hidden h-5 w-px shrink-0 bg-gray-200 dark:bg-dark-700 md:block" aria-hidden="true"></span>
-
-          <div
-            class="monitor-health-controls inline-flex shrink-0 items-center gap-2"
-          >
-            <div
-              class="tabs inline-flex"
-              role="group"
-              :aria-label="t('channelMonitorV2.healthMode.label')"
-            >
+      <section class="surface selector">
+        <MarketPicker :key="pickerKey" v-model="filter.models" :options="modelNames">
+          <template #controls>
+            <div class="market-segments ranges" role="group" :aria-label="t('channelMonitorV2.timeRange')">
               <button
-                v-for="option in healthModeOptions"
+                v-for="option in ranges"
                 :key="option.value"
                 type="button"
-                class="tab !px-2 !py-1 text-xs"
-                :class="healthMode === option.value ? 'tab-active' : ''"
-                @click="healthMode = option.value"
+                :class="{ 'tab-active': filter.range === option.value }"
+                :aria-pressed="filter.range === option.value"
+                @click="setRange(option.value)"
               >
                 {{ option.label }}
               </button>
             </div>
-            <button
-              class="btn btn-secondary btn-icon shrink-0 flex h-8 w-8 items-center justify-center rounded-lg bg-gray-100 text-gray-500 hover:bg-gray-200 dark:bg-dark-700 dark:text-gray-400 dark:hover:bg-dark-600"
-              type="button"
-              :title="t('common.refresh')"
-              :aria-label="t('common.refresh')"
-              :disabled="refreshing"
-              @click="reload()"
-            >
-              <Icon name="refresh" size="sm" :class="refreshing ? 'animate-spin' : ''" />
+            <div class="actions">
+              <button
+                type="button"
+                :aria-expanded="advanced"
+                class="action"
+                :class="{ on: advanced || filter.platforms.length || filter.groupIds.length }"
+                @click="advanced = !advanced"
+              >
+                <Icon name="cog" size="xs" />{{ t('channelMonitorV2.market.advanced') }}
+                <span v-if="filter.platforms.length || filter.groupIds.length"
+                  >({{ filter.platforms.length + filter.groupIds.length }})</span
+                >
+              </button>
+              <button type="button" class="action" @click="clearDimensions">
+                <Icon name="sync" size="xs" />{{ t('channelMonitorV2.clearFilters') }}
+              </button>
+              <button
+                type="button"
+                class="action refresh"
+                :title="t('common.refresh')"
+                :aria-label="t('common.refresh')"
+                :disabled="refreshing"
+                @click="reload()"
+              >
+                <Icon name="refresh" size="sm" :class="{ 'animate-spin': refreshing }" />
+              </button>
+            </div>
+          </template>
+          <template #advanced>
+            <div v-if="advanced" class="advanced">
+              <FilterMultiSelect
+                v-model="filter.platforms"
+                compact
+                :label="t('channelMonitorV2.filters.platform')"
+                :all-label="t('channelMonitorV2.filters.allPlatforms')"
+                :options="platformOptions"
+              />
+              <FilterMultiSelect
+                v-model="selectedGroupIds"
+                compact
+                :label="t('channelMonitorV2.filters.group')"
+                :all-label="t('channelMonitorV2.filters.allGroups')"
+                :options="groupOptions"
+              />
+              <FilterMultiSelect
+                v-model="filter.models"
+                compact
+                :label="t('channelMonitorV2.filters.model')"
+                :all-label="t('channelMonitorV2.filters.allModels')"
+                :options="modelOptions"
+              />
+              <div class="market-segments" role="group" :aria-label="t('channelMonitorV2.healthMode.label')">
+                <button
+                  v-for="option in healthModeOptions"
+                  :key="option.value"
+                  type="button"
+                  :aria-pressed="healthMode === option.value"
+                  @click="healthMode = option.value"
+                >
+                  {{ option.label }}
+                </button>
+              </div>
+            </div>
+          </template>
+        </MarketPicker>
+      </section>
+      <div v-if="failed" class="surface flex items-center gap-3 p-4 text-sm" role="alert">
+        <Icon name="exclamationTriangle" size="sm" class="text-amber-500" /> {{ t('channelMonitorV2.loadFailed') }}
+        <button class="action" type="button" @click="reload()">{{ t('channelMonitorV2.market.retry') }}</button>
+      </div>
+      <section class="surface results" :aria-busy="refreshing">
+        <div class="results-head">
+          <div class="views" role="group" :aria-label="t('channelMonitorV2.tabs.aria')">
+            <button v-for="key in views" :key="key" type="button" :aria-pressed="view === key" @click="view = key">
+              {{ t('channelMonitorV2.market.' + key) }}
             </button>
           </div>
+          <span v-if="cards && view === 'models'" class="muted scope">{{ scopeLabel }}</span>
+          <div v-if="view === 'models'" class="tools">
+            <label class="field search">
+              <Icon name="search" size="sm" />
+              <input
+                v-model="search"
+                type="search"
+                :aria-label="t('channelMonitorV2.market.search')"
+                :placeholder="t('channelMonitorV2.market.search')"
+              />
+            </label>
+            <label class="field sort">
+              <Icon name="arrowsUpDown" size="xs" />
+              <select v-model="sort" :aria-label="t('channelMonitorV2.market.sort')">
+                <option v-for="key in sorts" :key="key" :value="key">
+                  {{ t('channelMonitorV2.market.' + key) }}
+                </option>
+              </select>
+              <Icon name="chevronDown" size="xs" />
+            </label>
+          </div>
         </div>
-        <div class="border-t border-gray-100 p-4 dark:border-dark-700 sm:p-5" :aria-busy="refreshing">
+        <div v-if="view === 'models'" class="legend muted">
+          <span v-for="state in states" :key="state"
+            ><i :data-state="state" />{{ t('channelMonitorV2.cards.' + state) }}</span
+          >
+          <span><i class="probed" data-state="healthy" />{{ t('channelMonitorV2.cards.probeFallback') }}</span>
+          <span class="ml-auto"
+            >{{ t('channelMonitorV2.healthMode.' + healthMode) }} ·
+            {{ t('channelMonitorV2.cards.window', { range: rangeLabel }) }}</span
+          >
+        </div>
+        <template v-if="cards">
+          <MarketList
+            v-if="view === 'models'"
+            :rows="rows"
+            :coverage="cards.coverage"
+            :range="filter.range"
+            :mode="healthMode"
+            :show-throughput="showThroughput"
+            :admin="isAdmin"
+            :platforms="filter.platforms"
+            :sort="sort"
+            :search="search"
+            @reset="clearDimensions"
+          />
           <MonitorGroupCards
-            v-if="cards"
+            v-else
+            class="p-4 sm:p-5"
             :cards="groupCards"
             :coverage="cards.coverage"
             :health-mode="healthMode"
             :range-label="rangeLabel"
           />
-          <div v-else-if="refreshing" class="grid gap-4 md:grid-cols-2 xl:grid-cols-3" aria-hidden="true">
-            <div v-for="index in 6" :key="index" class="h-64 animate-pulse rounded-3xl bg-gray-100 dark:bg-dark-700" />
-          </div>
-          <p v-else class="py-12 text-center text-sm text-gray-500">{{ t('channelMonitorV2.empty.title') }}</p>
+        </template>
+        <div v-else-if="refreshing" class="skeleton" aria-hidden="true">
+          <div v-for="i in 6" :key="i" class="animate-pulse" />
         </div>
+        <p v-else class="py-12 text-center text-sm text-gray-500">{{ t('channelMonitorV2.empty.title') }}</p>
       </section>
-
-
     </div>
   </AppLayout>
 </template>
@@ -252,7 +213,10 @@ import AppLayout from '@/components/layout/AppLayout.vue'
 import Icon from '@/components/icons/Icon.vue'
 import LoadingSpinner from '@/components/common/LoadingSpinner.vue'
 import FilterMultiSelect from '@/features/channel-monitor-v2/FilterMultiSelect.vue'
-import MetricCell from '@/features/channel-monitor-v2/MetricCell.vue'
+import MarketList from '@/features/channel-monitor-v2/MarketList.vue'
+import MarketPicker from '@/features/channel-monitor-v2/MarketPicker.vue'
+import { marketRows, emptyMetric, emptyHealth, type MarketSort } from '@/features/channel-monitor-v2/market'
+import '@/features/channel-monitor-v2/market.css'
 import MonitorGroupCards from '@/features/channel-monitor-v2/MonitorGroupCards.vue'
 import { useAuthStore } from '@/stores/auth'
 import { useAppStore } from '@/stores/app'
@@ -266,7 +230,7 @@ import type {
   MonitorGroupCard,
   MonitorGroupCardsResponse,
   MonitorRange,
-  MonitorSnapshot,
+  MonitorSnapshot
 } from '@/api/channelMonitorV2'
 import {
   formatLatencyKpiSecondary,
@@ -276,7 +240,7 @@ import {
   formatMonitorThroughput,
   formatMonitorTokensPerSecond,
   tokensPerSecondFromTpm,
-  ttftDisplayState,
+  ttftDisplayState
 } from '@/features/channel-monitor-v2/monitorFormat'
 
 type HealthMode = 'overall' | 'success' | 'ttft' | 'cache'
@@ -287,89 +251,148 @@ const authStore = useAuthStore()
 const appStore = useAppStore()
 const { t, locale } = useI18n()
 const isAdmin = computed(() => authStore.isAdmin)
+const views = ['models', 'groups'] as const
+const view = ref<(typeof views)[number]>(route.query.view === 'groups' ? 'groups' : 'models')
+const sorts: MarketSort[] = ['success', 'ttft', 'cache', 'name']
+const sort = ref<MarketSort>(sorts.find((s) => s === route.query.sort) || 'success')
+const search = ref('')
+const advanced = ref(false)
+const pickerKey = ref(0)
+const failed = ref(false)
+const states = ['healthy', 'warning', 'critical', 'unknown']
 /** Admins always see RPM/TPM; users honor the hide-throughput system setting. */
 const showThroughput = computed(() => isAdmin.value || !isChannelMonitorThroughputHidden())
 const ranges = computed(() => [
   { value: '90m' as MonitorRange, label: t('channelMonitorV2.ranges.90m') },
   { value: '24h' as MonitorRange, label: t('channelMonitorV2.ranges.24h') },
   { value: '7d' as MonitorRange, label: t('channelMonitorV2.ranges.7d') },
-  { value: '30d' as MonitorRange, label: t('channelMonitorV2.ranges.30d') },
+  { value: '30d' as MonitorRange, label: t('channelMonitorV2.ranges.30d') }
 ])
 const healthModeOptions = computed(() => [
   { value: 'overall' as HealthMode, label: t('channelMonitorV2.healthMode.overall') },
   { value: 'success' as HealthMode, label: t('channelMonitorV2.healthMode.success') },
   { value: 'ttft' as HealthMode, label: t('channelMonitorV2.healthMode.ttft') },
-  { value: 'cache' as HealthMode, label: t('channelMonitorV2.healthMode.cache') },
+  { value: 'cache' as HealthMode, label: t('channelMonitorV2.healthMode.cache') }
 ])
 
 const filter = ref<MonitorFilter>({
   range: parseRange(route.query.range),
   platforms: csv(route.query.platform),
   groupIds: csv(route.query.group).map(Number).filter(Boolean),
-  models: csv(route.query.model),
+  models: csv(route.query.model)
 })
 const healthMode = ref<HealthMode>(parseHealthMode(route.query.health_mode))
-const requestKey = computed(() => JSON.stringify([filter.value, isAdmin.value]))
-const catalogKey = computed(() => JSON.stringify([filter.value.range, isAdmin.value]))
+const requestKey = computed(() => JSON.stringify([filter.value, isAdmin.value, authStore.user?.id]))
+const catalogKey = computed(() => JSON.stringify([filter.value.range, isAdmin.value, authStore.user?.id]))
 const catalog = shallowRef<{ key: string; data: MonitorDimensions } | null>(null)
 const result = shallowRef<{ key: string; snapshot: MonitorSnapshot; cards: MonitorGroupCardsResponse } | null>(null)
-const activeResult = computed(() => result.value?.key === requestKey.value ? result.value : null)
+const activeResult = computed(() => (result.value?.key === requestKey.value ? result.value : null))
 const snapshot = computed(() => activeResult.value?.snapshot ?? null)
 const cards = computed(() => activeResult.value?.cards ?? null)
-const dimensions = computed<MonitorDimensions>(() => catalog.value?.key === catalogKey.value
-  ? catalog.value.data
-  : { platforms: [], groups: [], models: [] })
+const dimensions = computed<MonitorDimensions>(() =>
+  catalog.value?.key === catalogKey.value ? catalog.value.data : { platforms: [], groups: [], models: [] }
+)
 const refreshing = ref(false)
 let controller: AbortController | null = null
 let sequence = 0
 let autoRefreshTimer: number | null = null
 
-const hasDimensionFilter = computed(
-  () => filter.value.platforms.length + filter.value.groupIds.length + filter.value.models.length > 0
+const rows = computed(() => (cards.value ? marketRows(cards.value) : []))
+const scopeLabel = computed(() =>
+  t('channelMonitorV2.market.scope', {
+    models: new Set(rows.value.map((r) => r.model)).size,
+    groups: new Set(rows.value.map((r) => r.group_id)).size
+  })
 )
+const statistics = computed(() => {
+  const current = snapshot.value
+  if (!current) return []
+  const { metrics, health, has_traffic: traffic } = current
+  const measured = (value: string) => (traffic ? value : '—')
+  return [
+    {
+      icon: 'checkCircle',
+      label: t('channelMonitorV2.metrics.successRate'),
+      value: measured(formatPercent(metrics.success_rate ?? 0)),
+      state: health.error_rate,
+      title: t('channelMonitorV2.market.observed'),
+      caption: traffic
+        ? t('channelMonitorV2.metrics.errorRateValue', { value: formatPercent(1 - (metrics.success_rate ?? 0)) })
+        : t('channelMonitorV2.cards.noTraffic')
+    },
+    {
+      icon: 'clock',
+      label: t('channelMonitorV2.metrics.ttftP50'),
+      value: formatMs(metrics.ttft.p50_ms),
+      state: ttftCellState(health.ttft, metrics.ttft),
+      title: latencyDetail(metrics.ttft),
+      caption: latencyKpiSecondary(metrics.ttft)
+    },
+    {
+      icon: 'database',
+      label: t('channelMonitorV2.metrics.cacheRate'),
+      value: current.has_cache_samples ? formatPercent(metrics.cache_rate) : '—',
+      state: health.cache,
+      caption: t('channelMonitorV2.metrics.cacheDetail'),
+      title: ''
+    },
+    ...(showThroughput.value
+      ? ([
+          {
+            icon: 'bolt',
+            label: t('channelMonitorV2.market.perSecond'),
+            value: measured(formatTps(metrics.tpm)),
+            state: 'unknown',
+            caption: t('channelMonitorV2.metrics.tpsDetail'),
+            title: exactTps(metrics.tpm)
+          },
+          {
+            icon: 'trendingUp',
+            label: 'RPM',
+            value: measured(formatRate(metrics.rpm)),
+            state: 'unknown',
+            caption: t('channelMonitorV2.metrics.rpmDetail'),
+            title: exactRate(metrics.rpm)
+          }
+        ] as const)
+      : [])
+  ] as const
+})
+
 // Full platform catalog (never pruned). Groups/models cascade by selected platforms
 // so choosing a platform narrows the other pickers without collapsing platforms.
 const platformOptions = computed(() =>
   (dimensions.value.platforms || []).map((item) => ({
     value: item.value,
-    label: item.label,
+    label: item.label
   }))
 )
 const selectedPlatforms = computed(() => new Set(filter.value.platforms))
 const groupOptions = computed(() =>
   (dimensions.value.groups || [])
     .filter(
-      (item) =>
-        selectedPlatforms.value.size === 0 ||
-        !item.platform ||
-        selectedPlatforms.value.has(item.platform),
+      (item) => selectedPlatforms.value.size === 0 || !item.platform || selectedPlatforms.value.has(item.platform)
     )
     .map((item) => ({
       value: String(item.id),
-      label: item.platform ? `${item.platform} / ${item.name || `#${item.id}`}` : item.name || `#${item.id}`,
+      label: item.platform ? `${item.platform} / ${item.name || `#${item.id}`}` : item.name || `#${item.id}`
     }))
 )
-const modelOptions = computed(() =>
-  (dimensions.value.models || [])
-    .filter(
-      (item) =>
-        selectedPlatforms.value.size === 0 ||
-        !item.platform ||
-        selectedPlatforms.value.has(item.platform),
-    )
-    .map((item) => ({
-      value: item.value,
-      label:
-        item.platform && !item.label.includes(item.platform)
-          ? `${item.platform} / ${item.label}`
-          : item.label,
-    }))
-)
+const modelNames = computed(() => [
+  ...new Set(
+    dimensions.value.models
+      .filter(
+        (item) => !selectedPlatforms.value.size || !item.platform || selectedPlatforms.value.has(item.platform)
+      )
+      .map((item) => item.value)
+  )
+])
+const modelOptions = computed(() => modelNames.value.map((value) => ({ value, label: value })))
 const selectedGroupIds = computed({
   get: () => filter.value.groupIds.map(String),
   set: (value: string[]) => {
     filter.value.groupIds = value.map(Number).filter((id) => Number.isInteger(id) && id > 0)
-  },
+  }
 })
 // Soft-prune group/model selections that fall outside the platform cascade.
 // Do NOT wipe when options are temporarily empty (loading); only drop invalid ids.
@@ -391,7 +414,7 @@ watch(
       }
     }
   },
-  { flush: 'post' },
+  { flush: 'post' }
 )
 /** First-upgrade backfill toward 90m/24h/7d/30d; banner hides when backend omits bootstrap. */
 const bootstrapActive = computed(() => Boolean(snapshot.value?.coverage?.bootstrap?.active))
@@ -403,29 +426,34 @@ const bootstrapPercent = computed(() => {
 const rangeLabel = computed(() => t(`channelMonitorV2.ranges.${filter.value.range}`))
 const groupCards = computed<MonitorGroupCard[]>(() => {
   const history = cards.value?.probe_history_by_group || {}
-  const rows = (cards.value?.items || []).map(row => ({
+  const rows = (cards.value?.items || []).map((row) => ({
     ...row,
-    probe_history: row.group_id != null ? history[String(row.group_id)] || row.probe_history : row.probe_history,
+    probe_history: row.group_id != null ? history[String(row.group_id)] || row.probe_history : row.probe_history
   }))
-  const present = new Set(rows.map(row => row.group_id))
+  const present = new Set(rows.map((row) => row.group_id))
   // The scoped catalog also includes configured groups with no sampled platform.
   // Show them explicitly as empty instead of silently omitting the group.
   for (const group of dimensions.value.groups) {
-    if (present.has(group.id) ||
-        (filter.value.groupIds.length && !filter.value.groupIds.includes(group.id)) ||
-        (filter.value.platforms.length && !filter.value.platforms.includes(group.platform || ''))) continue
+    if (
+      present.has(group.id) ||
+      (filter.value.groupIds.length && !filter.value.groupIds.includes(group.id)) ||
+      (filter.value.platforms.length && !filter.value.platforms.includes(group.platform || ''))
+    )
+      continue
     rows.push({
-      platform: group.platform || '', group_id: group.id, group_name: group.name,
-      group_success_rate: null, has_traffic: false, has_cache_samples: false, buckets: [],
+      platform: group.platform || '',
+      group_id: group.id,
+      group_name: group.name,
+      group_success_rate: null,
+      has_traffic: false,
+      has_cache_samples: false,
+      buckets: [],
       probe_history: history[String(group.id)],
-      metrics: { success_requests: 0, error_requests: 0, request_count: 0, token_count: 0,
-        rpm: 0, tpm: 0, error_rate: 0, cache_rate: 0, cache_rate_numerator: 0, cache_rate_denominator: 0,
-        ttft: { sample_count: 0, p50_ms: null, p95_ms: null, avg_ms: null },
-        duration: { sample_count: 0, p50_ms: null, p95_ms: null, avg_ms: null } },
-      health: { overall: 'unknown', error_rate: 'unknown', ttft: 'unknown', cache: 'unknown', minimum_sample: 0 },
+      metrics: emptyMetric(),
+      health: emptyHealth()
     })
   }
-  return rows.sort((a,b) => Number(b.has_traffic) - Number(a.has_traffic) || (a.group_id || 0) - (b.group_id || 0))
+  return rows.sort((a, b) => Number(b.has_traffic) - Number(a.has_traffic) || (a.group_id || 0) - (b.group_id || 0))
 })
 
 function csv(value: unknown) {
@@ -446,7 +474,9 @@ function syncQuery() {
       group: filter.value.groupIds.join(',') || undefined,
       model: filter.value.models.join(',') || undefined,
       health_mode: healthMode.value,
-    },
+      view: view.value === 'groups' ? view.value : undefined,
+      sort: sort.value === 'success' ? undefined : sort.value
+    }
   })
 }
 async function reload(refreshCatalog = true) {
@@ -459,6 +489,7 @@ async function reload(refreshCatalog = true) {
   const selected = { ...filter.value }
   const admin = isAdmin.value
   const isCurrent = () => id === sequence && key === requestKey.value && !request.signal.aborted
+  failed.value = false
   refreshing.value = true
   try {
     const rangeOnly = { range: selected.range, platforms: [], groupIds: [], models: [] }
@@ -467,13 +498,14 @@ async function reload(refreshCatalog = true) {
       api.getGroupCards(selected, admin, request.signal),
       refreshCatalog || catalog.value?.key !== dimensionsKey
         ? api.getDimensions(rangeOnly, admin, request.signal)
-        : null,
+        : null
     ])
     if (!isCurrent()) return
     if (nextCatalog) catalog.value = { key: dimensionsKey, data: nextCatalog }
     result.value = { key, snapshot: nextSnapshot, cards: nextCards }
   } catch (error) {
     if (isCurrent() && (error as { name?: string }).name !== 'CanceledError') {
+      failed.value = true
       appStore.showError(extractApiErrorMessage(error, t('channelMonitorV2.loadFailed')))
     }
   } finally {
@@ -487,12 +519,15 @@ function setRange(value: MonitorRange) {
   filter.value.range = value
 }
 function clearDimensions() {
-  // Replace arrays so deep watch always fires and metrics reload full window.
+  search.value = ''
+  pickerKey.value++
+  sort.value = 'success'
+  healthMode.value = 'overall'
   filter.value = {
     ...filter.value,
     platforms: [],
     groupIds: [],
-    models: [],
+    models: []
   }
 }
 function scheduleAutoRefresh() {
@@ -501,14 +536,15 @@ function scheduleAutoRefresh() {
     autoRefreshTimer = null
   }
   // Poll faster while first-upgrade bootstrap is filling 90m→30d so the progress bar moves.
-  const seconds = bootstrapActive.value
-    ? 10
-    : snapshot.value?.config?.refresh_interval_seconds || 300
-  autoRefreshTimer = window.setInterval(() => {
-    if (!refreshing.value) {
-      void reload()
-    }
-  }, Math.max(bootstrapActive.value ? 10 : 60, seconds) * 1000)
+  const seconds = bootstrapActive.value ? 10 : snapshot.value?.config?.refresh_interval_seconds || 300
+  autoRefreshTimer = window.setInterval(
+    () => {
+      if (!refreshing.value) {
+        void reload()
+      }
+    },
+    Math.max(bootstrapActive.value ? 10 : 60, seconds) * 1000
+  )
 }
 function formatRate(value: number) {
   return formatMonitorThroughput(value)
@@ -521,14 +557,14 @@ function formatTps(tpm: number | null | undefined) {
 }
 function exactTps(tpm: number | null | undefined) {
   return Intl.NumberFormat(locale.value || undefined, { maximumFractionDigits: 3 }).format(
-    tokensPerSecondFromTpm(tpm),
+    tokensPerSecondFromTpm(tpm)
   )
 }
 function formatPercent(value: number) {
   return formatMonitorPercent(value)
 }
 function formatMs(value: number | null) {
-  return formatMonitorMs(value)
+  return value != null ? formatMonitorMs(value) : '—'
 }
 function ttftCellState(state: HealthState | undefined, metric: { p50_ms: number | null; sample_count?: number }) {
   return ttftDisplayState(state, metric)
@@ -542,11 +578,7 @@ function latencyDetail(metric: {
   return formatLatencyPrivacy(metric.p50_ms, metric.p90_ms, metric.avg_ms, metric.p95_ms)
 }
 /** KPI secondary: AVG · P90 under the P50 primary value. */
-function latencyKpiSecondary(metric: {
-  p90_ms?: number | null
-  p95_ms: number | null
-  avg_ms?: number | null
-}) {
+function latencyKpiSecondary(metric: { p90_ms?: number | null; p95_ms: number | null; avg_ms?: number | null }) {
   return formatLatencyKpiSecondary(metric.avg_ms, metric.p90_ms, metric.p95_ms)
 }
 function formatTime(value: string) {
@@ -555,17 +587,14 @@ function formatTime(value: string) {
     month: '2-digit',
     day: '2-digit',
     hour: '2-digit',
-    minute: '2-digit',
+    minute: '2-digit'
   }).format(new Date(value))
 }
-watch(
-  requestKey,
-  () => {
-    syncQuery()
-    void reload(false)
-  },
-)
-watch(healthMode, syncQuery)
+watch(requestKey, () => {
+  syncQuery()
+  void reload(false)
+})
+watch([healthMode, view, sort], syncQuery)
 onMounted(() => void reload())
 onBeforeUnmount(() => {
   controller?.abort()

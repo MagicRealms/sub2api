@@ -107,6 +107,7 @@ func (h *ChannelMonitorV2Handler) Dimensions(c *gin.Context) {
 	if !h.scopeFilter(c, &filter, admin) {
 		return
 	}
+	filter.ModelView = c.Query("view") == "models"
 	result, err := h.service.Dimensions(c.Request.Context(), filter)
 	if err != nil {
 		response.ErrorFrom(c, err)
@@ -138,6 +139,7 @@ func (h *ChannelMonitorV2Handler) snapshot(c *gin.Context, admin bool) {
 	if !h.scopeFilter(c, &filter, admin) {
 		return
 	}
+	filter.ModelView = c.Query("view") == "models"
 	result, err := h.service.Snapshot(c.Request.Context(), filter, admin)
 	if err != nil {
 		response.ErrorFrom(c, err)
@@ -188,6 +190,7 @@ func (h *ChannelMonitorV2Handler) groupCards(c *gin.Context, admin bool) {
 	if !ok || !h.scopeFilter(c, &filter, admin) {
 		return
 	}
+	filter.ModelView = c.Query("view") == "models"
 	result, err := h.service.GroupCards(c.Request.Context(), filter, admin)
 	if err != nil {
 		response.ErrorFrom(c, err)

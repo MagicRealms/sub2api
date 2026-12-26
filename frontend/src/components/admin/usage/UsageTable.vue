@@ -195,7 +195,7 @@
 
         <template #cell-billing_mode="{ row }">
           <span class="inline-flex items-center rounded px-2 py-0.5 text-xs font-medium" :class="getBillingModeBadgeClass(getDisplayBillingMode(row))">
-            {{ getBillingModeLabel(getDisplayBillingMode(row), t) }}
+            {{ getBillingModeBadgeLabel(getDisplayBillingMode(row), t) }}
           </span>
         </template>
 
@@ -630,7 +630,7 @@ import {
 } from '@/utils/latencyHealth'
 import {
   BILLING_MODE_TOKEN,
-  getBillingModeLabel,
+  getBillingModeBadgeLabel,
   getBillingModeBadgeClass,
   isImageUsage,
   getDisplayBillingMode,

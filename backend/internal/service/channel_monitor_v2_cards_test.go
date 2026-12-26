@@ -161,3 +161,35 @@ func TestChannelMonitorV2ObservedHealthKeepsConfiguredThresholdsAndConfidence(t 
 	m.TTFT.SampleCount = 1
 	require.True(t, channelMonitorV2ObservedHealth(m, thresholds).SampleLimited)
 }
+
+func TestChannelMonitorV2ModelViewKeepsIndependentSeries(t *testing.T) {
+	group := int64(7)
+	metric := ChannelMonitorV2Metric{RequestCount: 4, SuccessRequests: 3, ErrorRequests: 1, SuccessRate: 0.75, CacheRateDenominator: 200, CacheRate: 0.32}
+	failures := ChannelMonitorV2Metric{RequestCount: 2, ErrorRequests: 2, ErrorRate: 1}
+	matrix := &ChannelMonitorV2Matrix{Items: []ChannelMonitorV2MatrixRow{
+		{GroupID: &group, Model: "model-a", Metrics: metric, Buckets: []ChannelMonitorV2TrendPoint{{Metrics: metric}}},
+		{GroupID: &group, Model: "model-b", Metrics: failures, Buckets: []ChannelMonitorV2TrendPoint{{Metrics: failures}}},
+		{GroupID: &group, Model: "empty"},
+		{Model: "unscoped", Metrics: metric},
+	}, HistoryByGroup: map[int64][]ChannelMonitorV2TrendPoint{group: {{Metrics: metric}, {Metrics: failures}}}}
+	repo := &channelMonitorV2RepoStub{config: ChannelMonitorV2Config{Enabled: true}, matrix: matrix}
+	svc := NewChannelMonitorV2Service(repo)
+	result, err := svc.GroupCards(context.Background(), ChannelMonitorV2Filter{ModelView: true, RestrictGroups: true, AllowedGroupIDs: []int64{group}}, false)
+	require.NoError(t, err)
+	require.True(t, repo.matrixFilter.ModelView)
+	require.True(t, repo.matrixFilter.RestrictGroups)
+	require.Len(t, result.Items, 1)
+	require.Equal(t, 0.5, *result.Items[0].GroupSuccessRate)
+	require.Len(t, result.ModelItems, 2)
+	a, b := result.ModelItems[0], result.ModelItems[1]
+	require.True(t, a.HasCacheSamples)
+	require.False(t, b.HasCacheSamples)
+	require.True(t, b.HasTraffic)
+	require.Zero(t, b.Metrics.SuccessRate)
+	require.Len(t, a.Buckets, 1)
+	require.Equal(t, 0.75, a.Buckets[0].Metrics.SuccessRate)
+	require.NotEqual(t, a.Buckets[0].Health.ErrorRate, b.Buckets[0].Health.ErrorRate)
+	require.Zero(t, a.Buckets[0].Metrics.RequestCount)
+	require.Zero(t, a.Metrics.CacheRateDenominator)
+	require.Zero(t, b.Metrics.ErrorRequests)
+}

@@ -635,3 +635,18 @@ func TestChannelMonitorV2CatalogFilterClearsMultiSelectDimensions(t *testing.T) 
 	require.Equal(t, []int64{3, 4}, configuredChannelMonitorV2GroupIDs(catalog, cfg))
 	require.Equal(t, []int64{3}, configuredChannelMonitorV2GroupIDs(filter, cfg))
 }
+
+func TestChannelMonitorV2ModelViewExactSelectionAndChannelIdentity(t *testing.T) {
+	cfg := service.ChannelMonitorV2Config{Platforms: []service.ChannelMonitorV2PlatformConfig{{Platform: "openai", Enabled: true, Models: []string{"known"}}}}
+	filter := service.ChannelMonitorV2Filter{Models: []string{"unlisted"}, ExpandModels: true}
+	require.False(t, channelMonitorV2ModelSelected(filter, cfg, "openai", "unlisted"))
+	filter.ModelView = true
+	require.True(t, channelMonitorV2ModelSelected(filter, cfg, "openai", "unlisted"))
+	require.False(t, channelMonitorV2ModelSelected(filter, cfg, "openai", "known"))
+	key := func(platform string, group int64, model string) channelMonitorV2MatrixKey {
+		return channelMonitorV2MatrixDimensionKeyForFilter(filter, service.ChannelMonitorV2GroupByPlatformGroupModel, cfg, platform, group, model)
+	}
+	require.Equal(t, key("openai", 5, "x"), key("anthropic", 5, "x"))
+	require.NotEqual(t, key("openai", 5, "x"), key("openai", 6, "x"))
+	require.NotEqual(t, key("openai", 5, "x"), key("openai", 5, "y"))
+}

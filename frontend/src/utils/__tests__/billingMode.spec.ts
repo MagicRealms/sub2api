@@ -4,10 +4,19 @@ import {
   BILLING_MODE_TOKEN,
   BILLING_MODE_VIDEO,
   getDisplayBillingMode,
+  getBillingModeLabel,
+  getBillingModeBadgeLabel,
   isImageUsage
 } from '../billingMode'
 
 describe('billingMode helpers', () => {
+  it('shortens the image badge without losing its billing mode', () => {
+    const mode = getDisplayBillingMode({ image_count: 3, billing_mode: BILLING_MODE_IMAGE })
+    expect(mode).toBe(BILLING_MODE_IMAGE)
+    expect(getBillingModeBadgeLabel(mode, key => key)).toBe('admin.usage.billingModePerRequest')
+    expect(getBillingModeLabel(mode, key => key)).toBe('admin.usage.billingModeImage')
+  })
+
   it('prefers explicit video mode over image_count', () => {
     expect(
       getDisplayBillingMode({ image_count: 1, billing_mode: BILLING_MODE_VIDEO })

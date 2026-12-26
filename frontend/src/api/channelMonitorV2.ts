@@ -168,6 +168,8 @@ export const MONITOR_ERROR_CATEGORIES = [
 export type MonitorErrorCategory = (typeof MONITOR_ERROR_CATEGORIES)[number]
 
 export interface MonitorSnapshot {
+  has_traffic?: boolean
+  has_cache_samples?: boolean
   config: MonitorConfig
   coverage: MonitorCoverage
   metrics: MonitorMetric
@@ -212,6 +214,7 @@ export interface MonitorProbeObservation {
 }
 
 export interface MonitorGroupCardsResponse {
+  model_items?: MonitorGroupCard[]
   coverage: MonitorCoverage
   items: MonitorGroupCard[]
   probe_history_by_group?: Record<string, MonitorProbeObservation[]>
@@ -281,11 +284,11 @@ const requestConfig = (filter: MonitorFilter, signal?: AbortSignal, extraParams:
 function base(admin: boolean) { return admin ? '/admin/channel-monitor-v2' : '/channel-monitor-v2' }
 
 export async function getDimensions(filter: MonitorFilter, admin = false, signal?: AbortSignal) {
-  const { data } = await apiClient.get<MonitorDimensions>(`${base(admin)}/dimensions`, requestConfig(filter, signal))
+  const { data } = await apiClient.get<MonitorDimensions>(`${base(admin)}/dimensions`, requestConfig(filter, signal, { view: 'models' }))
   return data
 }
 export async function getSnapshot(filter: MonitorFilter, admin = false, signal?: AbortSignal) {
-  const { data } = await apiClient.get<MonitorSnapshot>(`${base(admin)}/snapshot`, requestConfig(filter, signal))
+  const { data } = await apiClient.get<MonitorSnapshot>(`${base(admin)}/snapshot`, requestConfig(filter, signal, { view: 'models' }))
   return data
 }
 export async function getMatrix(filter: MonitorFilter, groupBy: MonitorMatrixGroupBy, admin = false, signal?: AbortSignal) {
@@ -293,7 +296,7 @@ export async function getMatrix(filter: MonitorFilter, groupBy: MonitorMatrixGro
   return data
 }
 export async function getGroupCards(filter: MonitorFilter, admin = false, signal?: AbortSignal) {
-  const { data } = await apiClient.get<MonitorGroupCardsResponse>(`${base(admin)}/cards`, requestConfig(filter, signal))
+  const { data } = await apiClient.get<MonitorGroupCardsResponse>(`${base(admin)}/cards`, requestConfig(filter, signal, { view: 'models' }))
   return data
 }
 export async function getModels(filter: MonitorFilter, admin = false, signal?: AbortSignal) {

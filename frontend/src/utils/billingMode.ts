@@ -12,6 +12,11 @@ export function getBillingModeLabel(mode: string | null | undefined, t: (key: st
   }
 }
 
+// Keep image and per-request modes distinguishable in filters and exports.
+export function getBillingModeBadgeLabel(mode: string | null | undefined, t: (key: string) => string) {
+  return getBillingModeLabel(mode === BILLING_MODE_IMAGE ? BILLING_MODE_PER_REQUEST : mode, t)
+}
+
 export function getBillingModeBadgeClass(mode: string | null | undefined): string {
   switch (mode) {
     case BILLING_MODE_PER_REQUEST: return 'bg-purple-100 text-purple-700 dark:bg-purple-900/30 dark:text-purple-300'

@@ -9,6 +9,7 @@ export function useSidebarNavigation(nav: Ref<HTMLElement | null>) {
   let hoverTimer: number | undefined
   let pending: HTMLAnchorElement | null = null
   let resize: ResizeObserver | undefined
+  let links: MutationObserver | undefined
   let removeAfter: (() => void) | undefined
   let removeError: (() => void) | undefined
 
@@ -67,6 +68,12 @@ export function useSidebarNavigation(nav: Ref<HTMLElement | null>) {
       resize.observe(nav.value)
       nav.value.querySelectorAll('.sidebar-section').forEach(section => resize?.observe(section))
     }
+    // Access checks can insert a link above the current item while removing
+    // another further down, leaving the section's measured size unchanged.
+    if (nav.value && typeof MutationObserver !== 'undefined') {
+      links = new MutationObserver(move)
+      links.observe(nav.value, { childList: true, subtree: true })
+    }
     removeAfter = router.afterEach?.((to, _from, failure) => {
       if (failure && pending?.pathname === to.path) settle()
     })
@@ -75,6 +82,7 @@ export function useSidebarNavigation(nav: Ref<HTMLElement | null>) {
   onBeforeUnmount(() => {
     cancelHover()
     resize?.disconnect()
+    links?.disconnect()
     removeAfter?.()
     removeError?.()
   })

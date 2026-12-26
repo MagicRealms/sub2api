@@ -13,27 +13,23 @@ function read(rel: string) {
 }
 
 describe('channel-monitor-v2 design system structure', () => {
-  it('user ChannelStatus V2 shell uses page-header, card, btn, tabs utilities', () => {
-    // Route wrapper may switch V1/V2; design chrome lives on the V2 implementation.
+  it('shows the scoped summary above a responsive model browser with a group alternative', () => {
     const src = read('views/user/ChannelStatusV2View.vue')
-    expect(src).toContain('page-header')
-    expect(src).toContain('page-title')
-    expect(src).toContain('class="card')
-    expect(src).toContain('btn btn-secondary')
-    expect(src).toContain('class="tab')
-    expect(src).toContain('tab-active')
+    const list = read('features/channel-monitor-v2/MarketList.vue')
+    expect(src).toContain('market-hero')
+    expect(src).toContain('summaryAria')
     expect(src).toContain('badge badge-warning')
-    // Compact single-row toolbar
-    expect(src).toContain('monitor-toolbar')
     expect(src).toContain('clearFilters')
     expect(src).toContain('healthModeOptions')
-    expect(src).toContain("'cache'")
-    // Ops elevation: rounded-3xl + ring surfaces
-    expect(src).toContain('rounded-3xl')
-    expect(src).toContain('ring-1 ring-gray-900/5')
-    // Summary is inset into the main header, before group cards.
-    expect(src.indexOf('summaryAria')).toBeLessThan(src.indexOf('</header>'))
-    expect(src.indexOf('</header>')).toBeLessThan(src.indexOf('<MonitorGroupCards'))
+    expect(src).toContain('FilterMultiSelect')
+    expect(src).toContain('tab-active')
+    expect(src.indexOf('summaryAria')).toBeLessThan(src.indexOf('<MarketPicker'))
+    expect(src.indexOf('<MarketPicker')).toBeLessThan(src.indexOf('<MarketList'))
+    expect(src.indexOf('<MarketList')).toBeLessThan(src.indexOf('<MonitorGroupCards'))
+    expect(list).toContain('MarketHistory')
+    expect(list).toMatch(/<MarketDetails\s+v-if="current"/)
+    expect(list).toContain('v-if="showThroughput"')
+    expect(list).toContain('@container')
     // No page-level fixed min-width that forces viewport horizontal scroll
     expect(src).not.toMatch(/min-width:\s*980px/)
     expect(src).not.toMatch(/min-w-\[980px\]/)

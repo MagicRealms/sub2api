@@ -17,6 +17,7 @@ type ChannelMonitorV2GroupCard struct {
 }
 
 type ChannelMonitorV2GroupCards struct {
+	ModelItems          []ChannelMonitorV2GroupCard                  `json:"model_items,omitempty"`
 	Coverage            ChannelMonitorV2Coverage                     `json:"coverage"`
 	Items               []ChannelMonitorV2GroupCard                  `json:"items"`
 	ProbeHistoryByGroup map[int64][]ChannelMonitorV2ProbeObservation `json:"probe_history_by_group,omitempty"`
@@ -35,6 +36,18 @@ func (s *ChannelMonitorV2Service) GroupCards(ctx context.Context, filter Channel
 		return nil, err
 	}
 	result := selectChannelMonitorV2GroupCards(matrix)
+	if filter.ModelView {
+		// Each group/model pair keeps its own buckets. Never turn the cross-product
+		// of configured models and groups into claims of available routes.
+		for _, row := range matrix.Items {
+			if row.GroupID == nil || *row.GroupID <= 0 || row.Model == "" || row.Metrics.RequestCount <= 0 {
+				continue
+			}
+			result.ModelItems = append(result.ModelItems, ChannelMonitorV2GroupCard{
+				ChannelMonitorV2MatrixRow: row, HasTraffic: true, HasCacheSamples: row.Metrics.CacheRateDenominator > 0,
+			})
+		}
+	}
 	if historyRepo, ok := s.repo.(ChannelMonitorV2ProbeHistoryRepository); ok {
 		history, err := historyRepo.ListProbeHistory(ctx, filter, *cfg)
 		if err != nil {
@@ -49,20 +62,20 @@ func (s *ChannelMonitorV2Service) GroupCards(ctx context.Context, filter Channel
 			}
 		}
 	}
-	for i := range result.Items {
-		card := &result.Items[i]
-		card.Health = channelMonitorV2ObservedHealth(card.Metrics, cfg.HealthThresholds)
-		for j := range card.Buckets {
-			bucket := &card.Buckets[j]
-			bucket.Health = channelMonitorV2ObservedHealth(bucket.Metrics, cfg.HealthThresholds)
-		}
-	}
-	if !admin {
-		hideTP := s.hideThroughputForViewer(ctx, admin)
-		for i := range result.Items {
-			redactChannelMonitorV2Metric(&result.Items[i].Metrics, hideTP)
-			for j := range result.Items[i].Buckets {
-				redactChannelMonitorV2Metric(&result.Items[i].Buckets[j].Metrics, hideTP)
+	hideTP := !admin && s.hideThroughputForViewer(ctx, admin)
+	for _, cards := range [][]ChannelMonitorV2GroupCard{result.Items, result.ModelItems} {
+		for i := range cards {
+			card := &cards[i]
+			card.Health = channelMonitorV2ObservedHealth(card.Metrics, cfg.HealthThresholds)
+			if !admin {
+				redactChannelMonitorV2Metric(&card.Metrics, hideTP)
+			}
+			for j := range card.Buckets {
+				bucket := &card.Buckets[j]
+				bucket.Health = channelMonitorV2ObservedHealth(bucket.Metrics, cfg.HealthThresholds)
+				if !admin {
+					redactChannelMonitorV2Metric(&bucket.Metrics, hideTP)
+				}
 			}
 		}
 	}

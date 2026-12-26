@@ -591,7 +591,7 @@ export default {
       billingMode: '计费模式',
       billingModeToken: '按量',
       billingModePerRequest: '按次',
-      billingModeImage: '按次(图片)',
+      billingModeImage: '图片',
       billingModeVideo: '按次(视频)',
       allBillingModes: '全部计费模式',
 	  upstreamModelAudit: '上游模型审计',

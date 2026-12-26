@@ -3,7 +3,7 @@ import EndpointLabel from '@/components/common/EndpointLabel.vue'
 import { onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { AdminUsageLog } from '@/types'
-import { getBillingModeLabel, getDisplayBillingMode } from '@/utils/billingMode'
+import { getBillingModeBadgeLabel, getDisplayBillingMode } from '@/utils/billingMode'
 import { formatReasoningEffort } from '@/utils/format'
 import { formatMultiplier } from '@/utils/formatters'
 import { formatImageBillingSize } from '@/utils/imageUsage'
@@ -31,7 +31,7 @@ const amount = (value: number) => Number.isFinite(value) ? '$' + value.toFixed(8
     <dt>{{ t('usage.record.amount') }}</dt>
     <dd class="flex flex-wrap items-center gap-x-3 gap-y-1">
       <strong class="font-mono">{{ amount(row.actual_cost) }}</strong>
-      <span>{{ getBillingModeLabel(getDisplayBillingMode(row), t) }} · {{ t(row.billing_type === 1 ? 'admin.usage.billingTypeSubscription' : 'admin.usage.billingTypeBalance') }}</span>
+      <span>{{ getBillingModeBadgeLabel(getDisplayBillingMode(row), t) }} · {{ t(row.billing_type === 1 ? 'admin.usage.billingTypeSubscription' : 'admin.usage.billingTypeBalance') }}</span>
     </dd>
     <dt>{{ t('usage.rate') }}</dt>
     <dd class="flex flex-wrap gap-x-4">

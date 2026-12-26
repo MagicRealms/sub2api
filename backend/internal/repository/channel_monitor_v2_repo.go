@@ -413,6 +413,10 @@ func (r *channelMonitorV2Repository) GetDimensions(ctx context.Context, filter s
 	groupCounts := map[int64]groupValue{}
 	for _, platform := range channelMonitorV2EnabledPlatforms(cfg) {
 		platformCounts[platform] += 0
+		// Only model names observed in the scoped window belong in the model picker.
+		if filter.ModelView {
+			continue
+		}
 		for _, p := range cfg.Platforms {
 			if p.Platform != platform || len(p.Models) == 0 {
 				continue
@@ -436,7 +440,7 @@ func (r *channelMonitorV2Repository) GetDimensions(ctx context.Context, filter s
 			return nil, err
 		}
 		platformCounts[platform] += count
-		displayModel := channelMonitorV2DisplayModel(cfg, platform, model)
+		displayModel := channelMonitorV2FilterModel(filter, cfg, platform, model)
 		modelKey := platform + "\x00" + displayModel
 		currentModel := modelCounts[modelKey]
 		currentModel.count += count
@@ -460,7 +464,9 @@ func (r *channelMonitorV2Repository) GetDimensions(ctx context.Context, filter s
 	for value, count := range platformCounts {
 		result.Platforms = append(result.Platforms, service.ChannelMonitorV2Dimension{Value: value, Label: value, RequestCount: count})
 	}
-	for value, meta := range modelCounts {
+	for key, meta := range modelCounts {
+		// The platform prefix distinguishes map entries but is not part of the wire model ID.
+		_, value, _ := strings.Cut(key, "\x00")
 		result.Models = append(result.Models, service.ChannelMonitorV2Dimension{Value: value, Label: channelMonitorV2ModelLabel(value), Platform: meta.platform, RequestCount: meta.count})
 	}
 	for id, value := range groupCounts {
@@ -689,7 +695,8 @@ func (r *channelMonitorV2Repository) GetMatrix(ctx context.Context, filter servi
 				groupBuckets[fact.GroupID] = make(map[string]*metricAccumulator)
 			}
 			channelMonitorV2AccumulateBucket(groupBuckets[fact.GroupID], fact.BucketStart).addFact(fact)
-		} else {
+		}
+		if !includeGroupHistory || filter.ModelView {
 			channelMonitorV2AccumulateBucket(acc.buckets, fact.BucketStart).addFact(fact)
 		}
 	}
@@ -711,8 +718,11 @@ func (r *channelMonitorV2Repository) GetMatrix(ctx context.Context, filter servi
 			if bucket := groupBuckets[histogram.GroupID][histogram.BucketStart]; bucket != nil {
 				bucket.addHistogram(histogram)
 			}
-		} else if bucket := acc.buckets[histogram.BucketStart]; bucket != nil {
-			bucket.addHistogram(histogram)
+		}
+		if !includeGroupHistory || filter.ModelView {
+			if bucket := acc.buckets[histogram.BucketStart]; bucket != nil {
+				bucket.addHistogram(histogram)
+			}
 		}
 	}
 
@@ -793,6 +803,11 @@ func channelMonitorV2MatrixTrend(buckets map[string]*metricAccumulator, ignored 
 // still use the configured allow-list while group cards show one real model.
 func channelMonitorV2MatrixDimensionKeyForFilter(filter service.ChannelMonitorV2Filter, groupBy service.ChannelMonitorV2GroupBy, cfg service.ChannelMonitorV2Config, platform string, groupID int64, model string) channelMonitorV2MatrixKey {
 	key := channelMonitorV2MatrixDimensionKey(groupBy, cfg, platform, groupID, model)
+	// A channel can route to multiple traffic platforms. Aggregate the same model
+	// once per group after applying the platform filter, including ignored errors.
+	if filter.ModelView && groupBy == service.ChannelMonitorV2GroupByPlatformGroupModel && groupID > 0 {
+		key.platform = ""
+	}
 	if filter.ExpandModels && (groupBy == service.ChannelMonitorV2GroupByPlatformModel || groupBy == service.ChannelMonitorV2GroupByPlatformGroupModel) {
 		key.model = strings.TrimSpace(model)
 		if key.model == "" {
@@ -1540,11 +1555,21 @@ func channelMonitorV2DisplayModel(cfg service.ChannelMonitorV2Config, platform, 
 	// Platform not configured: still show the real model so traffic is visible.
 	return model
 }
+
+// Keep the legacy "other models" filter for grouped reports. The market compares
+// the same concrete model across channels even when it is not an operator preset.
+func channelMonitorV2FilterModel(filter service.ChannelMonitorV2Filter, cfg service.ChannelMonitorV2Config, platform, model string) string {
+	if filter.ModelView && strings.TrimSpace(model) != "" {
+		return strings.TrimSpace(model)
+	}
+	return channelMonitorV2DisplayModel(cfg, platform, model)
+}
+
 func channelMonitorV2ModelSelected(filter service.ChannelMonitorV2Filter, cfg service.ChannelMonitorV2Config, platform, model string) bool {
 	if len(filter.Models) == 0 {
 		return true
 	}
-	display := channelMonitorV2DisplayModel(cfg, platform, model)
+	display := channelMonitorV2FilterModel(filter, cfg, platform, model)
 	for _, selected := range filter.Models {
 		if selected == display {
 			return true
