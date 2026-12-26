@@ -221,6 +221,39 @@ export interface OpsDashboardSnapshotV2Response {
   error_trend: OpsErrorTrendResponse
 }
 
+export interface OpsAccountStatsParams {
+  time_range?: string
+  start_time?: string
+  end_time?: string
+  platform?: string
+  group_id?: number
+}
+
+export interface OpsAccountStatsItem {
+  account_id: number
+  account_name: string
+  platform: string
+  deleted: boolean
+  request_count: number
+  total_prompt_tokens: number
+  total_cache_read_tokens: number
+  cache_hit_rate: number | null
+  total_output_tokens: number
+  avg_tokens_per_sec: number | null
+  avg_duration_ms: number | null
+  requests_with_first_token: number
+  median_first_token_ms: number | null
+  avg_first_token_ms: number | null
+  p95_first_token_ms: number | null
+  last_request_at: string | null
+}
+
+export interface OpsAccountStatsResponse {
+  start_time: string
+  end_time: string
+  items: OpsAccountStatsItem[]
+}
+
 export type OpsOpenAITokenStatsTimeRange = '30m' | '1h' | '1d' | '15d' | '30d'
 
 export interface OpsOpenAITokenStatsItem {
@@ -1086,6 +1119,17 @@ export async function getErrorDistribution(
   return data
 }
 
+export async function getAccountStats(
+  params: OpsAccountStatsParams,
+  options: OpsRequestOptions = {}
+): Promise<OpsAccountStatsResponse> {
+  const { data } = await apiClient.get<OpsAccountStatsResponse>('/admin/ops/dashboard/account-stats', {
+    params,
+    signal: options.signal
+  })
+  return data
+}
+
 export async function getOpenAITokenStats(
   params: OpsOpenAITokenStatsParams,
   options: OpsRequestOptions = {}
@@ -1330,6 +1374,7 @@ export const opsAPI = {
   getLatencyHistogram,
   getErrorTrend,
   getErrorDistribution,
+  getAccountStats,
   getOpenAITokenStats,
   getConcurrencyStats,
   getUserConcurrencyStats,

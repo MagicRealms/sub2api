@@ -12,12 +12,13 @@ enableAutoUnmount(afterEach)
 
 function mountPanels(showAlertEvents = true, showTokenStats = true) {
   return mount(OpsDashboardPanels, {
-    props: { showAlertEvents, showTokenStats, platform: 'openai', groupId: 17, refreshToken: 3 },
+    props: { showAlertEvents, showTokenStats, platform: 'openai', groupId: 17, refreshToken: 3, timeRange: '6h' },
     global: {
       stubs: {
         teleport: true,
         OpsAlertEventsCard: true,
         OpsSystemLogTable: true,
+        OpsAccountStatsCard: true,
         OpsOpenAITokenStatsCard: true
       }
     }
@@ -33,13 +34,15 @@ describe('Ops dashboard dialog shortcuts', () => {
     expect(titles()).toEqual([
       'admin.ops.alertEvents.title',
       'admin.ops.systemLogs.title',
-      'admin.ops.openaiTokenStats.title'
+      'admin.ops.openaiTokenStats.title',
+      'admin.ops.accountStats.title'
     ])
   })
 
   it.each([
     ['alerts', 'alertEvents', 'OpsAlertEventsCard', { groupId: 17 }],
     ['logs', 'systemLogs', 'OpsSystemLogTable', { groupId: 17, platformFilter: 'openai', refreshToken: 3 }],
+    ['accounts', 'accountStats', 'OpsAccountStatsCard', { groupId: 17, platform: 'openai', timeRange: '6h' }],
     ['tokens', 'openaiTokenStats', 'OpsOpenAITokenStatsCard', { groupIdFilter: 17, platformFilter: 'openai' }]
   ] as const)('mounts only the selected %s panel with dashboard filters until Escape', async (id, label, name, props) => {
     const wrapper = mountPanels()

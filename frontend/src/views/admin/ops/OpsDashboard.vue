@@ -42,6 +42,9 @@
           <OpsDashboardPanels
             :show-alert-events="showAlertEvents"
             :show-token-stats="showOpenAITokenStats"
+            :time-range="timeRange"
+            :custom-start-time="customStartTime"
+            :custom-end-time="customEndTime"
             :platform="platform"
             :group-id="groupId"
             :refresh-token="dashboardRefreshToken"
