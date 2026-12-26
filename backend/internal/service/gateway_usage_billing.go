@@ -941,7 +941,7 @@ func (s *GatewayService) recordUsageCore(ctx context.Context, input *recordUsage
 		input.BillingModelSource,
 		result.UpstreamResponseModel,
 		result.UpstreamResponseModelConflict,
-		result.ImageCount > 0 || result.AudioUsage != nil || result.SearchCount > 0 || result.CacheStorageTokenHours > 0,
+		result.ImageCount > 0 || result.Usage.ImageOutputTokens > 0 || result.AudioUsage != nil || result.SearchCount > 0 || result.CacheStorageTokenHours > 0,
 	); responseModel != "" && !strings.EqualFold(responseModel, strings.TrimSpace(billingModel)) {
 		if identified, responseChannelPriced := s.hasIdentifiedResponseModelPricing(ctx, responseModel, apiKey); identified &&
 			(!accountServesHostedModels(account) || !strings.Contains(strings.ToLower(responseModel), "claude") || responseChannelPriced) {
@@ -1223,6 +1223,9 @@ func (s *GatewayService) calculateRecordUsageCostForGroup(
 		tokenCost = &CostBreakdown{}
 	} else {
 		tokenCost = s.calculateTokenCost(ctx, result, apiKey, billingModel, multiplier, pricingAt)
+		if hasPricedImageOutput(tokenCost) {
+			applyIndependentImageTokenRate(apiKey, tokenCost, multiplier, imageMultiplier)
+		}
 		if s.upstreamPriceFactorApplies(ctx, result, apiKey, billingModel) {
 			applyUpstreamPriceFactor(tokenCost, result)
 		}
@@ -1524,6 +1527,15 @@ func (s *GatewayService) calculateTokenCost(
 		gid := apiKey.Group.ID
 		resolved = s.resolver.Resolve(ctx, PricingInput{Model: billingModel, GroupID: &gid, Group: apiKey.Group})
 	}
+	// Some Gemini relays omit the modality breakdown. For an explicit group
+	// image-token tariff, estimate only from observed images. The charge uses
+	// the aggregate output minus the image part, never both in full. Preserve
+	// the upstream's actual counters and the missing-breakdown diagnostic.
+	if tokens.ImageOutputTokens == 0 && result.geminiImageOutputObserved && result.ImageCount > 0 &&
+		IsGeminiNanoBanana3Model(billingModel) && resolved != nil && resolved.Source == PricingSourceGroup &&
+		resolved.Mode == BillingModeToken && resolved.channelPricing != nil && resolved.channelPricing.ImageOutputPrice != nil {
+		tokens.ImageOutputTokens = result.ImageCount * nanoBanana3ImageTokens(result.ImageSize)
+	}
 
 	cost, err := s.billingService.CalculateTokenCostForRequest(TokenCostRequest{
 		Ctx:             ctx,
@@ -1629,7 +1641,7 @@ func (s *GatewayService) buildRecordUsageLog(
 		SubscriptionID:           optionalSubscriptionID(subscription),
 		CreatedAt:                time.Now(),
 	}
-	if result.ImageCount > 0 {
+	if result.ImageCount > 0 || hasPricedImageOutput(cost) {
 		usageLog.RateMultiplier = imageUsageRateMultiplier(apiKey, cost, multiplier, imageMultiplier)
 	}
 	if input.CyberBlocked {

@@ -1428,6 +1428,11 @@ func (s *PricingService) buildModelLookupCandidates(modelLower string) []string 
 		candidates = append([]string{normalized}, candidates...)
 	}
 
+	// Preserve explicit alias prices. This is a price lookup only, never a
+	// rewrite of the account's upstream model or access policy.
+	if normalized == "nano-banana-3" {
+		candidates = append(candidates, "gemini-nano-banana-3")
+	}
 	seen := make(map[string]struct{}, len(candidates))
 	out := make([]string, 0, len(candidates))
 	for _, c := range candidates {

@@ -1074,7 +1074,7 @@ func (s *GeminiMessagesCompatService) Forward(ctx context.Context, c *gin.Contex
 	}
 
 	// 图片生成计费
-	imageInputSize := s.extractImageInputSize(body)
+	imageInputSize := geminiImageSizeForModel(body, originalModel)
 	imageSize := normalizeOpenAIImageSizeTier(imageInputSize)
 	imageCount := resolveGeminiImageCount(c, originalModel, mappedModel)
 	// 客户端在收到结束分片前断开时只计已送达的图片：Claude 兼容流不向客户端转发图片。
@@ -1617,7 +1617,7 @@ func (s *GeminiMessagesCompatService) ForwardNative(ctx context.Context, c *gin.
 	}
 
 	// 图片生成计费
-	imageInputSize := s.extractImageInputSize(body)
+	imageInputSize := geminiImageSizeForModel(body, originalModel)
 	imageSize := normalizeOpenAIImageSizeTier(imageInputSize)
 	imageCount := resolveGeminiImageCount(c, originalModel, mappedModel)
 	// 客户端在收到结束分片前断开时只计已送达的图片。

@@ -408,7 +408,7 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 		input.BillingModelSource,
 		result.UpstreamResponseModel,
 		result.UpstreamResponseModelConflict,
-		result.ImageCount > 0 || result.VideoCount > 0 || result.WebSearchCalls > 0 ||
+		result.ImageCount > 0 || result.Usage.ImageOutputTokens > 0 || result.VideoCount > 0 || result.WebSearchCalls > 0 ||
 			result.AudioUsage != nil || result.SearchCount > 0,
 	); responseModel != "" && !strings.EqualFold(responseModel, baselineBillingModel) {
 		if identified, responseChannelPriced := s.hasIdentifiedOpenAIResponsePricing(ctx, responseModel, apiKey); identified {
@@ -568,7 +568,7 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 	}
 	if isVideoUsage && (cost == nil || cost.BillingMode != string(BillingModeToken)) {
 		usageLog.RateMultiplier = videoMultiplier
-	} else if result.ImageCount > 0 {
+	} else if result.ImageCount > 0 || hasPricedImageOutput(cost) {
 		usageLog.RateMultiplier = imageUsageRateMultiplier(apiKey, cost, multiplier, imageMultiplier)
 	} else {
 		usageLog.RateMultiplier = multiplier
@@ -796,7 +796,7 @@ func (s *OpenAIGatewayService) calculateOpenAIRecordUsageCostForGroup(
 			lastErr = err
 		}
 	}
-	if result != nil && result.ImageCount > 0 {
+	if (result != nil && result.ImageCount > 0) || hasPricedImageOutput(tokenCost) {
 		applyIndependentImageTokenRate(apiKey, tokenCost, multiplier, imageMultiplier)
 	}
 	// Search surcharge is additive. Never let a zero/default search cost mask a

@@ -21,6 +21,8 @@ const (
 )
 
 type geminiOpenAIForwardOptions struct {
+	imageSize          string
+	bananaImages       *geminiBananaImages
 	protocol           geminiOpenAIProtocol
 	responseFormat     json.RawMessage
 	includeUsage       bool
@@ -102,6 +104,7 @@ func (s *GeminiMessagesCompatService) ForwardAsResponses(
 
 	return s.forwardClaudeBodyAsOpenAI(ctx, c, account, claudeBody, originalModel, clientStream, startTime, geminiOpenAIForwardOptions{
 		protocol:           geminiOpenAIProtocolResponses,
+		imageSize:          geminiCompatImageSize(body),
 		responseFormat:     responseFormat,
 		clientToolMapping:  clientToolMapping,
 		storeResponseState: shouldStore,

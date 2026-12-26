@@ -177,6 +177,6 @@ func TestCalculateImageCost_8KGroupAndNanoBanana3Defaults(t *testing.T) {
 
 	require.InDelta(t, 0.0336, svc.CalculateImageCost("gemini-nano-banana-3", "1K", 1, nil, 1.0).TotalCost, 1e-6)
 	require.InDelta(t, 0.0504, svc.CalculateImageCost("gemini-nano-banana-3", "2K", 1, nil, 1.0).TotalCost, 1e-6)
-	require.InDelta(t, 0.1130, svc.CalculateImageCost("gemini-nano-banana-3", "4K", 1, nil, 1.0).TotalCost, 1e-6)
+	require.InDelta(t, 0.1134, svc.CalculateImageCost("gemini-nano-banana-3", "4K", 1, nil, 1.0).TotalCost, 1e-6)
 	require.InDelta(t, 0.3402, svc.CalculateImageCost("gemini-nano-banana-3", "8K", 1, nil, 1.0).TotalCost, 1e-6)
 }

@@ -70,6 +70,7 @@ func (s *GeminiMessagesCompatService) ForwardAsChatCompletions(
 
 	return s.forwardClaudeBodyAsOpenAI(ctx, c, account, claudeBody, originalModel, clientStream, startTime, geminiOpenAIForwardOptions{
 		protocol:       geminiOpenAIProtocolChatCompletions,
+		imageSize:      geminiCompatImageSize(body),
 		responseFormat: ccReq.ResponseFormat,
 		includeUsage:   includeUsage,
 	})
@@ -111,6 +112,15 @@ func (s *GeminiMessagesCompatService) forwardClaudeBodyAsOpenAI(
 	geminiReq, err := convertClaudeMessagesToGeminiGenerateContent(claudeBody, mappedModel)
 	if err != nil {
 		return nil, s.writeGeminiOpenAIError(c, opts.protocol, http.StatusBadRequest, "invalid_request_error", err.Error())
+	}
+	if IsGeminiNanoBanana3Model(originalModel) || IsGeminiNanoBanana3Model(mappedModel) {
+		opts.bananaImages = &geminiBananaImages{}
+		if opts.imageSize != "" {
+			geminiReq, err = sjson.SetBytes(geminiReq, "generationConfig.imageConfig.imageSize", opts.imageSize)
+			if err != nil {
+				return nil, fmt.Errorf("set Gemini output size: %w", err)
+			}
+		}
 	}
 	if geminiImageGenerationDenied(c, geminiReq, originalModel, req.Model, mappedModel) {
 		return nil, s.writeGeminiOpenAIError(c, opts.protocol, http.StatusBadRequest, "invalid_request_error", ImageGenerationPermissionMessage())
@@ -283,6 +293,7 @@ func (s *GeminiMessagesCompatService) forwardClaudeBodyAsOpenAI(
 		if err != nil {
 			return nil, s.writeGeminiOpenAIError(c, opts.protocol, http.StatusBadGateway, "upstream_error", "Failed to read upstream stream")
 		}
+		opts.bananaImages.prepare(collected)
 		collectedBytes, _ := json.Marshal(collected)
 		responsesResp, usageObj2, err := geminiResponseToResponses(collected, originalModel, collectedBytes, usageObj)
 		if err != nil {
@@ -310,30 +321,33 @@ func (s *GeminiMessagesCompatService) forwardClaudeBodyAsOpenAI(
 
 	imageCount := 0
 	imageInputSize := s.extractImageInputSize(claudeBody)
-	imageSize := normalizeOpenAIImageSizeTier(imageInputSize)
-	if isImageGenerationModel(originalModel) {
+	if opts.bananaImages != nil {
+		imageInputSize = opts.imageSize
+		imageCount = len(opts.bananaImages.seen)
+	} else if isImageGenerationModel(originalModel) {
 		imageCount = 1
 	}
-	// 客户端在收到结束分片前断开时只计已送达的图片：Chat 流不向客户端转发图片。
+	// 客户端在收到结束分片前断开时，不依靠模型名推断已送达的图片。
 	if clientDisconnect && !streamFinished {
 		imageCount = 0
 	}
 
 	return &ForwardResult{
-		RequestID:        requestID,
-		UpstreamHeaders:  resp.Header,
-		Usage:            *usage,
-		Model:            originalModel,
-		UpstreamModel:    mappedModel,
-		Stream:           clientStream,
-		Duration:         time.Since(startTime),
-		FirstTokenMs:     firstTokenMs,
-		ReasoningEffort:  reasoningEffort,
-		ImageEndpoint:    imageCount > 0,
-		ImageCount:       imageCount,
-		ImageSize:        imageSize,
-		ImageInputSize:   imageInputSize,
-		ClientDisconnect: clientDisconnect,
+		RequestID:                 requestID,
+		UpstreamHeaders:           resp.Header,
+		Usage:                     *usage,
+		Model:                     originalModel,
+		UpstreamModel:             mappedModel,
+		Stream:                    clientStream,
+		Duration:                  time.Since(startTime),
+		FirstTokenMs:              firstTokenMs,
+		ReasoningEffort:           reasoningEffort,
+		ImageEndpoint:             imageCount > 0,
+		ImageCount:                imageCount,
+		geminiImageOutputObserved: opts.bananaImages != nil && imageCount > 0,
+		ImageSize:                 normalizeOpenAIImageSizeTier(imageInputSize),
+		ImageInputSize:            imageInputSize,
+		ClientDisconnect:          clientDisconnect,
 
 		UpstreamPriceMultiplier: VertexUpstreamPriceMultiplier(account, mappedModel, ""),
 	}, nil
@@ -505,6 +519,7 @@ func (s *GeminiMessagesCompatService) handleOpenAINonStreamingResponseFromGemini
 		return nil, s.writeGeminiOpenAIError(c, opts.protocol, http.StatusBadGateway, "upstream_error", "Failed to parse upstream response")
 	}
 
+	opts.bananaImages.prepare(geminiResp)
 	responsesResp, usage, err := geminiResponseToResponses(geminiResp, originalModel, respBody, nil)
 	if err != nil {
 		return nil, s.writeGeminiOpenAIError(c, opts.protocol, http.StatusBadGateway, "upstream_error", "Failed to parse upstream response")
@@ -741,6 +756,7 @@ func (s *GeminiMessagesCompatService) handleOpenAIStreamingResponseFromGemini(
 							usage = *u
 						}
 
+						opts.bananaImages.prepare(geminiResp)
 						for _, part := range extractGeminiParts(geminiResp) {
 							if text, ok := part["text"].(string); ok && isGeminiThoughtPart(part) {
 								delta := seenThought.next(text)

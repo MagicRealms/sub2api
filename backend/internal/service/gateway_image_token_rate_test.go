@@ -13,10 +13,13 @@ func TestRecordUsageIndependentImageTokenRate(t *testing.T) {
 	const groupID int64 = 32
 	const model = "gpt-image-2"
 	for _, tc := range []struct {
-		name                                 string
-		openAI, independent, peak, multiTurn bool
-		rate                                 float64
+		name                                          string
+		openAI, independent, peak, multiTurn, noCount bool
+		rate                                          float64
 	}{
+		{name: "openai image tokens without count", openAI: true, independent: true, noCount: true, rate: 1},
+		{name: "openai turns without count", openAI: true, independent: true, multiTurn: true, noCount: true, rate: 1.5},
+		{name: "gemini image tokens without count", independent: true, noCount: true, rate: 1},
 		{name: "openai image edit", openAI: true, independent: true, rate: 1},
 		{name: "openai mixed turns", openAI: true, independent: true, multiTurn: true, rate: 1.5},
 		{name: "free image tokens", openAI: true, independent: true, rate: 0},
@@ -57,11 +60,15 @@ func TestRecordUsageIndependentImageTokenRate(t *testing.T) {
 			users := &openAIRecordUsageUserRepoStub{}
 			subs := &openAIRecordUsageSubRepoStub{}
 			var imageInput float64
+			count := 1
+			if tc.noCount {
+				count = 0
+			}
 			if tc.openAI {
 				svc := newOpenAIRecordUsageServiceForTest(logs, users, subs, nil)
 				svc.resolver = resolver
 				result := &OpenAIForwardResult{
-					RequestID: "image-rate", Model: model, ImageCount: 1, ImageEndpoint: !tc.multiTurn,
+					RequestID: "image-rate", Model: model, ImageCount: count, ImageEndpoint: !tc.multiTurn,
 					Usage: OpenAIUsage{InputTokens: 160, ImageInputTokens: 100, CacheReadInputTokens: 10, OutputTokens: 520, ImageOutputTokens: 500},
 				}
 				if tc.multiTurn {
@@ -79,7 +86,7 @@ func TestRecordUsageIndependentImageTokenRate(t *testing.T) {
 				svc.resolver = resolver
 				require.NoError(t, svc.RecordUsage(t.Context(), &RecordUsageInput{
 					Result: &ForwardResult{
-						RequestID: "gemini-image-rate", Model: model, ImageCount: 1, ImageEndpoint: true,
+						RequestID: "gemini-image-rate", Model: model, ImageCount: count, ImageEndpoint: true,
 						Usage: ClaudeUsage{InputTokens: 50, CacheReadInputTokens: 10, OutputTokens: 520, ImageOutputTokens: 500},
 					},
 					APIKey: key, User: user, Account: account, PricingAt: pricingAt,
@@ -98,6 +105,7 @@ func TestRecordUsageIndependentImageTokenRate(t *testing.T) {
 			}
 			want := textCost*textRate + imageCost*imageRate
 			require.NotNil(t, logs.lastLog)
+			require.Equal(t, count, logs.lastLog.ImageCount)
 			require.InDelta(t, imageInput, logs.lastLog.ImageInputCost, 1e-12)
 			require.InDelta(t, 500*30e-6, logs.lastLog.ImageOutputCost, 1e-12)
 			require.InDelta(t, textCost+imageCost, logs.lastLog.TotalCost, 1e-12)

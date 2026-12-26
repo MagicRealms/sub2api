@@ -12,6 +12,13 @@ func resolveImageRateMultiplier(apiKey *APIKey, effectiveGroupMultiplier float64
 	return effectiveGroupMultiplier
 }
 
+// An image token breakdown can survive a missing item count, including
+// during multistep Responses requests. Input-only vision stays on text rates.
+// Do not invent a billable image count or turn a token bill into a flat fee.
+func hasPricedImageOutput(cost *CostBreakdown) bool {
+	return cost != nil && cost.BillingMode == string(BillingModeToken) && cost.ImageOutputCost > 0
+}
+
 // Only split generated-image requests with priced image tokens. An image model
 // name alone must not switch a text-only bill to the independent multiplier.
 func independentImageTokenRateApplies(apiKey *APIKey, cost *CostBreakdown) bool {

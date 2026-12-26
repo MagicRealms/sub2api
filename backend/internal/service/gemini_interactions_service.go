@@ -369,7 +369,7 @@ func (s *GeminiMessagesCompatService) ForwardInteractions(
 		interactionID = ""
 	}
 
-	imageInputSize := extractGeminiImageInputSize(body)
+	imageInputSize := geminiImageSizeForModel(body, originalModel)
 	imageSize := normalizeOpenAIImageSizeTier(imageInputSize)
 	imageCount := observedGeminiImageOutputs(c)
 	if imageCount == 0 && !interactionFailed && (!clientDisconnect || streamFinished) && !hasExplicitTextOnlyInteractionOutput(terminalPayload, usage) {
@@ -389,6 +389,7 @@ func (s *GeminiMessagesCompatService) ForwardInteractions(
 		Duration:                      time.Since(startTime),
 		FirstTokenMs:                  firstTokenMs,
 		ClientDisconnect:              clientDisconnect,
+		geminiImageOutputObserved:     observedGeminiImageOutputs(c) > 0,
 		ImageEndpoint:                 imageCount > 0,
 		ImageCount:                    imageCount,
 		ImageSize:                     imageSize,

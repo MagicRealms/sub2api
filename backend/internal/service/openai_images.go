@@ -651,7 +651,7 @@ func validateOpenAIImagesModel(model string) error {
 // drives native Responses tool conversion, pricing and rate-limit policy.
 func isGeminiCompatibleImageModel(model string) bool {
 	model = strings.ToLower(strings.TrimSpace(model))
-	if model == "gemini-nano-banana-3" || strings.HasPrefix(model, "gemini-nano-banana-3-") {
+	if IsGeminiNanoBanana3Model(model) {
 		return true
 	}
 	return strings.HasPrefix(model, "gemini-") &&

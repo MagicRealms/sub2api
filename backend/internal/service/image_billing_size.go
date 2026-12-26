@@ -155,6 +155,9 @@ func ApplyForwardImageBillingResolution(result *ForwardResult) {
 		outputSizes = []string{result.ImageOutputSize}
 	}
 	resolved := ResolveImageBillingSize(inputSize, outputSizes)
+	if resolved.Source == ImageSizeSourceDefault && (IsGeminiNanoBanana3Model(result.Model) || IsGeminiNanoBanana3Model(result.UpstreamModel)) {
+		resolved.BillingSize = bananaImageSize(result)
+	}
 	applyImageBillingResolution(
 		&result.ImageSize,
 		&result.ImageInputSize,

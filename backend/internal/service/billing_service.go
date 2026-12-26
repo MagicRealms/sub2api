@@ -3004,24 +3004,28 @@ func (s *BillingService) getDefaultImagePrice(model string, imageSize string) fl
 // IsGeminiNanoBanana3Model identifies Gemini models with built-in per-image rates.
 func IsGeminiNanoBanana3Model(model string) bool {
 	normalized := strings.TrimPrefix(strings.ToLower(strings.TrimSpace(model)), "models/")
-	return normalized == "gemini-nano-banana-3" || strings.HasPrefix(normalized, "gemini-nano-banana-3-")
+	return normalized == "nano-banana-3" || normalized == "gemini-nano-banana-3" || strings.HasPrefix(normalized, "gemini-nano-banana-3-")
 }
 
 func getDefaultGeminiNanoBanana3ImagePrice(model string, imageSize string) (float64, bool) {
 	if !IsGeminiNanoBanana3Model(model) {
 		return 0, false
 	}
+	return float64(nanoBanana3ImageTokens(imageSize)) * 30 / 1e6, true
+}
+
+// Google Standard, https://aistudio.google.com/docs/pricing#gemini-nano-banana-3
+// Use exact token counts (e.g. 4K is $0.1134, before display rounding).
+func nanoBanana3ImageTokens(imageSize string) int {
 	switch NormalizeImageBillingTierOrDefault(imageSize) {
 	case ImageBillingSize1K:
-		return 0.0336, true
-	case ImageBillingSize2K:
-		return 0.0504, true
+		return 1120
 	case ImageBillingSize4K:
-		return 0.1130, true
+		return 3780
 	case ImageBillingSize8K:
-		return 0.3402, true
+		return 11340
 	default:
-		return 0.0504, true
+		return 1680
 	}
 }
 
