@@ -10,13 +10,15 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/service"
 )
 
-func (s *RedeemCodeRepoSuite) TestDefaultListKeepsAdminBalancesLastAcrossPages() {
+func (s *RedeemCodeRepoSuite) TestDefaultListKeepsUsedCodesThenAdminBalancesLastAcrossPages() {
 	for _, code := range []service.RedeemCode{
+		{Code: "UNUSED-OLD", Type: service.RedeemTypeConcurrency, Status: service.StatusUnused, Value: 15},
 		{Code: "USED", Type: service.RedeemTypeBalance, Status: service.StatusUsed, Value: 10},
 		{Code: "ADMIN-1", Type: service.AdjustmentTypeAdminBalance, Status: service.StatusUsed, Value: 30},
 		{Code: "UNUSED", Type: service.RedeemTypeBalance, Status: service.StatusUnused, Value: 20},
 		{Code: "OTHER", Type: service.RedeemTypeConcurrency, Status: service.StatusUsed, Value: 5},
 		{Code: "ADMIN-2", Type: service.AdjustmentTypeAdminBalance, Status: service.StatusUsed, Value: 40},
+		{Code: "USED-NEW", Type: service.RedeemTypeBalance, Status: service.StatusUsed, Value: 25},
 	} {
 		s.Require().NoError(s.repo.Create(s.ctx, &code))
 	}
@@ -35,19 +37,24 @@ func (s *RedeemCodeRepoSuite) TestDefaultListKeepsAdminBalancesLastAcrossPages()
 
 	// The management page sends id DESC explicitly, including when exporting.
 	params := pagination.PaginationParams{Page: 1, PageSize: 2, SortBy: "id", SortOrder: "desc"}
-	check(params, "", 5, "OTHER", "UNUSED")
+	check(params, "", 7, "UNUSED", "UNUSED-OLD")
 	params.Page = 2
-	check(params, "", 5, "USED", "ADMIN-2")
+	check(params, "", 7, "USED-NEW", "OTHER")
 	params.Page = 3
-	check(params, "", 5, "ADMIN-1")
-	check(pagination.PaginationParams{Page: 1, PageSize: 10}, service.StatusUsed, 4,
-		"OTHER", "USED", "ADMIN-2", "ADMIN-1")
+	check(params, "", 7, "USED", "ADMIN-2")
+	params.Page = 4
+	check(params, "", 7, "ADMIN-1")
+
+	defaults := pagination.PaginationParams{Page: 1, PageSize: 10}
+	check(defaults, "", 7, "UNUSED", "UNUSED-OLD", "USED-NEW", "OTHER", "USED", "ADMIN-2", "ADMIN-1")
+	check(defaults, service.StatusUsed, 5, "USED-NEW", "OTHER", "USED", "ADMIN-2", "ADMIN-1")
+	check(defaults, service.StatusUnused, 2, "UNUSED", "UNUSED-OLD")
 
 	params.Page, params.PageSize = 1, 10
 	params.SortBy = "value"
-	check(params, "", 5, "ADMIN-2", "ADMIN-1", "UNUSED", "USED", "OTHER")
+	check(params, "", 7, "ADMIN-2", "ADMIN-1", "USED-NEW", "UNUSED", "UNUSED-OLD", "USED", "OTHER")
 	params.SortBy, params.SortOrder = "id", "asc"
-	check(params, "", 5, "USED", "ADMIN-1", "UNUSED", "OTHER", "ADMIN-2")
+	check(params, "", 7, "UNUSED-OLD", "USED", "ADMIN-1", "UNUSED", "OTHER", "ADMIN-2", "USED-NEW")
 }
 
 func (s *RedeemCodeRepoSuite) TestListWithFilters_SortByValueAsc() {

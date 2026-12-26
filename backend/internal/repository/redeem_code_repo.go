@@ -174,12 +174,15 @@ func redeemCodeListOrder(params pagination.PaginationParams) []func(*entsql.Sele
 	sortBy := strings.ToLower(strings.TrimSpace(params.SortBy))
 	sortOrder := params.NormalizedSortOrder(pagination.SortOrderDesc)
 
-	// The admin list and export default to newest first. Sort the boolean
-	// before pagination so admin balance adjustments follow all other codes.
+	// Group used codes last before pagination for both the admin list and CSV.
+	// Keep admin balance adjustments last within each group, newest IDs first.
 	if (sortBy == "" || sortBy == redeemcode.FieldID) && sortOrder == pagination.SortOrderDesc {
 		return []func(*entsql.Selector){
 			func(s *entsql.Selector) {
-				s.OrderExpr(entsql.EQ(s.C(redeemcode.FieldType), service.AdjustmentTypeAdminBalance))
+				s.OrderExpr(
+					entsql.EQ(s.C(redeemcode.FieldStatus), service.StatusUsed),
+					entsql.EQ(s.C(redeemcode.FieldType), service.AdjustmentTypeAdminBalance),
+				)
 			},
 			dbent.Desc(redeemcode.FieldID),
 		}
