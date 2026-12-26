@@ -115,6 +115,18 @@ describe('Model Plaza cards and filters', () => {
     expect(wrapper.findAll('[data-test="plaza-model-card"]')).toHaveLength(2)
   })
 
+  it('classifies Nano Banana aliases as images while preserving token pricing', async () => {
+    const names = ['nano-banana-3', 'gemini-nano-banana-3', 'models/gemini-nano-banana-3-preview']
+    const models = [...names, 'gemini-flash', 'banana-chat'].map(name => ({ ...model(name), platform: 'gemini' }))
+    const wrapper = render([group(1, { platform: 'gemini', models })])
+    await wrapper.get('[data-kind="image"]').trigger('click')
+    const cards = wrapper.findAll('[data-test="plaza-model-card"]')
+    expect(cards.map(card => card.attributes('data-model')).sort()).toEqual([...names].sort())
+    for (const card of cards) expect(card.find('[data-test="model-input-price"]').exists()).toBe(true)
+    await wrapper.get('[data-kind="chat"]').trigger('click')
+    expect(wrapper.findAll('[data-test="plaza-model-card"]')).toHaveLength(2)
+  })
+
   it('finds image capability even when the model is billed by token', async () => {
     const wrapper = render([group(1, { models: [model('gpt-6.1-sol'), model('gpt-image-2.6'), model('gpt-4o-realtime-preview')] })])
     await wrapper.get('[data-kind="image"]').trigger('click')

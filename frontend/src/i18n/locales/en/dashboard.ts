@@ -410,6 +410,29 @@ export default {
 
   // Usage
   usage: {
+    record: {
+      consumption: 'Usage',
+      subscription: 'Plan',
+      amount: 'Charged',
+      mode: 'Mode',
+      stream: 'Stream',
+      prices: 'Details',
+      read: 'Cache read',
+      write: 'Cache write',
+      toggle: 'Toggle request details',
+      calculation: 'Calculation',
+      priceBasis: 'Average unit prices for this request before the multiplier. The recorded charge is authoritative.',
+      tokenBasis: 'Total input (including cache reads and writes) / total output',
+      beforeRate: 'Before multiplier',
+      channel: 'Channel',
+      perImage: '/ image',
+      perCall: '/ request',
+      size: 'Image size',
+      imageIn: 'Image input',
+      imageOut: 'Image output',
+      textIn: 'Uncached input',
+      noPrice: 'No itemized cost recorded'
+    },
     title: 'Usage Records',
     description: 'View and analyze your API usage history',
     costDetails: 'Cost Breakdown',

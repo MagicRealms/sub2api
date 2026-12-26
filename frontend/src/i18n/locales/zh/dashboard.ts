@@ -415,6 +415,29 @@ export default {
 
   // Usage
   usage: {
+    record: {
+      consumption: '消费',
+      subscription: '订阅',
+      amount: '扣费金额',
+      mode: '方式',
+      stream: '流',
+      prices: '详情',
+      read: '缓存读',
+      write: '缓存写',
+      toggle: '查看或收起本次请求明细',
+      calculation: '计费过程',
+      priceBasis: '按本次用量折算的平均单价，未乘倍率。实际扣费以记录为准。',
+      tokenBasis: '总输入（含缓存读写） / 总输出',
+      beforeRate: '倍率前费用',
+      channel: '渠道',
+      perImage: '/ 张',
+      perCall: '/ 次',
+      size: '图片规格',
+      imageIn: '图片输入',
+      imageOut: '图片输出',
+      textIn: '未缓存输入',
+      noPrice: '未记录分项费用'
+    },
     title: '使用记录',
     description: '查看和分析您的 API 使用历史',
     costDetails: '费用明细',

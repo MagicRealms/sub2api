@@ -18,6 +18,7 @@
 
 <script setup lang="ts">
 import { computed } from 'vue'
+import { isNanoBananaModel } from '@/utils/imageUsage'
 
 const props = withDefaults(defineProps<{
   model: string
@@ -176,7 +177,7 @@ const iconKey = computed(() => {
       modelLower.includes('curie') || modelLower.includes('ada')) return 'openai'
 
   // Google Gemini
-  if (modelLower.includes('gemini') || modelLower.includes('gemma') ||
+  if (isNanoBananaModel(modelLower) || modelLower.includes('gemini') || modelLower.includes('gemma') ||
       modelLower.includes('learnlm') || modelLower.includes('imagen-') ||
       modelLower.includes('veo-')) return 'gemini'
 

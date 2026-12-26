@@ -19,6 +19,31 @@ function mountHeader(value = overview) {
   })
 }
 
+describe('OpsDashboardHeader refresh status', () => {
+  it('shows the Beijing refresh time on hover and animates even for a fast refresh', async () => {
+    vi.useFakeTimers()
+    const wrapper = mountHeader()
+    try {
+      await wrapper.setProps({ lastUpdated: new Date('2026-12-26T18:34:40Z'), autoRefreshEnabled: true, autoRefreshCountdown: 22 })
+      const status = wrapper.get('[data-testid="ops-refresh-status"]')
+      expect(status.attributes('title')).toContain('02:34:40')
+      expect(status.classes()).toContain('text-emerald-500')
+      expect(wrapper.text()).not.toContain('autoRefreshRemaining')
+      expect(wrapper.text()).not.toContain('02:34:40')
+      await wrapper.setProps({ loading: true })
+      await wrapper.setProps({ loading: false })
+      expect(status.classes()).toContain('text-blue-500')
+      await vi.advanceTimersByTimeAsync(700)
+      expect(status.classes()).toContain('text-emerald-500')
+      await wrapper.setProps({ refreshFailed: true })
+      expect(status.classes()).toContain('text-amber-500')
+    } finally {
+      wrapper.unmount()
+      vi.useRealTimers()
+    }
+  })
+})
+
 describe('OpsDashboardHeader output TPS', () => {
 
   it('shows per-request P50, slower-tail percentiles and sample count separately from traffic TPS', async () => {

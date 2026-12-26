@@ -19,6 +19,7 @@
         :query-mode="queryMode"
         :loading="loading"
         :last-updated="lastUpdated"
+        :refresh-failed="!!errorMessage"
         :thresholds="metricThresholds"
         :auto-refresh-enabled="autoRefreshEnabled"
         :auto-refresh-countdown="autoRefreshCountdown"
@@ -183,7 +184,7 @@ const allowedQueryModes = new Set<QueryMode>(['auto', 'raw', 'preagg'])
 const loading = ref(true)
 const hasLoadedOnce = ref(false)
 const errorMessage = ref('')
-const lastUpdated = ref<Date | null>(new Date())
+const lastUpdated = ref<Date | null>(null)
 
 const timeRange = ref<TimeRange>('1h')
 const platform = ref<string>('')

@@ -2,6 +2,11 @@ import type { UsageLog } from '@/types'
 
 type Translate = (key: string) => string
 
+// Image models can be billed by token. Keep capability separate from the billing mode.
+export function isNanoBananaModel(name: string): boolean {
+  return /(?:^|\/)(?:gemini[-_])?nano[-_]?banana(?:[-_.:/]|$)/i.test(name.trim())
+}
+
 // --- Image output token / cost helpers ---
 
 type ImageOutputTokenRow = Pick<UsageLog, 'output_tokens' | 'image_output_tokens'>

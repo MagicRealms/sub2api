@@ -1,6 +1,7 @@
 import type { ModelPlazaGroup, PlazaModel } from '@/api/modelPlaza'
 import { BILLING_MODE_IMAGE, BILLING_MODE_VIDEO } from '@/constants/channel'
 import { resolveIntervalPrices, type PricingCurrency } from '@/utils/pricing'
+import { isNanoBananaModel } from '@/utils/imageUsage'
 import { platformLabel } from '@/utils/platformColors'
 
 export function modelPlazaPlatformLabel(platform: string): string {
@@ -33,7 +34,7 @@ export function modelPriceUnitKey(model: PlazaModel) {
 /** Model capability is independent of billing: image models may bill by token. */
 export function modelKind(model: Pick<PlazaModel, 'name' | 'pricing'>): 'chat' | 'image' | 'audio' | 'video' {
   if (model.pricing?.billing_mode === BILLING_MODE_VIDEO || /(?:^|[-_/])(video|sora|veo|kling|wan)(?:[-_/.]|$)/i.test(model.name)) return 'video'
-  if (model.pricing?.billing_mode === BILLING_MODE_IMAGE || /image|dall-e|imagine|imagen|flux/i.test(model.name)) return 'image'
+  if (model.pricing?.billing_mode === BILLING_MODE_IMAGE || isNanoBananaModel(model.name) || /image|dall-e|imagine|imagen|flux/i.test(model.name)) return 'image'
   if (/audio|realtime|whisper|(?:^|[-_/])(tts|stt|asr)(?:[-_/.]|$)/i.test(model.name)) return 'audio'
   return 'chat'
 }

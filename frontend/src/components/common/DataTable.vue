@@ -55,7 +55,7 @@
         }"
         @click="clickableRows && emit('rowClick', row)"
       >
-        <div class="space-y-3">
+        <div class="table-mobile-row space-y-3">
           <div v-if="selectable" class="flex justify-end">
             <input
               type="checkbox"
@@ -85,6 +85,8 @@
           <div v-if="hasActionsColumn" class="border-t border-gray-200 pt-3 dark:border-dark-700">
             <slot name="cell-actions" :row="row" :value="row['actions']" :expanded="actionsExpanded"></slot>
           </div>
+          <slot v-if="expandedRowKey != null && expandedRowKey === resolveRowKey(row, index)"
+            name="row-details" :row="row" />
         </div>
       </div>
     </template>
@@ -207,50 +209,58 @@
                 :style="{ height: virtualPaddingTop + 'px', padding: 0, border: 'none' }">
             </td>
           </tr>
-          <tr
-            v-for="item in renderRows"
-            :key="resolveRowKey(item.row, item.index)"
-            :data-row-id="resolveRowKey(item.row, item.index)"
-            :data-index="item.index"
-            :ref="item.measure ? measureElement : undefined"
-            class="hover:bg-gray-50 dark:hover:bg-dark-800"
-            :class="{
-              'cursor-pointer': clickableRows,
-              'bg-primary-50/40 dark:bg-primary-900/10': selectable && isRowSelected(item.row, item.index)
-            }"
-            @click="clickableRows && emit('rowClick', item.row)"
-          >
-            <td v-if="selectable" class="w-11 min-w-11 px-3 py-4 text-center">
-              <input
-                type="checkbox"
-                class="h-4 w-4 rounded border-gray-300 text-primary-600 focus:ring-primary-500 dark:border-dark-600 dark:bg-dark-800"
-                :checked="isRowSelected(item.row, item.index)"
-                :aria-label="getRowSelectionLabel(item.row, item.index)"
-                data-test="select-row"
-                @click.stop
-                @change="toggleRowSelection(item.row, item.index, ($event.target as HTMLInputElement).checked)"
-              />
-            </td>
-            <td
-              v-for="(column, colIndex) in columns"
-              :key="column.key"
-              :class="[
-                'whitespace-nowrap py-4 text-sm text-gray-900 dark:text-gray-100',
-                getAdaptivePaddingClass(),
-                getStickyColumnClass(column, colIndex),
-                column.class
-              ]"
+          <template v-for="item in renderRows" :key="item.key">
+            <tr v-if="item.detail" :data-index="item.position" :ref="item.measure ? measureElement : undefined"
+              class="row-details">
+              <td :colspan="tableColumnCount" class="p-0">
+                <slot name="row-details" :row="item.row" />
+              </td>
+            </tr>
+            <tr
+              v-else
+              :data-row-id="resolveRowKey(item.row, item.index)"
+              :data-index="item.position"
+              :ref="item.measure ? measureElement : undefined"
+              :data-expanded="expandedRowKey != null && expandedRowKey === item.key ? 'true' : undefined"
+              class="hover:bg-gray-50 dark:hover:bg-dark-800"
+              :class="{
+                'cursor-pointer': clickableRows,
+                'bg-primary-50/40 dark:bg-primary-900/10': selectable && isRowSelected(item.row, item.index)
+              }"
+              @click="clickableRows && emit('rowClick', item.row)"
             >
-              <slot :name="`cell-${column.key}`"
-                    :row="item.row"
-                    :value="item.row[column.key]"
-                    :expanded="actionsExpanded">
-                {{ column.formatter
-                   ? column.formatter(item.row[column.key], item.row)
-                   : item.row[column.key] }}
-              </slot>
-            </td>
-          </tr>
+              <td v-if="selectable" class="w-11 min-w-11 px-3 py-4 text-center">
+                <input
+                  type="checkbox"
+                  class="h-4 w-4 rounded border-gray-300 text-primary-600 focus:ring-primary-500 dark:border-dark-600 dark:bg-dark-800"
+                  :checked="isRowSelected(item.row, item.index)"
+                  :aria-label="getRowSelectionLabel(item.row, item.index)"
+                  data-test="select-row"
+                  @click.stop
+                  @change="toggleRowSelection(item.row, item.index, ($event.target as HTMLInputElement).checked)"
+                />
+              </td>
+              <td
+                v-for="(column, colIndex) in columns"
+                :key="column.key"
+                :class="[
+                  'whitespace-nowrap py-4 text-sm text-gray-900 dark:text-gray-100',
+                  getAdaptivePaddingClass(),
+                  getStickyColumnClass(column, colIndex),
+                  column.class
+                ]"
+              >
+                <slot :name="`cell-${column.key}`"
+                      :row="item.row"
+                      :value="item.row[column.key]"
+                      :expanded="actionsExpanded">
+                  {{ column.formatter
+                     ? column.formatter(item.row[column.key], item.row)
+                     : item.row[column.key] }}
+                </slot>
+              </td>
+            </tr>
+          </template>
           <tr v-if="virtualPaddingBottom > 0" aria-hidden="true">
             <td :colspan="tableColumnCount"
                 :style="{ height: virtualPaddingBottom + 'px', padding: 0, border: 'none' }">
@@ -455,6 +465,8 @@ interface Props {
   serverSideSort?: boolean
   /** Emit 'rowClick' on row/card click and show pointer cursor (interactive cells should @click.stop) */
   clickableRows?: boolean
+  /** Controlled inline detail. The key belongs to the source row, including after a sort. */
+  expandedRowKey?: string | number | null
   /** Estimated row height in px for the virtualizer (default 56) */
   estimateRowHeight?: number
   /** Number of rows to render beyond the visible area (default 5) */
@@ -757,15 +769,28 @@ const shouldVirtualize = computed(() =>
   isDesktopViewport.value && (sortedData.value?.length ?? 0) > (props.virtualizeThreshold ?? 100)
 )
 
+// A detail is its own measured row. Selection, sorting and pagination continue
+// to use the original data indices and never see the extra presentation row.
+const detailPosition = computed(() => {
+  if (props.expandedRowKey == null) return -1
+  const index = visibleRowKeys.value.indexOf(props.expandedRowKey)
+  return index === -1 ? -1 : index + 1
+})
+const displayCount = computed(() => (sortedData.value?.length ?? 0) + Number(detailPosition.value >= 0))
+function displayRow(position: number) {
+  const detail = position === detailPosition.value
+  const index = detailPosition.value >= 0 && position >= detailPosition.value ? position - 1 : position
+  const row = sortedData.value?.[index]
+  const key = row == null ? index : resolveRowKey(row, index)
+  return { index, position, row, detail, key: detail ? `detail-${key}` : key, measure: shouldVirtualize.value }
+}
+
 const rowVirtualizer = useVirtualizer(computed(() => ({
-  count: shouldVirtualize.value ? (sortedData.value?.length ?? 0) : 0,
+  count: shouldVirtualize.value ? displayCount.value : 0,
   getScrollElement: () => tableWrapperRef.value,
   // 用行主键(与模板 :key 一致)而非默认的 index 作为 itemSizeCache 键,
   // 这样排序/筛选/跨阈值来回都能复用正确的已测行高,而不是残留的按 index 缓存 → 消除高度校正抖动。
-  getItemKey: (index: number) => {
-    const row = sortedData.value?.[index]
-    return row != null ? resolveRowKey(row, index) : index
-  },
+  getItemKey: (position: number) => displayRow(position).key,
   estimateSize: () => props.estimateRowHeight ?? 56,
   overscan: props.overscan ?? 5,
   // 兜底高度:首个有效高度读数到来前,先按一屏渲染,避免空白帧
@@ -836,12 +861,9 @@ watch(
 
 // 统一的渲染行列表:虚拟化开启时只取窗口内的行(需 measure 交给虚拟器测量),
 // 关闭时取全部行(无需测量)。模板据此渲染,两种模式共用同一套单元格结构。
-const renderRows = computed<Array<{ index: number; row: any; measure: boolean }>>(() => {
-  const data = sortedData.value ?? []
-  if (shouldVirtualize.value) {
-    return virtualItems.value.map(vr => ({ index: vr.index, row: data[vr.index], measure: true }))
-  }
-  return data.map((row, index) => ({ index, row, measure: false }))
+const renderRows = computed(() => {
+  if (shouldVirtualize.value) return virtualItems.value.map(item => displayRow(item.index))
+  return Array.from({ length: displayCount.value }, (_, i) => displayRow(i))
 })
 
 const hasActionsColumn = computed(() => {

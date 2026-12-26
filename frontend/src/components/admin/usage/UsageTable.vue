@@ -16,9 +16,11 @@
         {{ ipGeoBatchLoading ? t('usage.ipGeo.batchFetching') : t('usage.ipGeo.batchFetch') }}
       </button>
     </div>
-    <div class="overflow-auto">
+    <div class="usage-records" :class="{ 'is-compact': compact }">
       <DataTable
         :columns="columns"
+        :expanded-row-key="expandedId"
+        :estimate-row-height="compact ? 74 : 100"
         :data="data"
         :loading="loading"
         :server-side-sort="serverSideSort"
@@ -26,6 +28,33 @@
         :default-sort-order="defaultSortOrder"
         @sort="(key, order) => $emit('sort', key, order)"
       >
+        <template #cell-record="{ row }">
+          <button type="button" class="record-toggle inline-flex items-center gap-2 rounded-md text-gray-500 hover:text-primary-600 focus-visible:ring-2 focus-visible:ring-primary-500"
+            :title="t('usage.record.toggle')" :aria-expanded="expandedId === row.id"
+            :aria-label="t('usage.record.toggle') + ' · ' + row.model + ' · ' + reportingTimestamp(row.created_at).slice(0, 19)"
+            @click.stop="expandedId = expandedId === row.id ? null : row.id">
+            <Icon :name="expandedId === row.id ? 'chevronDown' : 'chevronRight'" size="sm" aria-hidden="true" />
+            <span class="rounded px-1.5 py-0.5 text-xs font-semibold"
+              :class="row.billing_type === 1 ? 'bg-indigo-50 text-indigo-700 dark:bg-indigo-900/40 dark:text-indigo-300' : 'bg-emerald-50 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300'">
+              {{ t(row.billing_type === 1 ? 'usage.record.subscription' : 'usage.record.consumption') }}
+            </span>
+          </button>
+        </template>
+
+        <template #row-details="{ row }">
+          <UsageRecordDetails :row="row" :admin="showAccountBilling && showUpstreamEndpoint"
+            :account-cost="showAccountBilling ? accountBilled(row) : undefined" :copied="copiedRequestId === row.request_id"
+            @copy="copyRequestId" />
+        </template>
+
+        <template #cell-rate="{ row }">
+          <span class="font-mono text-[13px] tabular-nums">×{{ formatMultiplier(row.rate_multiplier ?? 1) }}</span>
+        </template>
+
+        <template #cell-prices="{ row }">
+          <UsagePriceDetails :row="row" />
+        </template>
+
         <template #cell-user="{ row }">
           <div class="text-sm">
             <button
@@ -34,13 +63,13 @@
               @click="$emit('userClick', row.user_id, row.user?.email)"
               :title="t('admin.usage.clickToViewBalance')"
             >
-              <span class="inline-block max-w-[11rem] truncate align-bottom" :title="row.user.email">{{ row.user.email }}</span>
+              <span class="inline-block max-w-[9rem] truncate align-bottom text-[13px]" :title="row.user.email">{{ row.user.email }}</span>
             </button>
             <span v-else class="font-medium text-gray-900 dark:text-white">-</span>
             <span v-if="row.user?.deleted_at" class="ml-1 inline-flex items-center rounded px-1 py-px text-[10px] font-medium leading-tight bg-rose-100 text-rose-600 ring-1 ring-inset ring-rose-200 dark:bg-rose-500/20 dark:text-rose-400 dark:ring-rose-500/30">
               {{ t('admin.usage.userDeletedBadge') }}
             </span>
-            <span class="ml-1 text-gray-500 dark:text-gray-400">#{{ row.user_id }}</span>
+            <span class="mt-1 block text-xs text-gray-500 dark:text-gray-400">#{{ row.user_id }}</span>
           </div>
         </template>
 
@@ -50,7 +79,10 @@
         </template>
 
         <template #cell-api_key="{ row }">
-            <span class="inline-block max-w-[10rem] truncate text-sm text-gray-900 dark:text-white" :title="row.api_key?.name || undefined">{{ row.api_key?.name || '-' }}</span>
+          <span class="inline-flex max-w-32 items-center gap-1.5 align-middle text-[13px] font-semibold text-gray-900 dark:text-white" :title="row.api_key?.name || undefined">
+            <Icon name="key" size="sm" class="shrink-0 text-gray-500 dark:text-gray-400" aria-hidden="true" />
+            <span class="truncate">{{ row.api_key?.name || '—' }}</span>
+          </span>
         </template>
 
         <template #cell-account="{ row }">
@@ -58,63 +90,66 @@
         </template>
 
         <template #cell-model="{ row }">
-          <div class="space-y-0.5 text-xs">
-            <div v-if="row.model_mapping_chain && row.model_mapping_chain.includes('→')" class="space-y-0.5">
-              <div v-for="(step, i) in row.model_mapping_chain.split('→')" :key="i"
-                   class="break-all"
-                   :class="i === 0 ? 'font-medium text-gray-900 dark:text-white' : 'text-gray-500 dark:text-gray-400'"
-                   :style="i > 0 ? `padding-left: ${i * 0.75}rem` : ''">
-                <span v-if="i > 0" class="mr-0.5">↳</span>{{ step }}
+          <div class="flex max-w-[15rem] items-center gap-2 whitespace-normal text-left text-gray-950 [overflow-wrap:anywhere] dark:text-white">
+            <ModelIcon :model="row.model || ''" size="21px" class="shrink-0" aria-hidden="true" />
+            <div class="min-w-0 space-y-0.5 text-xs">
+              <div v-if="showUpstreamEndpoint && row.model_mapping_chain && row.model_mapping_chain.includes('→')" class="space-y-0.5">
+                <div v-for="(step, i) in row.model_mapping_chain.split('→')" :key="i"
+                     class="break-all"
+                     :class="i === 0 ? 'font-mono text-[13px] font-semibold text-gray-900 dark:text-white' : 'text-gray-500 dark:text-gray-400'"
+                     :style="i > 0 ? `padding-left: ${i * 0.75}rem` : ''">
+                  <span v-if="i > 0" class="mr-0.5">↳</span>{{ step }}
+                </div>
               </div>
-            </div>
-            <div v-else-if="row.upstream_model && row.upstream_model !== row.model" class="space-y-0.5">
-              <div class="break-all font-medium text-gray-900 dark:text-white">
-                {{ row.model }}
+              <div v-else-if="showUpstreamEndpoint && row.upstream_model && row.upstream_model !== row.model" class="space-y-0.5">
+                <div class="break-all font-mono text-[13px] font-semibold text-gray-900 dark:text-white">
+                  {{ row.model }}
+                </div>
+                <div class="break-all text-gray-500 dark:text-gray-400">
+                  <span class="mr-0.5">↳</span>{{ row.upstream_model }}
+                </div>
               </div>
-              <div class="break-all text-gray-500 dark:text-gray-400">
-                <span class="mr-0.5">↳</span>{{ row.upstream_model }}
+              <div v-else-if="row.response_model && row.response_model !== row.model" class="space-y-0.5">
+                <div class="break-all font-mono text-[13px] font-semibold text-gray-900 dark:text-white">
+                  {{ row.model }}
+                </div>
+                <div class="break-all text-gray-500 dark:text-gray-400" :title="t('usage.responseModel')">
+                  <span class="mr-0.5">↳</span>{{ row.response_model }}
+                </div>
               </div>
-            </div>
-            <div v-else-if="row.response_model && row.response_model !== row.model" class="space-y-0.5">
-              <div class="break-all font-medium text-gray-900 dark:text-white">
-                {{ row.model }}
-              </div>
-              <div class="break-all text-gray-500 dark:text-gray-400" :title="t('usage.responseModel')">
-                <span class="mr-0.5">↳</span>{{ row.response_model }}
-              </div>
-            </div>
-            <span v-else class="font-medium text-gray-900 dark:text-white">{{ row.model }}</span>
-            <div
-              v-if="row.upstream_response_model?.trim()"
-              class="break-all pl-3 text-[11px]"
-              :class="modelAuditTextClass(row)"
-              :title="modelAuditTitle(row)"
-            >
-              <span class="mr-1">↳ {{ t('usage.upstreamResponseModel') }}:</span>{{ row.upstream_response_model }}
-              <span
-                v-if="isModelCorrect(row)"
-                class="ml-1 inline-flex rounded bg-emerald-50 px-1 py-px text-[10px] font-medium text-emerald-700 ring-1 ring-inset ring-emerald-200 dark:bg-emerald-500/10 dark:text-emerald-300 dark:ring-emerald-500/30"
+              <span v-else class="font-mono text-[13px] font-semibold text-gray-900 dark:text-white">{{ row.model }}</span>
+              <div
+                v-if="showUpstreamEndpoint && row.upstream_response_model?.trim()"
+                class="break-all pl-3 text-[11px]"
+                :class="modelAuditTextClass(row)"
+                :title="modelAuditTitle(row)"
               >
-                {{ t('usage.modelCorrect') }}
-              </span>
-              <span
-                v-else-if="isLikelyModelVariant(row)"
-                class="ml-1 inline-flex rounded bg-amber-50 px-1 py-px text-[10px] font-medium text-amber-700 ring-1 ring-inset ring-amber-200 dark:bg-amber-500/10 dark:text-amber-300 dark:ring-amber-500/30"
-              >
-                {{ t('usage.modelVariant') }}
-              </span>
-              <span
-                v-else-if="row.upstream_model_mismatch === true"
-                class="ml-1 inline-flex rounded bg-orange-50 px-1 py-px text-[10px] font-medium text-orange-700 ring-1 ring-inset ring-orange-200 dark:bg-orange-500/10 dark:text-orange-300 dark:ring-orange-500/30"
-              >
-                {{ t('usage.modelMismatch') }}
-              </span>
+                <span class="mr-1">↳ {{ t('usage.upstreamResponseModel') }}:</span>{{ row.upstream_response_model }}
+                <span
+                  v-if="isModelCorrect(row)"
+                  class="ml-1 inline-flex rounded bg-emerald-50 px-1 py-px text-[10px] font-medium text-emerald-700 ring-1 ring-inset ring-emerald-200 dark:bg-emerald-500/10 dark:text-emerald-300 dark:ring-emerald-500/30"
+                >
+                  {{ t('usage.modelCorrect') }}
+                </span>
+                <span
+                  v-else-if="isLikelyModelVariant(row)"
+                  class="ml-1 inline-flex rounded bg-amber-50 px-1 py-px text-[10px] font-medium text-amber-700 ring-1 ring-inset ring-amber-200 dark:bg-amber-500/10 dark:text-amber-300 dark:ring-amber-500/30"
+                >
+                  {{ t('usage.modelVariant') }}
+                </span>
+                <span
+                  v-else-if="showUpstreamEndpoint && row.upstream_model_mismatch === true"
+                  class="ml-1 inline-flex rounded bg-orange-50 px-1 py-px text-[10px] font-medium text-orange-700 ring-1 ring-inset ring-orange-200 dark:bg-orange-500/10 dark:text-orange-300 dark:ring-orange-500/30"
+                >
+                  {{ t('usage.modelMismatch') }}
+                </span>
+              </div>
             </div>
           </div>
         </template>
 
         <template #cell-reasoning_effort="{ row }">
-          <div v-if="hasReasoningEffortMapping(row)" data-testid="reasoning-effort-cell" class="space-y-0.5 text-xs">
+          <div v-if="showUpstreamEndpoint && hasReasoningEffortMapping(row)" data-testid="reasoning-effort-cell" class="space-y-0.5 text-xs">
             <div class="font-medium text-gray-900 dark:text-white">
               {{ formatReasoningEffort(row.reasoning_effort) }}
             </div>
@@ -141,16 +176,21 @@
         </template>
 
         <template #cell-group="{ row }">
-          <span v-if="row.group" class="inline-flex items-center rounded px-2 py-0.5 text-xs font-medium bg-indigo-100 text-indigo-800 dark:bg-indigo-900 dark:text-indigo-200">
-            {{ row.group.name }}
+          <span class="inline-flex max-w-36 items-center gap-1.5 align-middle text-[13px] text-gray-700 dark:text-gray-300" :title="row.group?.name">
+            <svg v-if="row.group" class="h-3.5 w-3.5 shrink-0 text-gray-400" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true">
+              <circle cx="3" cy="4" r="2" /><circle cx="13" cy="4" r="2" /><circle cx="8" cy="12" r="2" /><path d="m4 6 3 4m5-4-3 4" />
+            </svg>
+            <span class="truncate">{{ row.group?.name || '—' }}</span>
           </span>
-          <span v-else class="text-sm text-gray-400 dark:text-gray-500">-</span>
+          <span v-if="showAccountBilling && row.channel_id != null" class="mt-1 block text-xs text-gray-500 dark:text-gray-400">
+            {{ t('usage.record.channel') }} #{{ row.channel_id }}
+          </span>
         </template>
 
         <template #cell-stream="{ row }">
           <div class="flex flex-wrap items-center gap-1">
             <span data-testid="request-type-badge" class="inline-flex items-center rounded px-2 py-0.5 text-xs font-medium" :class="getRequestTypeBadgeClass(row)">
-              {{ getRequestTypeLabel(row) }}
+              {{ compact && resolveUsageRequestType(row) === 'stream' ? t('usage.record.stream') : getRequestTypeLabel(row) }}
             </span>
             <span
               v-if="row.native_compaction_v2"
@@ -179,9 +219,17 @@
           </div>
           <!-- Token 请求 -->
           <div v-else class="flex items-center gap-1.5">
-            <div v-if="compact" class="space-y-1 text-xs">
-              <strong class="font-medium tabular-nums text-gray-900 dark:text-white">{{ formatTokenMillions((row.input_tokens || 0) + (row.output_tokens || 0) + (row.cache_read_tokens || 0) + (row.cache_creation_tokens || 0)) }}</strong>
-              <p class="text-[10px] text-gray-400">{{ t('usage.in') }} {{ formatTokenMillions(row.input_tokens || 0) }} · {{ t('usage.out') }} {{ formatTokenMillions(row.output_tokens || 0) }}</p>
+            <div v-if="compact" class="min-w-0 space-y-1 text-xs tabular-nums" :title="t('usage.record.tokenBasis')">
+              <strong class="font-mono text-[13px] font-semibold text-gray-950 dark:text-gray-100">
+                {{ ((row.input_tokens || 0) + (row.cache_read_tokens || 0) + (row.cache_creation_tokens || 0)).toLocaleString() }} / {{ (row.output_tokens || 0).toLocaleString() }}
+              </strong>
+              <p v-if="row.image_count > 0" class="text-indigo-600 dark:text-indigo-300">
+                {{ row.image_count }} {{ t('usage.imageUnit') }} · {{ formatImageBillingSize(row, t) }}
+              </p>
+              <p v-if="row.cache_read_tokens || row.cache_creation_tokens || !row.image_count" class="text-gray-500 dark:text-gray-400">
+                {{ t('usage.record.read') }} {{ (row.cache_read_tokens || 0).toLocaleString() }}
+                <span v-if="row.cache_creation_tokens"> · {{ t('usage.record.write') }} {{ row.cache_creation_tokens.toLocaleString() }}</span>
+              </p>
             </div>
             <div v-else class="space-y-1 text-sm">
               <div class="flex items-center gap-2">
@@ -242,7 +290,7 @@
         <template #cell-cost="{ row }">
           <div class="text-sm">
             <div class="flex items-center gap-1.5">
-              <span class="font-medium text-green-600 dark:text-green-400">${{ row.actual_cost?.toFixed(6) || '0.000000' }}</span>
+              <span class="font-mono text-[13px] font-semibold tabular-nums text-gray-950 dark:text-white">${{ row.actual_cost?.toFixed(6) || '0.000000' }}</span>
               <span
                 v-if="row.long_context_billing_applied"
                 data-testid="long-context-billing-marker"
@@ -266,36 +314,34 @@
                 </div>
               </div>
             </div>
-            <div v-if="showAccountBilling && row.account_rate_multiplier != null" class="mt-0.5 text-[11px] text-orange-500 dark:text-orange-400">
+            <div v-if="!compact && showAccountBilling && row.account_rate_multiplier != null" class="mt-0.5 text-[11px] text-orange-500 dark:text-orange-400">
               A ${{ accountBilled(row).toFixed(6) }}
             </div>
           </div>
         </template>
 
-        <!-- 合并首字/总耗时的健康度列：左侧色条上端随首字档、下端随总耗时档，中段(40%-60%)短渐变过渡，便于纵向扫视整体健康状况 -->
         <template #cell-latency="{ row }">
-          <div class="flex items-stretch gap-2">
-            <span
-              class="w-1 shrink-0 rounded-full"
-              :class="row.first_token_ms != null
-                ? ['bg-gradient-to-b from-40% to-60%', LATENCY_BAR_FROM_CLASSES[firstTokenSeverity(row.first_token_ms)], LATENCY_BAR_TO_CLASSES[durationSeverity(row.duration_ms ?? 0)]]
-                : LATENCY_BAR_CLASSES[durationSeverity(row.duration_ms ?? 0)]"
-              aria-hidden="true"
-            ></span>
-            <div class="grid grid-cols-[max-content_max-content] items-baseline gap-x-2 gap-y-0.5 text-xs">
-              <span class="text-gray-400 dark:text-gray-500">{{ t('usage.latencyFirstToken') }}</span>
-              <span v-if="row.first_token_ms != null" class="font-medium tabular-nums" :class="LATENCY_TEXT_CLASSES[firstTokenSeverity(row.first_token_ms)]">{{ formatDuration(row.first_token_ms) }}</span>
-              <span v-else class="text-gray-400 dark:text-gray-500">-</span>
-              <span class="text-gray-400 dark:text-gray-500">{{ t('usage.latencyDuration') }}</span>
-              <span class="font-medium tabular-nums" :class="LATENCY_TEXT_CLASSES[durationSeverity(row.duration_ms ?? 0)]">{{ formatDuration(row.duration_ms) }}</span>
-              <span class="text-gray-400 dark:text-gray-500" :title="t('usage.outputTpsHint')">{{ t('usage.outputTps') }}</span>
-              <span data-testid="output-tps" class="font-medium tabular-nums text-gray-700 dark:text-gray-300">{{ formatUsageOutputRate(row) }}</span>
+          <div class="space-y-1 font-mono text-xs tabular-nums">
+            <div class="flex items-center gap-1.5" :class="row.first_token_ms != null ? LATENCY_TEXT_CLASSES[firstTokenSeverity(row.first_token_ms)] : 'text-gray-400'">
+              <span class="h-3.5 w-[3px] rounded-full bg-current" aria-hidden="true" />
+              {{ t('usage.latencyFirstToken') }} {{ formatDuration(row.first_token_ms) }}
+            </div>
+            <div class="flex items-center gap-1.5">
+              <span class="h-3.5 w-[3px] rounded-full" aria-hidden="true"
+                :class="row.duration_ms != null ? LATENCY_BAR_CLASSES[durationSeverity(row.duration_ms)] : 'bg-gray-400'" />
+              {{ t('usage.duration') }} {{ formatDuration(row.duration_ms) }}
+            </div>
+            <div v-if="!compact" class="text-gray-500 dark:text-gray-400" :title="t('usage.outputTpsHint')">
+              {{ t('usage.outputTps') }} <span data-testid="output-tps">{{ formatUsageOutputRate(row) }}</span>
             </div>
           </div>
         </template>
 
         <template #cell-created_at="{ value }">
-          <span class="text-sm text-gray-600 dark:text-gray-400">{{ formatDateTime(value) }}</span>
+          <time :datetime="value" class="block space-y-1 font-mono text-xs tabular-nums">
+            <span class="block">{{ reportingTimestamp(value).slice(0, 10).replace(/-/g, '/') }}</span>
+            <span class="block text-gray-500 dark:text-gray-400">{{ reportingTimestamp(value).slice(11, 19) }}</span>
+          </time>
         </template>
 
         <template #cell-request_id="{ row }">
@@ -571,19 +617,20 @@
 
 <script setup lang="ts">
 import FloatingPanel from '@/components/common/FloatingPanel.vue'
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/stores/app'
-import { formatDateTime, formatReasoningEffort, reasoningEffortValuesEqual } from '@/utils/format'
+import { formatReasoningEffort, reasoningEffortValuesEqual } from '@/utils/format'
 import { formatCacheTokens, formatMultiplier } from '@/utils/formatters'
 import { formatTokenPricePerMillion } from '@/utils/usagePricing'
-import { formatTokenMillions } from '@/utils/workspace'
+import { reportingTimestamp } from '@/utils/dashboardTime'
+import ModelIcon from '@/components/common/ModelIcon.vue'
+import UsagePriceDetails from './UsagePriceDetails.vue'
+import UsageRecordDetails from './UsageRecordDetails.vue'
 import { getUsageServiceTierLabel } from '@/utils/usageServiceTier'
 import { resolveUsageRequestType } from '@/utils/usageRequestType'
 import {
   LATENCY_BAR_CLASSES,
-  LATENCY_BAR_FROM_CLASSES,
-  LATENCY_BAR_TO_CLASSES,
   LATENCY_TEXT_CLASSES,
   durationSeverity,
   firstTokenSeverity,
@@ -658,6 +705,8 @@ const emit = defineEmits<{
 const { t } = useI18n()
 const appStore = useAppStore()
 const copiedRequestId = ref<string | null>(null)
+const expandedId = ref<number | null>(null)
+watch(() => props.data, () => { expandedId.value = null })
 const showAccountBilling = props.showAccountBilling
 const showUpstreamEndpoint = props.showUpstreamEndpoint
 const ipGeoBatchLoading = ref(false)
@@ -802,7 +851,7 @@ const formatUserAgent = (ua: string): string => {
 const formatDuration = (ms: number | null | undefined): string => {
   if (ms == null) return '-'
   if (ms < 1000) return `${ms}ms`
-  if (ms < 60_000) return `${(ms / 1000).toFixed(2)}s`
+  if (ms < 60_000) return `${Number((ms / 1000).toFixed(2))}s`
   const totalSec = Math.round(ms / 1000)
   if (totalSec < 3600) return `${Math.floor(totalSec / 60)}m ${totalSec % 60}s`
   return `${Math.floor(totalSec / 3600)}h ${Math.floor((totalSec % 3600) / 60)}m`
@@ -841,3 +890,67 @@ const hideTokenTooltip = (event?: MouseEvent | FocusEvent) => {
   tokenTooltipData.value = null
 }
 </script>
+
+<style scoped>
+.usage-records {
+  container-type: inline-size;
+  min-width: 0;
+}
+
+.usage-records :deep(.table-wrapper) {
+  max-height: 72vh;
+}
+
+.usage-records :deep(.table-header th) {
+  @apply bg-slate-50 px-3 py-3 text-xs font-semibold normal-case tracking-normal text-slate-500 dark:bg-dark-800 dark:text-gray-300;
+}
+
+.usage-records :deep(.table-body tr[data-row-id] > td) {
+  @apply border-b border-slate-100 px-3 py-3.5 align-middle tabular-nums dark:border-dark-700;
+}
+
+.usage-records :deep(.table-body tr[data-expanded] > td) {
+  @apply bg-sky-50/70 dark:bg-sky-900/20;
+}
+
+.usage-records :deep(.row-details > td) {
+  @apply bg-slate-50 p-0 dark:bg-dark-800;
+}
+
+.usage-records :deep(.table-body tr:not(.row-details):hover > td) {
+  @apply bg-slate-50 dark:bg-dark-800;
+}
+
+@container (max-width: 1350px) {
+  .usage-records.is-compact :deep(.table-header th),
+  .usage-records.is-compact :deep(.table-body tr[data-row-id] > td) {
+    @apply px-2;
+  }
+}
+
+.usage-records :deep(.table-mobile-row) {
+  @apply grid grid-cols-2 gap-3;
+}
+
+.usage-records :deep(.table-mobile-row > [data-field]) {
+  @apply m-0 min-w-0 flex-col gap-1;
+}
+
+.usage-records :deep(.table-mobile-row > [data-field] > div) {
+  @apply text-left;
+}
+
+.usage-records :deep(.table-mobile-row > [data-field] > span) {
+  @apply normal-case tracking-normal;
+}
+
+.usage-records :deep(.table-mobile-row > :is([data-field=model], [data-field=user], [data-field=endpoint], [data-field=tokens], [data-field=prices], [data-field=user_agent], [data-field=request_id], [data-field=upstream_request_id], dl)) {
+  @apply col-span-2;
+}
+
+@container (min-width: 328px) {
+  .usage-records.is-compact :deep(.table-mobile-row > :is([data-field=model], [data-field=tokens])) {
+    @apply col-span-1;
+  }
+}
+</style>
