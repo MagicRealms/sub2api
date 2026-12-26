@@ -30,6 +30,7 @@ type OpsRepository interface {
 	GetErrorTrend(ctx context.Context, filter *OpsDashboardFilter, bucketSeconds int) (*OpsErrorTrendResponse, error)
 	GetErrorDistribution(ctx context.Context, filter *OpsDashboardFilter) (*OpsErrorDistributionResponse, error)
 	GetDashboardAccountStats(ctx context.Context, filter *OpsDashboardFilter) ([]OpsAccountStatsItem, error)
+	GetDashboardAccountRequests(ctx context.Context, filter *OpsDashboardFilter, accountID int64) ([]OpsAccountRequest, error)
 	GetOpenAITokenStats(ctx context.Context, filter *OpsOpenAITokenStatsFilter) (*OpsOpenAITokenStatsResponse, error)
 
 	InsertSystemMetrics(ctx context.Context, input *OpsInsertSystemMetricsInput) error

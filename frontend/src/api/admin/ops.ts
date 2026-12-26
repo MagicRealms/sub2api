@@ -5,7 +5,7 @@
  */
 
 import { apiClient, buildGatewayUrl } from '../client'
-import type { PaginatedResponse } from '@/types'
+import type { PaginatedResponse, UsageRequestType } from '@/types'
 
 export type OpsQueryMode = 'auto' | 'raw' | 'preagg'
 
@@ -246,6 +246,20 @@ export interface OpsAccountStatsItem {
   avg_first_token_ms: number | null
   p95_first_token_ms: number | null
   last_request_at: string | null
+}
+
+export interface OpsAccountRequest {
+  created_at: string
+  group_name: string
+  model: string
+  request_type: UsageRequestType
+  prompt_tokens: number
+  output_tokens: number
+  cache_read_tokens: number
+  actual_cost: number
+  rate_multiplier: number
+  first_token_ms: number | null
+  duration_ms: number | null
 }
 
 export interface OpsAccountStatsResponse {
@@ -1130,6 +1144,18 @@ export async function getAccountStats(
   return data
 }
 
+export async function getAccountRequests(
+  accountId: number,
+  params: OpsAccountStatsParams,
+  options: OpsRequestOptions = {}
+): Promise<OpsAccountRequest[]> {
+  const { data } = await apiClient.get<OpsAccountRequest[]>(`/admin/ops/dashboard/account-stats/${accountId}/requests`, {
+    params,
+    signal: options.signal
+  })
+  return data
+}
+
 export async function getOpenAITokenStats(
   params: OpsOpenAITokenStatsParams,
   options: OpsRequestOptions = {}
@@ -1375,6 +1401,7 @@ export const opsAPI = {
   getErrorTrend,
   getErrorDistribution,
   getAccountStats,
+  getAccountRequests,
   getOpenAITokenStats,
   getConcurrencyStats,
   getUserConcurrencyStats,

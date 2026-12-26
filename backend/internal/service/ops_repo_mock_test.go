@@ -109,6 +109,10 @@ func (m *opsRepoMock) GetErrorDistribution(ctx context.Context, filter *OpsDashb
 	return &OpsErrorDistributionResponse{}, nil
 }
 
+func (m *opsRepoMock) GetDashboardAccountRequests(ctx context.Context, filter *OpsDashboardFilter, accountID int64) ([]OpsAccountRequest, error) {
+	return nil, nil
+}
+
 func (m *opsRepoMock) GetDashboardAccountStats(ctx context.Context, filter *OpsDashboardFilter) ([]OpsAccountStatsItem, error) {
 	return nil, nil
 }

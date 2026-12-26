@@ -33,7 +33,23 @@ type OpsAccountStatsResponse struct {
 	Items     []OpsAccountStatsItem `json:"items"`
 }
 
-func (s *OpsService) GetDashboardAccountStats(ctx context.Context, filter *OpsDashboardFilter) (*OpsAccountStatsResponse, error) {
+// OpsAccountRequest contains only the fields needed to compare recent requests.
+// Keep user identifiers, keys, prompt contents and upstream details out of this projection.
+type OpsAccountRequest struct {
+	CreatedAt       time.Time `json:"created_at"`
+	GroupName       string    `json:"group_name"`
+	Model           string    `json:"model"`
+	RequestType     string    `json:"request_type"`
+	PromptTokens    int64     `json:"prompt_tokens"`
+	OutputTokens    int64     `json:"output_tokens"`
+	CacheReadTokens int64     `json:"cache_read_tokens"`
+	ActualCost      float64   `json:"actual_cost"`
+	RateMultiplier  float64   `json:"rate_multiplier"`
+	FirstTokenMs    *int      `json:"first_token_ms"`
+	DurationMs      *int      `json:"duration_ms"`
+}
+
+func (s *OpsService) accountStatsScope(ctx context.Context, filter *OpsDashboardFilter) (*OpsDashboardFilter, error) {
 	if err := s.RequireMonitoringEnabled(ctx); err != nil {
 		return nil, err
 	}
@@ -46,7 +62,27 @@ func (s *OpsService) GetDashboardAccountStats(ctx context.Context, filter *OpsDa
 	if filter.GroupID != nil && *filter.GroupID <= 0 {
 		return nil, infraerrors.BadRequest("OPS_GROUP_ID_INVALID", "group_id must be > 0")
 	}
-	scoped := s.applyOpsMonitoringWindow(filter)
+	return s.applyOpsMonitoringWindow(filter), nil
+}
+
+func (s *OpsService) GetDashboardAccountRequests(ctx context.Context, filter *OpsDashboardFilter, accountID int64) ([]OpsAccountRequest, error) {
+	scoped, err := s.accountStatsScope(ctx, filter)
+	if err != nil {
+		return nil, err
+	}
+	if accountID <= 0 {
+		return nil, infraerrors.BadRequest("OPS_ACCOUNT_ID_INVALID", "account_id must be > 0")
+	}
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	return s.opsRepo.GetDashboardAccountRequests(ctx, scoped, accountID)
+}
+
+func (s *OpsService) GetDashboardAccountStats(ctx context.Context, filter *OpsDashboardFilter) (*OpsAccountStatsResponse, error) {
+	scoped, err := s.accountStatsScope(ctx, filter)
+	if err != nil {
+		return nil, err
+	}
 	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
 	defer cancel()
 	items, err := s.opsRepo.GetDashboardAccountStats(ctx, scoped)

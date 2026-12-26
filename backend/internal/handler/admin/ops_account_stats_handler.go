@@ -30,6 +30,30 @@ func (h *OpsHandler) GetDashboardAccountStats(c *gin.Context) {
 	response.Success(c, data)
 }
 
+// GET /api/v1/admin/ops/dashboard/account-stats/:account_id/requests
+func (h *OpsHandler) GetDashboardAccountRequests(c *gin.Context) {
+	if h.opsService == nil {
+		response.Error(c, http.StatusServiceUnavailable, "Ops service not available")
+		return
+	}
+	accountID, err := strconv.ParseInt(c.Param("account_id"), 10, 64)
+	if err != nil || accountID <= 0 {
+		response.BadRequest(c, "invalid account_id")
+		return
+	}
+	filter, err := parseOpsAccountStatsFilter(c)
+	if err != nil {
+		response.BadRequest(c, err.Error())
+		return
+	}
+	data, err := h.opsService.GetDashboardAccountRequests(c.Request.Context(), filter, accountID)
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, data)
+}
+
 func parseOpsAccountStatsFilter(c *gin.Context) (*service.OpsDashboardFilter, error) {
 	tr := strings.TrimSpace(c.Query("time_range"))
 	start, end := strings.TrimSpace(c.Query("start_time")), strings.TrimSpace(c.Query("end_time"))

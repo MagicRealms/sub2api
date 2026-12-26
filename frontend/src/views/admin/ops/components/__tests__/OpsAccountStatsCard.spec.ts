@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import OpsAccountStatsCard from '../OpsAccountStatsCard.vue'
+import OpsAccountBrandIcon from '../OpsAccountBrandIcon.vue'
 
-const getStats = vi.hoisted(() => vi.fn())
-vi.mock('@/api/admin/ops', () => ({ opsAPI: { getAccountStats: getStats } }))
+const { getStats, getRequests } = vi.hoisted(() => ({ getStats: vi.fn(), getRequests: vi.fn() }))
+vi.mock('@/api/admin/ops', () => ({ opsAPI: { getAccountStats: getStats, getAccountRequests: getRequests } }))
 vi.mock('vue-i18n', async original => ({
   ...await original<typeof import('vue-i18n')>(),
   useI18n: () => ({ t: (key: string) => key, locale: { value: 'en' } })
@@ -37,10 +38,35 @@ function create(custom = false) {
 
 enableAutoUnmount(afterEach)
 beforeEach(() => {
+  getRequests.mockReset().mockResolvedValue([{
+    created_at: start, group_name: 'Example', model: 'gpt-6.3-astra', request_type: 'stream',
+    prompt_tokens: 152969, output_tokens: 2718, cache_read_tokens: 152649,
+    actual_cost: 0.023016, rate_multiplier: 0.1341, first_token_ms: 2640, duration_ms: 46000
+  }])
   getStats.mockReset().mockResolvedValue({ items: rows, start_time: start, end_time: end })
 })
 
 describe('Ops account metrics', () => {
+  it('shows the serving platform on each row even when names match or the dashboard has a platform filter', async () => {
+    const platforms = ['openai', 'anthropic', 'kimi', 'grok', 'gemini', 'zhipu', 'unlisted']
+    getStats.mockResolvedValueOnce({
+      items: platforms.map((platform, i) => ({ ...row, account_id: i + 1, platform }))
+    })
+    const w = create()
+    await flushPromises()
+    const icons = w.findAllComponents(OpsAccountBrandIcon)
+    expect(icons.map(icon => icon.props('platform'))).toEqual(platforms)
+    expect(icons.every(icon => icon.attributes('aria-hidden') === 'true')).toBe(true)
+    expect(icons[0].get('img').attributes('src')).toContain('/platform-logos/openai.svg')
+    expect(icons[1].get('svg').classes()).toContain('model-icon')
+    expect(icons[2].findAll('path')).toHaveLength(2)
+    expect(icons[3].get('img').attributes('src')).toContain('/platform-logos/grok.svg')
+    expect(icons[4].get('img').attributes('src')).toContain('/platform-logos/gemini.svg')
+    expect(icons[5].get('svg path').attributes('d')).not.toBe(icons[6].get('svg path').attributes('d'))
+    await icons[2].trigger('click')
+    expect(w.get('[data-testid="account-stat-3"] button').attributes('aria-expanded')).toBe('true')
+  })
+
   it('uses dashboard filters, shows measured zero separately from missing data, and expands account details', async () => {
     const w = create()
     await flushPromises()
@@ -50,17 +76,57 @@ describe('Ops account metrics', () => {
     expect(w.get('[data-testid="account-stat-2"]').text()).toContain('0.0%')
     expect(w.get('[data-testid="account-stat-3"]').text()).not.toContain('0.0%')
     expect(w.get('[data-testid="account-stat-3"]').text()).toContain('—')
+    expect(account.text()).toContain('2,500 / 200')
+    expect(account.text()).toContain('2,000')
+    expect(getRequests).not.toHaveBeenCalled()
     await account.get('button').trigger('click')
-    expect(w.get('dl').text()).toContain('2,500')
-    expect(w.get('dl').text()).toContain('2,000')
+    await flushPromises()
+    expect(getRequests.mock.calls[0].slice(0, 2)).toEqual([1, { group_id: 9, platform: 'openai', start_time: start, end_time: end }])
+    const details = w.get('[data-testid="account-recent-requests"]').text()
+    for (const text of ['Example', 'gpt-6.3-astra', 'accountStats.stream', '152,969 / 2,718', '152,649', '$0.023016', '×0.1341', '2.64s', '46s']) {
+      expect(details).toContain(text)
+    }
     expect(getStats).toHaveBeenCalledTimes(1)
+  })
+
+  it('cancels details on collapse and avoids loading idle accounts', async () => {
+    getRequests.mockReturnValueOnce(new Promise(() => {}))
+    const w = create()
+    await flushPromises()
+    const toggle = w.get('[data-testid="account-stat-1"] button')
+    await toggle.trigger('click')
+    const signal = getRequests.mock.calls[0][2].signal
+    expect(signal.aborted).toBe(false)
+    await toggle.trigger('click')
+    expect(signal.aborted).toBe(true)
+    await w.get('[data-testid="account-stat-3"] button').trigger('click')
+    expect(w.text()).toContain('accountStats.noRequests')
+    expect(getRequests).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps the summary available if detail access fails and does not reuse stale details', async () => {
+    getRequests.mockRejectedValueOnce(new Error('forbidden'))
+    const w = create()
+    await flushPromises()
+    await w.get('[data-testid="account-stat-1"] button').trigger('click')
+    await flushPromises()
+    expect(w.get('[role=alert]').text()).toContain('accountStats.detailError')
+    expect(w.text()).toContain('80.0%')
+    await w.get('[data-testid="account-stat-2"] button').trigger('click')
+    await flushPromises()
+    expect(getRequests.mock.calls[1][0]).toBe(2)
+    expect(w.find('[role=alert]').exists()).toBe(false)
+    expect(w.text()).toContain('gpt-6.3-astra')
+    await w.setProps({ groupId: 2 })
+    await flushPromises()
+    expect(w.text()).not.toContain('gpt-6.3-astra')
   })
 
   it('sorts globally, keeps unknown rates last and searches by ID or name without additional requests', async () => {
     const w = create()
     await flushPromises()
     const ids = () => w.findAll('tbody th').map(cell => cell.text().split('#')[1].charAt(0))
-    const sort = w.findAll('thead button')[1]
+    const sort = w.findAll('thead button').find(b => b.text().includes('cacheHitRate'))!
     await sort.trigger('click')
     await sort.trigger('click')
     expect(ids()).toEqual(['2', '1', '3'])

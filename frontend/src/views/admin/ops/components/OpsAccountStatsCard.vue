@@ -1,10 +1,13 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { opsAPI, type OpsAccountStatsItem, type OpsAccountStatsResponse } from '@/api/admin/ops'
+import { opsAPI, type OpsAccountStatsResponse } from '@/api/admin/ops'
 import Select from '@/components/common/Select.vue'
 import Icon from '@/components/icons/Icon.vue'
 import { formatDateTime } from '@/utils/format'
+import { formatOpsLatency } from '../utils/opsFormatters'
+import OpsAccountRequests from './OpsAccountRequests.vue'
+import OpsAccountBrandIcon from './OpsAccountBrandIcon.vue'
 
 const props = defineProps<{
   platform: string
@@ -29,18 +32,41 @@ const result = ref<OpsAccountStatsResponse>()
 const loading = ref(false)
 const failed = ref(false)
 const reload = ref(0)
+const showHint = ref(false)
 const search = ref('')
 const page = ref(1)
 const pageSize = 20
 const expanded = ref<number | null>(null)
-const columns = computed(() => [
+const viewport = ref<HTMLElement>()
+async function toggleAccount(id: number, event: MouseEvent) {
+  expanded.value = expanded.value === id ? null : id
+  const container = viewport.value
+  const row = (event.currentTarget as HTMLElement).closest('tr')
+  if (!container || !row || expanded.value == null) return
+  await nextTick()
+  // Keep the selected account and the first detail visible at the bottom of a page.
+  const bounds = container.getBoundingClientRect()
+  const rect = row.getBoundingClientRect()
+  const header = container.querySelector('thead')?.offsetHeight ?? 0
+  if (rect.bottom + 130 > bounds.bottom || rect.top < bounds.top + header) {
+    container.scrollTop += rect.top - bounds.top - header
+  }
+}
+const headers = computed(() => [
   { key: 'request_count', label: t('admin.ops.openaiTokenStats.table.requestCount') },
+  { key: 'total_prompt_tokens', label: label('tokens') },
   { key: 'cache_hit_rate', label: t('admin.ops.openaiTokenStats.table.cacheHitRate') },
   { key: 'avg_tokens_per_sec', label: label('tps') },
   { key: 'median_first_token_ms', label: label('median') },
-  { key: 'avg_first_token_ms', label: label('mean') },
+  { key: 'avg_first_token_ms', label: label('mean') }
+] as const)
+const columns = computed(() => [
+  ...headers.value,
+  { key: 'total_output_tokens', label: label('output') },
+  { key: 'total_cache_read_tokens', label: label('cached') },
   { key: 'p95_first_token_ms', label: label('p95') },
-  { key: 'requests_with_first_token', label: label('samples') }
+  { key: 'requests_with_first_token', label: label('samples') },
+  { key: 'avg_duration_ms', label: label('duration') }
 ] as const)
 type Metric = typeof columns.value[number]['key']
 const order = ref<Metric>('request_count')
@@ -104,23 +130,13 @@ watch([search, order, ascending, page], () => { expanded.value = null })
 
 const number = computed(() => new Intl.NumberFormat(locale.value, { maximumFractionDigits: 1 }))
 const count = (value: number) => number.value.format(value)
-const milliseconds = (value: number | null) => value == null ? '—' : count(value) + ' ms'
-function metric(row: OpsAccountStatsItem, key: Metric) {
-  const value = row[key]
-  if (value == null) return '—'
-  if (key === 'cache_hit_rate') return value.toFixed(1) + '%'
-  if (key === 'avg_tokens_per_sec') return value.toFixed(2)
-  return key.endsWith('_ms') ? milliseconds(value) : count(value)
-}
-function details(row: OpsAccountStatsItem) {
-  return [
-    [label('input'), count(row.total_prompt_tokens)],
-    [label('cached'), count(row.total_cache_read_tokens)],
-    [label('output'), count(row.total_output_tokens)],
-    [label('duration'), milliseconds(row.avg_duration_ms)],
-    [label('lastRequest'), row.last_request_at ? formatDateTime(row.last_request_at) : '—']
-  ]
-}
+// Keep drill-down anchored to the same absolute window as the aggregate.
+const detailScope = computed(() => ({
+  group_id: params.value.group_id,
+  platform: params.value.platform,
+  start_time: result.value?.start_time,
+  end_time: result.value?.end_time
+}))
 </script>
 
 <template>
@@ -133,39 +149,51 @@ function details(row: OpsAccountStatsItem) {
         <Icon name="refresh" size="sm" :class="{ 'animate-spin': loading }" />
         {{ t('common.refresh') }}
       </button>
-      <details class="w-full text-gray-500 dark:text-gray-400">
-        <summary class="w-fit cursor-pointer">{{ label('metrics') }}</summary>
-        <p class="mt-1 leading-5">{{ label('hint') }}</p>
-      </details>
+      <div class="ml-auto flex items-center gap-2 max-sm:w-full">
+        <label for="account-stats-sort" class="shrink-0 text-gray-500 dark:text-gray-400">{{ label('sortBy') }}</label>
+        <select id="account-stats-sort" v-model="order" class="input min-w-0 flex-1 sm:w-40 sm:flex-none">
+          <option v-for="col in columns" :key="col.key" :value="col.key">
+            {{ col.key === 'total_prompt_tokens' ? label('input') : col.label }}
+          </option>
+        </select>
+        <button type="button" class="btn btn-secondary btn-sm shrink-0" @click="ascending = !ascending">
+          {{ ascending ? label('ascending') : label('descending') }}
+          <Icon :name="ascending ? 'arrowUp' : 'arrowDown'" size="sm" />
+        </button>
+      </div>
     </div>
 
     <p v-if="loading" role="status" class="py-8 text-center">{{ t('admin.ops.loadingText') }}</p>
     <p v-else-if="failed" role="alert" class="py-6 text-center text-red-500">{{ label('error') }}</p>
     <template v-else-if="result">
       <div class="flex flex-wrap items-center justify-between gap-2 text-gray-500 dark:text-gray-400">
-        <span>{{ t('admin.ops.accountStats.active', { active, total: matching.length }) }} · {{ label('expand') }}</span>
-        <span class="tabular-nums">{{ formatDateTime(result.start_time) }} – {{ formatDateTime(result.end_time) }}</span>
-      </div>
-      <p v-if="!rows.length" class="py-8 text-center">{{ label('empty') }}</p>
-      <template v-else>
-        <div class="flex items-center gap-2 lg:hidden">
-          <label for="account-stats-sort">{{ label('sortBy') }}</label>
-          <select id="account-stats-sort" v-model="order" class="input min-w-0 flex-1">
-            <option v-for="col in columns" :key="col.key" :value="col.key">{{ col.label }}</option>
-          </select>
-          <button type="button" class="btn btn-secondary btn-sm" @click="ascending = !ascending">
-            {{ ascending ? label('ascending') : label('descending') }}
-            <Icon :name="ascending ? 'arrowUp' : 'arrowDown'" size="sm" />
+        <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <span class="inline-flex items-center gap-1.5 font-medium text-gray-700 dark:text-gray-200">
+            <span class="h-1.5 w-1.5 rounded-full bg-emerald-500" aria-hidden="true" />
+            {{ t('admin.ops.accountStats.active', { active, total: matching.length }) }}
+          </span>
+          <span>· {{ label('expand') }}</span>
+        </div>
+        <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <span class="tabular-nums">{{ formatDateTime(result.start_time) }} – {{ formatDateTime(result.end_time) }}</span>
+          <button type="button" class="text-primary-700 dark:text-primary-300" :aria-expanded="showHint" @click="showHint = !showHint">
+            {{ label('metrics') }}
+            <Icon :name="showHint ? 'chevronUp' : 'chevronDown'" size="xs" class="inline" />
           </button>
         </div>
-        <div class="max-h-[52vh] overflow-auto rounded-xl border border-gray-200 dark:border-dark-700">
-          <table class="block w-full text-left tabular-nums lg:table">
-            <thead class="sticky top-0 z-10 hidden bg-gray-50 text-gray-600 lg:table-header-group dark:bg-dark-800 dark:text-gray-300">
+      </div>
+      <p v-if="showHint" class="rounded-lg bg-gray-50 px-3 py-2 leading-5 dark:bg-dark-700">{{ label('hint') }}</p>
+      <p v-if="!rows.length" class="py-8 text-center">{{ label('empty') }}</p>
+      <template v-else>
+        <div ref="viewport" class="max-h-[54vh] overflow-auto rounded-xl border border-gray-200 dark:border-dark-700">
+          <table class="block w-full text-left tabular-nums lg:[display:table] lg:table-fixed lg:text-[13px]">
+            <thead class="sticky top-0 z-10 hidden bg-gray-50 text-gray-600 lg:table-header-group [&_th]:font-medium dark:bg-dark-800 dark:text-gray-300">
               <tr>
-                <th class="px-3 py-3">{{ label('account') }}</th>
-                <th v-for="col in columns" :key="col.key" class="px-2 py-3 text-right"
+                <th class="w-[21%] px-3 py-3">{{ label('account') }}</th>
+                <th v-for="col in headers" :key="col.key" class="px-2 py-3 text-left"
+                  :class="{ 'w-[21%]': col.key === 'total_prompt_tokens', 'w-[15%]': col.key === 'avg_first_token_ms', 'w-[8%]': col.key === 'avg_tokens_per_sec', 'w-[11%]': col.key === 'request_count' }"
                   :aria-sort="order !== col.key ? 'none' : ascending ? 'ascending' : 'descending'">
-                  <button type="button" class="inline-flex items-center gap-1 whitespace-nowrap hover:text-primary-600"
+                  <button type="button" class="inline-flex items-center gap-1 text-left hover:text-primary-600"
                     :class="{ 'text-primary-600 dark:text-primary-400': order === col.key }"
                     @click="sortBy(col.key)">
                     {{ col.label }}
@@ -176,37 +204,66 @@ function details(row: OpsAccountStatsItem) {
             </thead>
             <tbody class="block lg:table-row-group">
               <template v-for="row in rows" :key="row.account_id">
-                <tr class="grid grid-cols-2 gap-2 border-t border-gray-100 p-3 hover:bg-gray-50 lg:table-row dark:border-dark-700 dark:hover:bg-dark-700/50"
+                <tr class="grid grid-cols-2 gap-3 border-t border-gray-100 p-3 transition-colors sm:grid-cols-3 lg:table-row dark:border-dark-700"
+                  :class="expanded === row.account_id ? 'bg-primary-50/60 dark:bg-primary-900/20' : 'bg-white hover:bg-gray-50 dark:bg-dark-800 dark:hover:bg-dark-700/50'"
                   :data-testid="'account-stat-' + row.account_id">
-                  <th scope="row" class="col-span-2 pb-1 text-left font-normal lg:max-w-[210px] lg:px-3 lg:py-2">
-                    <button type="button" class="flex w-full items-center gap-1 text-left hover:text-primary-600"
+                  <th scope="row" class="col-span-full text-left font-normal lg:px-3 lg:py-4">
+                    <button type="button" class="flex w-full items-center gap-2 text-left hover:text-primary-600"
                       :aria-expanded="expanded === row.account_id"
-                      @click="expanded = expanded === row.account_id ? null : row.account_id">
+                      @click="toggleAccount(row.account_id, $event)">
                       <Icon :name="expanded === row.account_id ? 'chevronDown' : 'chevronRight'" size="sm" class="shrink-0" />
+                      <OpsAccountBrandIcon :platform="row.platform" />
                       <span class="min-w-0">
-                        <span class="block break-words font-semibold [overflow-wrap:anywhere]">{{ row.account_name }}</span>
-                        <span class="text-gray-500 dark:text-gray-400">#{{ row.account_id }} · {{ row.platform }}
+                        <span class="block break-words text-sm font-semibold text-gray-950 dark:text-white [overflow-wrap:anywhere]">{{ row.account_name }}</span>
+                        <span class="mt-1 block text-xs text-gray-500 dark:text-gray-400">#{{ row.account_id }} · {{ row.platform }}
                           <span v-if="row.deleted"> · {{ label('deleted') }}</span>
                         </span>
                       </span>
                     </button>
                   </th>
-                  <td v-for="col in columns" :key="col.key" class="lg:px-2 lg:py-2 lg:text-right">
-                    <span class="block text-gray-500 lg:hidden dark:text-gray-400">{{ col.label }}</span>
-                    <span class="whitespace-nowrap font-medium"
-                      :class="{ 'text-primary-600 dark:text-primary-400': col.key === 'cache_hit_rate' && row.cache_hit_rate != null }">
-                      {{ metric(row, col.key) }}
-                    </span>
+                  <td class="metric">
+                    <span class="caption">{{ t('admin.ops.openaiTokenStats.table.requestCount') }}</span>
+                    <strong>{{ count(row.request_count) }}</strong>
+                    <span class="secondary">{{ label('samples') }} {{ count(row.requests_with_first_token) }}</span>
+                  </td>
+                  <td class="metric">
+                    <span class="caption">{{ label('tokens') }}</span>
+                    <strong>{{ count(row.total_prompt_tokens) }} / {{ count(row.total_output_tokens) }}</strong>
+                    <span class="secondary">{{ label('read') }} {{ count(row.total_cache_read_tokens) }}</span>
+                  </td>
+                  <td class="metric">
+                    <span class="caption">{{ t('admin.ops.openaiTokenStats.table.cacheHitRate') }}</span>
+                    <template v-if="row.cache_hit_rate != null">
+                      <strong class="!text-emerald-700 dark:!text-emerald-400">{{ row.cache_hit_rate.toFixed(1) }}%</strong>
+                      <div class="mt-2 h-1 w-20 max-w-full overflow-hidden rounded-full bg-gray-100 dark:bg-dark-600" aria-hidden="true">
+                        <div class="h-full rounded-full bg-emerald-500" :style="{ width: row.cache_hit_rate + '%' }" />
+                      </div>
+                    </template>
+                    <span v-else>—</span>
+                  </td>
+                  <td class="metric">
+                    <span class="caption">{{ label('tps') }}</span>
+                    <strong>{{ row.avg_tokens_per_sec?.toFixed(2) ?? '—' }}</strong>
+                  </td>
+                  <td class="metric">
+                    <span class="caption">{{ label('median') }}</span>
+                    <strong>{{ formatOpsLatency(row.median_first_token_ms) }}</strong>
+                    <span class="secondary">P95 {{ formatOpsLatency(row.p95_first_token_ms) }}</span>
+                  </td>
+                  <td class="metric">
+                    <span class="caption">{{ label('mean') }}</span>
+                    <div class="border-l-[3px] border-emerald-500 pl-2 font-mono text-[13px] font-semibold text-emerald-700 dark:text-emerald-400">
+                      {{ formatOpsLatency(row.avg_first_token_ms) }}
+                    </div>
+                    <div class="mt-1 border-l-[3px] border-emerald-500 pl-2 text-xs">
+                      {{ label('duration') }} {{ formatOpsLatency(row.avg_duration_ms) }}
+                    </div>
                   </td>
                 </tr>
-                <tr v-if="expanded === row.account_id" class="block bg-gray-50 lg:table-row dark:bg-dark-700/50">
-                  <td :colspan="columns.length + 1" class="block p-3 lg:table-cell">
-                    <dl class="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-                      <div v-for="[name, value] in details(row)" :key="name">
-                        <dt class="text-gray-500 dark:text-gray-400">{{ name }}</dt>
-                        <dd class="mt-1 break-words font-medium">{{ value }}</dd>
-                      </div>
-                    </dl>
+                <tr v-if="expanded === row.account_id" class="block bg-gray-50 lg:table-row dark:bg-dark-900">
+                  <td :colspan="headers.length + 1" class="block p-0 lg:table-cell">
+                    <OpsAccountRequests v-if="row.request_count" :account-id="row.account_id" :scope="detailScope" />
+                    <p v-else class="p-4 text-center text-gray-500 dark:text-gray-400">{{ label('noRequests') }}</p>
                   </td>
                 </tr>
               </template>
@@ -226,3 +283,21 @@ function details(row: OpsAccountStatsItem) {
     </template>
   </section>
 </template>
+
+<style scoped>
+.metric {
+  @apply min-w-0 [overflow-wrap:anywhere] lg:px-2 lg:py-3;
+}
+
+.metric strong {
+  @apply block font-mono text-[13px] font-semibold text-gray-950 dark:text-gray-100;
+}
+
+.caption {
+  @apply mb-1 block text-gray-500 lg:hidden dark:text-gray-400;
+}
+
+.secondary {
+  @apply mt-1 block text-xs text-gray-500 dark:text-gray-400;
+}
+</style>

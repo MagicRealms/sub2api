@@ -8,6 +8,11 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/service"
 )
 
+// Retain zero-cost calls with usage. Exclude probes and empty failures from both views.
+const opsAccountUsagePredicate = channelMonitorV2NotUsageProbe + `
+   AND (ul.actual_cost > 0 OR ul.total_cost > 0 OR ul.input_tokens > 0 OR ul.output_tokens > 0
+        OR ul.cache_creation_tokens > 0 OR ul.cache_read_tokens > 0 OR ul.image_count > 0 OR ul.video_count > 0)`
+
 // Aggregate by the serving account before looking at current memberships. One
 // account can belong to several groups, can move groups, or can be deleted.
 func (r *opsRepository) GetDashboardAccountStats(ctx context.Context, filter *service.OpsDashboardFilter) ([]service.OpsAccountStatsItem, error) {
@@ -28,8 +33,6 @@ func (r *opsRepository) GetDashboardAccountStats(ctx context.Context, filter *se
 		args = append(args, platform)
 	}
 
-	// Zero-cost calls with usage are real. Drop empty failure placeholders
-	// and the built-in monitor probes, including in the latency sample.
 	query := `
 WITH stats AS (
  SELECT ul.account_id,
@@ -48,9 +51,7 @@ WITH stats AS (
  FROM usage_logs ul
  ` + join + `
  ` + where + `
-   AND ` + channelMonitorV2NotUsageProbe + `
-   AND (ul.actual_cost > 0 OR ul.total_cost > 0 OR ul.input_tokens > 0 OR ul.output_tokens > 0
-        OR ul.cache_creation_tokens > 0 OR ul.cache_read_tokens > 0 OR ul.image_count > 0 OR ul.video_count > 0)
+   AND ` + opsAccountUsagePredicate + `
  GROUP BY ul.account_id
 ), current_accounts AS (
  SELECT DISTINCT a.id
@@ -83,6 +84,45 @@ ORDER BY s.requests DESC NULLS LAST, a.id`
 			&item.MedianFirstTokenMs, &item.AvgFirstTokenMs, &item.P95FirstTokenMs, &item.LastRequestAt); err != nil {
 			return nil, err
 		}
+		items = append(items, item)
+	}
+	return items, rows.Err()
+}
+
+func (r *opsRepository) GetDashboardAccountRequests(ctx context.Context, filter *service.OpsDashboardFilter, accountID int64) ([]service.OpsAccountRequest, error) {
+	if r == nil || r.db == nil || filter == nil || accountID <= 0 {
+		return nil, fmt.Errorf("account requests require an ops repository, filter and account")
+	}
+	join, where, args, next := buildUsageWhere(filter, filter.StartTime.UTC(), filter.EndTime.UTC(), 1)
+	query := `
+SELECT ul.created_at, COALESCE(grp.name,''), COALESCE(NULLIF(ul.requested_model,''),ul.model),
+ ul.request_type, ul.stream, ul.openai_ws_mode,
+ ul.input_tokens::bigint + ul.cache_creation_tokens::bigint + ul.cache_read_tokens::bigint,
+ ul.output_tokens, ul.cache_read_tokens, ul.actual_cost, ul.rate_multiplier,
+ CASE WHEN ul.first_token_ms >= 0 THEN ul.first_token_ms END,
+ CASE WHEN ul.duration_ms > 0 THEN ul.duration_ms END
+FROM usage_logs ul
+LEFT JOIN groups grp ON grp.id = ul.group_id
+` + join + `
+` + where + `
+ AND ` + opsAccountUsagePredicate + fmt.Sprintf(" AND ul.account_id = $%d", next) + `
+ORDER BY ul.created_at DESC, ul.id DESC
+LIMIT 5`
+	rows, err := r.db.QueryContext(ctx, query, append(args, accountID)...)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	items := make([]service.OpsAccountRequest, 0, 5)
+	for rows.Next() {
+		var item service.OpsAccountRequest
+		var usage service.UsageLog
+		if err := rows.Scan(&item.CreatedAt, &item.GroupName, &item.Model, &usage.RequestType, &usage.Stream, &usage.OpenAIWSMode,
+			&item.PromptTokens, &item.OutputTokens, &item.CacheReadTokens, &item.ActualCost, &item.RateMultiplier,
+			&item.FirstTokenMs, &item.DurationMs); err != nil {
+			return nil, err
+		}
+		item.RequestType = usage.EffectiveRequestType().String()
 		items = append(items, item)
 	}
 	return items, rows.Err()

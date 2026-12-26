@@ -93,4 +93,38 @@ func TestOpsAccountStatsScopeAndMeasurements(t *testing.T) {
 	require.Len(t, scoped, 1)
 	require.EqualValues(t, 1, scoped[active.ID].RequestCount)
 	require.Zero(t, *scoped[active.ID].CacheHitRate)
+
+	exec("UPDATE usage_logs SET requested_model='requested', stream=true, actual_cost=0.023016, rate_multiplier=0.1341 WHERE account_id=$1 AND output_tokens=300", active.ID)
+	recent := func(platform string, id *int64) []service.OpsAccountRequest {
+		t.Helper()
+		items, err := repo.GetDashboardAccountRequests(ctx, &service.OpsDashboardFilter{StartTime: start, EndTime: end, GroupID: id, Platform: platform}, active.ID)
+		require.NoError(t, err)
+		return items
+	}
+	for _, items := range [][]service.OpsAccountRequest{recent("", nil), recent("openai", &group.ID)} {
+		require.Len(t, items, 3)
+		require.EqualValues(t, 20, items[0].OutputTokens)
+		require.Nil(t, items[0].DurationMs)
+		require.Nil(t, items[0].FirstTokenMs)
+		require.Equal(t, "demo", items[0].Model)
+		require.Equal(t, "requested", items[1].Model)
+		require.Equal(t, group.Name, items[1].GroupName)
+		require.Equal(t, "stream", items[1].RequestType)
+		require.EqualValues(t, 1000, items[1].PromptTokens)
+		require.EqualValues(t, 100, items[1].CacheReadTokens)
+		require.Equal(t, 0.023016, items[1].ActualCost)
+		require.Equal(t, 0.1341, items[1].RateMultiplier)
+		require.Equal(t, 400, *items[1].FirstTokenMs)
+		require.Equal(t, 9000, *items[1].DurationMs)
+	}
+	require.Empty(t, recent("anthropic", &group.ID))
+	require.Len(t, recent("", &other.ID), 1)
+	for i := 1; i <= 6; i++ {
+		insert(active.ID, group.ID, start.Add(time.Duration(i)*time.Minute), 0, 0, 0, i, 100, 0, "")
+	}
+	items := recent("", nil)
+	require.Len(t, items, 5)
+	require.EqualValues(t, 6, items[0].OutputTokens)
+	require.EqualValues(t, 2, items[4].OutputTokens)
+	require.Zero(t, *items[0].FirstTokenMs)
 }

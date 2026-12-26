@@ -287,6 +287,7 @@ func registerOpsRoutes(admin *gin.RouterGroup, h *handler.Handlers) {
 		ops.GET("/dashboard/error-trend", h.Admin.Ops.GetDashboardErrorTrend)
 		ops.GET("/dashboard/error-distribution", h.Admin.Ops.GetDashboardErrorDistribution)
 		ops.GET("/dashboard/account-stats", h.Admin.Ops.GetDashboardAccountStats)
+		ops.GET("/dashboard/account-stats/:account_id/requests", h.Admin.Ops.GetDashboardAccountRequests)
 		ops.GET("/dashboard/openai-token-stats", h.Admin.Ops.GetDashboardOpenAITokenStats)
 	}
 }

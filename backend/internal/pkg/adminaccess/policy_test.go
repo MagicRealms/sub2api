@@ -142,3 +142,12 @@ func TestScopedAdminGroupModelsAreExplicitAndScoped(t *testing.T) {
 	require.False(t, RouteAllowed(p, "DELETE", "/api/v1/admin/groups/:id"))
 	require.Error(t, ValidatePolicy(Policy{GlobalPermissions: []string{"groups.models.write"}}))
 }
+
+func TestOpsAccountStatsDetailRequiresUsagePermission(t *testing.T) {
+	const path = "/api/v1/admin/ops/dashboard/account-stats"
+	metrics := Policy{GlobalPermissions: []string{"ops.read"}}
+	usage := Policy{GlobalPermissions: []string{"usage.read"}}
+	require.True(t, RouteAllowed(metrics, "GET", path))
+	require.False(t, RouteAllowed(metrics, "GET", path+"/:account_id/requests"))
+	require.True(t, RouteAllowed(usage, "GET", path+"/:account_id/requests"))
+}

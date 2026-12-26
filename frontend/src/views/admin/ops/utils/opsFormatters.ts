@@ -34,6 +34,11 @@ export function formatDateTime(dateStr: string): string {
   return `${reportingDateTimeInput(d).slice(5).replace('T', ' ')}:${String(d.getUTCSeconds()).padStart(2, '0')}`
 }
 
+export function formatOpsLatency(ms: number | null): string {
+  if (ms == null || !Number.isFinite(ms) || ms < 0) return '—'
+  return ms < 1000 ? `${Number(ms.toFixed(1))} ms` : `${Number((ms / 1000).toFixed(2))}s`
+}
+
 export function sumNumbers(values: Array<number | null | undefined>): number {
   return values.reduce<number>((acc, v) => {
     const n = typeof v === 'number' && Number.isFinite(v) ? v : 0
