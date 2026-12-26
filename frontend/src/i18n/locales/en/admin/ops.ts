@@ -70,6 +70,7 @@ export default {
         keyword: 'Keyword',
         keywordPlaceholder: 'message/request_id',
         search: 'Search',
+        moreFilters: 'More filters',
         cleanCurrentFilters: 'Clean current filters',
         refreshHealth: 'Refresh health',
         empty: 'No system logs',

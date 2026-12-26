@@ -70,6 +70,7 @@ export default {
         keyword: '关键词',
         keywordPlaceholder: 'message/request_id',
         search: '搜索',
+        moreFilters: '更多筛选',
         cleanCurrentFilters: '清理当前筛选结果',
         refreshHealth: '刷新健康状态',
         empty: '暂无系统日志',
