@@ -409,3 +409,34 @@ func TestCyberSessionScopeKeyNormalizesUserAgentVersion(t *testing.T) {
 	require.NotEqual(t, base, CyberSessionScopeKey(8, "203.0.113.10", "Codex CLI 1.2.3"))
 	require.NotEqual(t, base, CyberSessionScopeKey(7, "203.0.113.11", "Codex CLI 1.2.3"))
 }
+
+func TestGroupProtectionExplicitOffSkipsSessionStore(t *testing.T) {
+	settings := &SettingService{settingRepo: &fakeSettingRepo{vals: map[string]string{
+		SettingKeyCyberSessionBlockEnabled: "true", SettingKeyCyberSessionBlockTTLSeconds: "3600",
+	}}}
+	for _, generic := range []bool{false, true} {
+		cache := &comboCacheAndStore{}
+		openai := &OpenAIGatewayService{cache: cache, settingService: settings}
+		mark, find := openai.MarkCyberSessionBlocked, openai.FindCyberSessionBlockedForRequest
+		if generic {
+			gateway := &GatewayService{cache: cache, settingService: settings}
+			mark, find = gateway.MarkCyberSessionBlocked, gateway.FindCyberSessionBlockedForRequest
+		}
+		ctx := context.Background()
+		key := &APIKey{ID: 23, Group: &Group{ID: 1}}
+		c, body := newCyberBlockTestCtx(map[string]string{"session_id": "existing"}, `{}`)
+		get := func() string { return find(ctx, key, c, body, "", "") }
+		put := func() {
+			mark(ctx, key, CyberSessionBlock{APIKeyID: key.ID, Keys: []string{CyberSessionExplicitBlockKey(key.ID, c, body)}})
+		}
+		put()
+		require.NotEmpty(t, get())
+		disabled := false
+		key.Group.SecurityProtection.CyberSessionBlock = &disabled
+		require.Empty(t, get())
+		c, body = newCyberBlockTestCtx(map[string]string{"session_id": "new"}, `{}`)
+		put()
+		key.Group.SecurityProtection.CyberSessionBlock = nil
+		require.Empty(t, get())
+	}
+}

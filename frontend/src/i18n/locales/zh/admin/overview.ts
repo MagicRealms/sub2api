@@ -962,7 +962,9 @@ export default {
         excludeFromOps: '不计入运维管理',
         excludeFromOpsHint: '开启后，本分组的请求和错误不参与运维汇总。可在运维管理中单独选择本分组查看。',
         securityProtection: '分组防护',
-        securityProtectionHint: '分别控制本组的防护。站级规则按原有范围生效。',
+        securityProtectionHint: '关闭某项后，本组所有请求都跳过该项站级防护。关闭审核后不再调用对应审核服务。',
+        securityProtectionExempt: '风控豁免',
+        securityProtectionExemptHint: '本组所有用户都将跳过本站内容审核、提示词审计和会话自动屏蔽。上游限制、鉴权、计费和运维记录仍然生效。',
         securityProtectionAll: '全部分组防护',
         securityProtectionCount: '已开启 {count}/{total}',
         securityProtectionConfigure: '配置',
@@ -979,7 +981,7 @@ export default {
           },
           cyber_session_block: {
             label: 'Cyber 会话自动屏蔽',
-            hint: 'OpenAI 上游触发 Cyber 策略后，按站内设置的时长屏蔽该会话。'
+            hint: '上游触发 Cyber 或 Claude Safeguard 策略后，在本站设定的时长内屏蔽该会话。'
           }
         },
         exclusive: '专属分组',

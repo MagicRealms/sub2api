@@ -14,7 +14,7 @@ import (
 	"github.com/dgraph-io/ristretto"
 )
 
-const apiKeyAuthSnapshotVersion = 33 // v33: group image_price_8k and per-group balanced scheduling
+const apiKeyAuthSnapshotVersion = 34 // v34: discard pre-upgrade snapshots before interpreting explicit group exemptions
 
 type apiKeyAuthCacheConfig struct {
 	l1Size        int

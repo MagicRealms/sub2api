@@ -94,6 +94,8 @@ func cloneGroupMessagesDispatchModelConfig(value OpenAIMessagesDispatchModelConf
 }
 
 func cloneGroupForDuplicate(source *Group, operationID string) *Group {
+	// Exemptions are a decision about one group, never inherited by a new copy.
+	protect := true
 	return &Group{
 		Name:                            duplicateGroupName(source.Name, 1),
 		Description:                     source.Description,
@@ -145,7 +147,7 @@ func cloneGroupForDuplicate(source *Group, operationID string) *Group {
 		StrictPriorityEnabled:           cloneGroupValuePointer(source.StrictPriorityEnabled),
 		BalancedSchedulingEnabled:       source.BalancedSchedulingEnabled,
 		ExcludeFromOps:                  cloneGroupValuePointer(source.ExcludeFromOps),
-		SecurityProtection:              source.SecurityProtection,
+		SecurityProtection:              GroupSecurityProtection{}.WithDefault(&protect),
 		MCPXMLInject:                    source.MCPXMLInject,
 		SupportedModelScopes:            append([]string(nil), source.SupportedModelScopes...),
 		SortOrder:                       source.SortOrder,

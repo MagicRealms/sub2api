@@ -93,7 +93,7 @@ func resetWSRetryAccountModeration(
 		delete(c.Keys, securityAuditWSDedupeContextKey)
 		delete(c.Keys, opsAccountIDKey)
 	}
-	if svc == nil {
+	if svc == nil || apiKey.GroupProtection().ContentAuditDisabled() {
 		return nil
 	}
 	input := buildContentModerationInput(c, apiKey, subject, protocol, model, payload)

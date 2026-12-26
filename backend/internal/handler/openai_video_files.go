@@ -144,7 +144,7 @@ func (h *OpenAIGatewayHandler) prepareResponsesVideoRead(
 	})
 	ctx := openaivideo.WithFileWithName(c.Request.Context(), fileID, videoFilename, videoBytes)
 	ctx = openaivideo.WithClientModel(ctx, clientRequestedModel(c, reqModel))
-	if h.securityAuditCoordinator != nil || h.contentModerationService != nil {
+	if !apiKey.GroupProtection().InputAuditDisabled() && (h.securityAuditCoordinator != nil || h.contentModerationService != nil) {
 		ctx = openaivideo.WithFrameModerator(ctx, h.buildVideoFrameModerator(c, reqLog, apiKey, subject, reqModel))
 	}
 	c.Request = c.Request.WithContext(ctx)

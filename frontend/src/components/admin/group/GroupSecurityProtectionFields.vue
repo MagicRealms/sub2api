@@ -25,6 +25,14 @@
         />
       </div>
     </div>
+    <div
+      v-if="enabledCount === 0"
+      class="border-t border-gray-100 px-4 py-2 text-xs leading-5 text-gray-600 dark:border-dark-700 dark:text-gray-300"
+      role="status"
+    >
+      <span class="badge badge-success mr-1">{{ t('admin.groups.form.securityProtectionExempt') }}</span>
+      {{ t('admin.groups.form.securityProtectionExemptHint') }}
+    </div>
     <div class="divide-y divide-gray-100 border-t border-gray-100 dark:divide-dark-700 dark:border-dark-700">
       <div v-for="option in options" :key="option.id" class="flex items-start justify-between gap-3 px-4 py-3">
         <div>

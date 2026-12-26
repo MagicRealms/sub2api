@@ -92,6 +92,9 @@ func (s *OpenAIGatewayService) cyberSessionBlockStore() CyberSessionBlockStore {
 
 // CyberSessionBlockRuntime combines the site's cached policy with the key's group protection.
 func (s *OpenAIGatewayService) CyberSessionBlockRuntime(ctx context.Context, apiKey *APIKey) (bool, time.Duration) {
+	if apiKey.GroupProtection().CyberSessionBlockDisabled() {
+		return false, 0
+	}
 	if s == nil || s.settingService == nil {
 		return apiKey.GroupProtection().CyberSessionBlockEnabled(), time.Hour
 	}
@@ -173,6 +176,9 @@ func (s *GatewayService) cyberSessionBlockStore() CyberSessionBlockStore {
 
 // CyberSessionBlockRuntime returns (enabled, ttl) for Anthropic/generic gateway paths.
 func (s *GatewayService) CyberSessionBlockRuntime(ctx context.Context, apiKey *APIKey) (bool, time.Duration) {
+	if apiKey.GroupProtection().CyberSessionBlockDisabled() {
+		return false, 0
+	}
 	if s == nil || s.settingService == nil {
 		return apiKey.GroupProtection().CyberSessionBlockEnabled(), time.Hour
 	}

@@ -27,7 +27,7 @@ func TestAPIKeyAuthSnapshotGroupProtectionRoundTrip(t *testing.T) {
 	require.True(t, restored.GroupProtection().CyberSessionBlockEnabled())
 	require.Equal(t, &disabled, restored.GroupProtection().PromptAudit)
 
-	cached.Snapshot.Version = 30
+	cached.Snapshot.Version = 33
 	restored, used, err = apiKeys.applyAuthCacheEntry(key.Key, &cached)
 	require.NoError(t, err)
 	require.False(t, used)

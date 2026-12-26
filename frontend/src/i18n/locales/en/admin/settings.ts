@@ -96,7 +96,7 @@ export default {
           description: 'Enable the content moderation menu and gateway audit entry point. Disabled by default.',
           configureLink: 'Configure content moderation in Risk Control',
           enabled: 'Enable Risk Control',
-          enabledHint: 'Show the sidebar menu and apply site-wide audit to its configured scope. Group settings control group protection.',
+          enabledHint: 'Show the risk control menu and apply site rules within their scope. Controls explicitly disabled for a group stay off.',
           cyberSessionBlock: 'Cyber session auto-block',
           cyberSessionBlockHint: 'When enabled, sessions hit by upstream cyber_policy or Claude Safeguard are blocked locally for the TTL and no longer forwarded. Only the offending session is blocked; other sessions on the same key are unaffected.',
           riskControlUserAllowlist: 'Risk control allowlist',

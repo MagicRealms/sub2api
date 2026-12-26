@@ -297,3 +297,11 @@ func TestDuplicateGroupAtomicCreateFailureReturnsNoCopy(t *testing.T) {
 	require.Len(t, repo.groups, 1)
 	require.Empty(t, repo.byOperation)
 }
+
+func TestGroupProtectionDuplicateStartsFullyProtected(t *testing.T) {
+	disabled := false
+	source := &Group{SecurityProtection: GroupSecurityProtection{}.WithDefault(&disabled)}
+	got := cloneGroupForDuplicate(source, "duplicate").SecurityProtection
+	require.True(t, got.ContentAuditEnabled() && got.PromptAuditEnabled() && got.CyberSessionBlockEnabled())
+	require.True(t, source.SecurityProtection.InputAuditDisabled())
+}

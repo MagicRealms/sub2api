@@ -181,6 +181,24 @@ func (p GroupSecurityProtection) CyberSessionBlockEnabled() bool {
 	return p.CyberSessionBlock != nil && *p.CyberSessionBlock
 }
 
+// Only an explicit false on the resolved group exempts it from the site rule.
+// Missing groups and older projections without a switch inherit site policy.
+func (p GroupSecurityProtection) ContentAuditDisabled() bool {
+	return p.ContentAudit != nil && !*p.ContentAudit
+}
+
+func (p GroupSecurityProtection) PromptAuditDisabled() bool {
+	return p.PromptAudit != nil && !*p.PromptAudit
+}
+
+func (p GroupSecurityProtection) InputAuditDisabled() bool {
+	return p.ContentAuditDisabled() && p.PromptAuditDisabled()
+}
+
+func (p GroupSecurityProtection) CyberSessionBlockDisabled() bool {
+	return p.CyberSessionBlock != nil && !*p.CyberSessionBlock
+}
+
 func (p GroupSecurityProtection) AnyEnabled() bool {
 	return p.ContentAuditEnabled() || p.PromptAuditEnabled() || p.CyberSessionBlockEnabled()
 }

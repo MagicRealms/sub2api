@@ -991,7 +991,9 @@ export default {
         excludeFromOps: 'Exclude from operations totals',
         excludeFromOpsHint: 'Omit this group’s requests and errors from operations totals. Select the group in Operations to view its records.',
         securityProtection: 'Group protection',
-        securityProtectionHint: 'Control protection for this group. Site-wide rules still apply within their configured scope.',
+        securityProtectionHint: 'Turning off a control exempts all requests in this group from the corresponding site rule and skips its audit service.',
+        securityProtectionExempt: 'Risk control exempt',
+        securityProtectionExemptHint: 'All users in this group skip local content moderation, prompt auditing and automatic session blocking. Upstream restrictions, authentication, billing and operational logs still apply.',
         securityProtectionAll: 'All group protections',
         securityProtectionCount: '{count}/{total} enabled',
         securityProtectionConfigure: 'Configure',
@@ -1008,7 +1010,7 @@ export default {
           },
           cyber_session_block: {
             label: 'Cyber session auto-block',
-            hint: 'Block the session for the configured duration when OpenAI reports a Cyber policy hit.'
+            hint: 'Block the session locally for the configured duration after an upstream Cyber or Claude Safeguard rejection.'
           }
         },
         exclusive: 'Exclusive Group',

@@ -14,7 +14,7 @@ const imageSafetyRecordTimeout = 30 * time.Second
 // 写入风控中心。拒绝已经返回给用户，这里只做留证，不影响响应。
 func (h *OpenAIGatewayHandler) recordOpenAIImagesSafetyRefusal(c *gin.Context, apiKey *service.APIKey, account *service.Account, model string, prompt string, upErr *service.OpenAIImagesUpstreamError) {
 	cmSvc := h.contentModerationService
-	if cmSvc == nil || c == nil || !service.IsOpenAIImagesSafetyRefusal(upErr) {
+	if cmSvc == nil || c == nil || apiKey.GroupProtection().ContentAuditDisabled() || !service.IsOpenAIImagesSafetyRefusal(upErr) {
 		return
 	}
 	// 在 gin.Context 回收前把需要的值拍成标量。

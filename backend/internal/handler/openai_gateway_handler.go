@@ -5416,10 +5416,15 @@ func (h *OpenAIGatewayHandler) recordCyberPolicyIfMarked(c *gin.Context, apiKey 
 			cancel()
 		}
 	}
-	promptExcerpt := service.ExtractPostModerationAuditText(
-		service.InferContentModerationProtocol(inboundEndpoint, cyberBlockBody),
-		cyberBlockBody,
-	)
+	// Group exemptions suppress local audit records, never upstream errors or usage.
+	var promptExcerpt string
+	if p := apiKey.GroupProtection(); p.ContentAuditDisabled() || p.CyberSessionBlockDisabled() {
+		cmSvc = nil
+	} else if cmSvc != nil {
+		promptExcerpt = service.ExtractPostModerationAuditText(
+			service.InferContentModerationProtocol(inboundEndpoint, cyberBlockBody), cyberBlockBody,
+		)
+	}
 	recordProvider := mark.EffectiveProvider(accountPlatform)
 	recordAction := mark.EffectiveAction()
 	recordCategory := mark.EffectiveCategory()
@@ -5492,7 +5497,7 @@ func (h *OpenAIGatewayHandler) recordOpenAISafetyIfMarked(c *gin.Context, apiKey
 	}
 	c.Set(openAISafetyRecordedKey, true)
 	cmSvc := h.contentModerationService
-	if cmSvc == nil {
+	if cmSvc == nil || apiKey.GroupProtection().ContentAuditDisabled() {
 		return
 	}
 	model = clientRequestedModel(c, model)

@@ -215,7 +215,7 @@ func (h *OpenAIGatewayHandler) GrokVoice(c *gin.Context, endpoint string) {
 		h.errorResponse(c, status, "invalid_request_error", message)
 		return
 	}
-	if endpoint == "tts" {
+	if endpoint == "tts" && !apiKey.GroupProtection().InputAuditDisabled() {
 		subject, _ := middleware2.GetAuthSubjectFromContext(c)
 		reqLog := requestLogger(c, "handler.openai_gateway.grok_voice", zap.String("endpoint", endpoint))
 		// TTS bodies use {"input":"..."} (and variants). Normalize to chat messages so

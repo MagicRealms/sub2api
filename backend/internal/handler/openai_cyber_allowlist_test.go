@@ -16,6 +16,15 @@ import (
 )
 
 func TestCyberAllowlistedUserBypassesExistingBlocksAndContinuesWebSocket(t *testing.T) {
+	testCyberFollowup(t, false)
+}
+
+func TestGroupProtectionUpstreamRejectionStillVisibleWithoutLocalBlock(t *testing.T) {
+	testCyberFollowup(t, true)
+}
+
+func testCyberFollowup(t *testing.T, exemptGroup bool) {
+	t.Helper()
 	gin.SetMode(gin.TestMode)
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		conn, err := coderws.Accept(w, r, nil)
@@ -40,9 +49,14 @@ func TestCyberAllowlistedUserBypassesExistingBlocksAndContinuesWebSocket(t *test
 		_, _, _ = conn.Read(ctx)
 	}))
 	defer upstream.Close()
-	harness := newOpenAIWSPassthroughHandlerHarness(t, upstream.URL, map[string]string{
-		service.SettingKeyCyberPolicyUserAllowlist: "1751",
-	})
+	var group *service.Group
+	settings := map[string]string{service.SettingKeyCyberPolicyUserAllowlist: "1751"}
+	if exemptGroup {
+		off := false
+		group = &service.Group{ID: 4301, Platform: service.PlatformOpenAI, SecurityProtection: service.GroupSecurityProtection{}.WithDefault(&off)}
+		settings = nil
+	}
+	harness := newOpenAIWSCyberGroupHarness(t, upstream.URL, group, settings)
 	payload := []byte(`{"type":"response.create","model":"gpt-5.1","prompt_cache_key":"trusted-session","input":"test"}`)
 	c, _ := gin.CreateTestContext(httptest.NewRecorder())
 	c.Request = httptest.NewRequest(http.MethodPost, "/openai/v1/responses", strings.NewReader(string(payload)))
@@ -59,10 +73,12 @@ func TestCyberAllowlistedUserBypassesExistingBlocksAndContinuesWebSocket(t *test
 	_, event, err := harness.clientConn.Read(ctx)
 	require.NoError(t, err)
 	require.Equal(t, "cyber_policy", gjson.GetBytes(event, "response.error.code").String())
-	require.Eventually(t, func() bool {
-		logs := harness.moderationRepo.logSnapshot()
-		return len(logs) == 1 && logs[0].Mode == service.ContentModerationModeCyberLogOnly
-	}, 3*time.Second, 10*time.Millisecond)
+	if !exemptGroup {
+		require.Eventually(t, func() bool {
+			logs := harness.moderationRepo.logSnapshot()
+			return len(logs) == 1 && logs[0].Mode == service.ContentModerationModeCyberLogOnly
+		}, 3*time.Second, 10*time.Millisecond)
+	}
 	transcriptKeys := make([]string, 0, 2)
 	for _, transcript := range service.CyberSessionTranscriptBlocks(harness.apiKey.ID, payload) {
 		transcriptKeys = append(transcriptKeys, transcript.Key)
@@ -79,5 +95,8 @@ func TestCyberAllowlistedUserBypassesExistingBlocksAndContinuesWebSocket(t *test
 	case <-harness.handlerDone:
 	case <-ctx.Done():
 		t.Fatal("handler did not exit")
+	}
+	if exemptGroup {
+		require.Empty(t, harness.moderationRepo.logSnapshot())
 	}
 }

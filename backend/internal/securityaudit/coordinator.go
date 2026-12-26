@@ -33,7 +33,7 @@ func (c *Coordinator) Check(ctx context.Context, req Request) Decision {
 		return allowDecision(nil, nil)
 	}
 	mode := ModeOff
-	if c.prompt != nil {
+	if !req.SkipPrompt && c.prompt != nil {
 		mode = c.prompt.ModeForRequest(req)
 	}
 	switch mode {

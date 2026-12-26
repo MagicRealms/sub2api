@@ -249,3 +249,31 @@ func TestSecurityAuditErrors_StreamingCommittedEmitsSSEEventsInsteadOfRawJSON(t 
 	require.Contains(t, anthOut, ": ping\n\ndata: {\"type\":\"error\"")
 	require.Contains(t, anthOut, "内容审计拦截测试")
 }
+
+func TestGroupProtectionClearsDeferredAuditAndSkipsWSRetry(t *testing.T) {
+	var upstream atomic.Int32
+	svc, coord := newDeferredModerationTestSuite(t, &upstream)
+	group := &service.Group{ID: 7}
+	key := &service.APIKey{ID: 11, GroupID: &group.ID, Group: group}
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	c.Request = httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
+	subject := middleware2.AuthSubject{UserID: 99}
+	body := []byte(`{"messages":[{"role":"user","content":"group audit test"}]}`)
+	run := func(stage string) *securityaudit.Decision {
+		return runSecurityAudit(c, nil, coord, svc, key, subject, service.ContentModerationProtocolOpenAIChat, "gpt-5.4", body, stage)
+	}
+	require.True(t, run("http").AllowNextStage)
+	require.NotNil(t, c.MustGet(pendingAccountModerationContextKey))
+	off := false
+	group.SecurityProtection = service.GroupSecurityProtection{}.WithDefault(&off)
+	require.Nil(t, run("fallback"))
+	require.Nil(t, checkSelectedAccountModeration(c, 202))
+	require.Nil(t, resetWSRetryAccountModeration(c, nil, svc, key, subject, service.ContentModerationProtocolOpenAIChat, "gpt-5.4", body))
+	require.Nil(t, checkSelectedAccountModeration(c, 202))
+	require.Zero(t, upstream.Load())
+	on := true
+	group.SecurityProtection.ContentAudit = &on
+	require.True(t, run("http").AllowNextStage)
+	require.Nil(t, checkSelectedAccountModeration(c, 202))
+	require.EqualValues(t, 1, upstream.Load())
+}

@@ -35,7 +35,7 @@ func (h *GatewayHandler) gatewayCyberPolicyLogOnly(ctx context.Context, c *gin.C
 	if h == nil || apiKey == nil {
 		return false
 	}
-	if h.gatewayService != nil && h.gatewayService.CyberPolicyLogOnly(ctx, apiKey) {
+	if apiKey.GroupProtection().CyberSessionBlockDisabled() || (h.gatewayService != nil && h.gatewayService.CyberPolicyLogOnly(ctx, apiKey)) {
 		return true
 	}
 	if h.settingService != nil && h.settingService.IsCyberPolicyUserAllowlisted(ctx, apiKey.UserID) {
@@ -255,10 +255,15 @@ func (h *GatewayHandler) recordGatewayCyberPolicyIfMarked(
 	opsSvc := h.gatewayOpsService()
 	apiKeySvc := h.apiKeyService
 
-	promptExcerpt := service.ExtractPostModerationAuditText(
-		service.InferContentModerationProtocol(inboundEndpoint, requestBody),
-		requestBody,
-	)
+	// Group exemptions suppress local audit records, never upstream errors or usage.
+	var promptExcerpt string
+	if p := apiKey.GroupProtection(); p.ContentAuditDisabled() || p.CyberSessionBlockDisabled() {
+		cmSvc = nil
+	} else if cmSvc != nil {
+		promptExcerpt = service.ExtractPostModerationAuditText(
+			service.InferContentModerationProtocol(inboundEndpoint, requestBody), requestBody,
+		)
+	}
 	recordProvider := mark.EffectiveProvider(accountPlatform)
 	recordAction := mark.EffectiveAction()
 	recordCategory := mark.EffectiveCategory()

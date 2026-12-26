@@ -16,7 +16,30 @@ const securityAuditCompletedContextKey = "sub2api.security_audit.completed"
 const securityAuditWSTurnContextKey = "sub2api.security_audit.ws_turn"
 const securityAuditWSDedupeContextKey = "sub2api.security_audit.ws_dedupe"
 
+// Completion belongs to the resolved route. A fallback cannot inherit
+// another group's approval, including a partial exemption.
+type securityAuditScope struct {
+	groupID                         int64
+	contentEnabled, contentDisabled bool
+	promptEnabled, promptDisabled   bool
+}
+
+func auditScopeForKey(key *service.APIKey) securityAuditScope {
+	p := key.GroupProtection()
+	scope := securityAuditScope{
+		contentEnabled: p.ContentAuditEnabled(), contentDisabled: p.ContentAuditDisabled(),
+		promptEnabled: p.PromptAuditEnabled(), promptDisabled: p.PromptAuditDisabled(),
+	}
+	if key != nil && key.Group != nil {
+		scope.groupID = key.Group.ID
+	} else if key != nil && key.GroupID != nil {
+		scope.groupID = *key.GroupID
+	}
+	return scope
+}
+
 type securityAuditWSDedupeEntry struct {
+	scope    securityAuditScope
 	stage    string
 	turn     int
 	bodyHash [sha256.Size]byte
@@ -74,9 +97,19 @@ func runSecurityAudit(c *gin.Context, reqLog *zap.Logger, coordinator *securitya
 			service.MarkAPIKeyGroupRouteAuditRejected(c.Request.Context())
 		}
 	}()
+	scope := auditScopeForKey(apiKey)
+	if scope.contentDisabled || stage == "fallback" {
+		// A deferred check may still belong to the previous group.
+		if _, exists := c.Get(pendingAccountModerationContextKey); exists {
+			c.Set(pendingAccountModerationContextKey, nil)
+		}
+	}
+	if scope.contentDisabled && scope.promptDisabled {
+		return nil
+	}
 	cacheCompletion := cachesSecurityAuditCompletion(stage)
 	if cacheCompletion {
-		if completed, exists := c.Get(securityAuditCompletedContextKey); exists && completed == true {
+		if completed, exists := c.Get(securityAuditCompletedContextKey); exists && completed == scope {
 			return nil
 		}
 	}
@@ -84,11 +117,11 @@ func runSecurityAudit(c *gin.Context, reqLog *zap.Logger, coordinator *securitya
 	if strings.TrimSpace(stage) == "subsequent_turn" {
 		legacyInput.AccountID = boundAccountIDFromGinContext(c)
 	}
-	deferredLegacy := deferAccountModerationIfNeeded(c, reqLog, legacy, legacyInput)
+	skipLegacy := scope.contentDisabled || deferAccountModerationIfNeeded(c, reqLog, legacy, legacyInput)
 	if coordinator == nil {
-		if deferredLegacy {
+		if skipLegacy {
 			if cacheCompletion {
-				c.Set(securityAuditCompletedContextKey, true)
+				c.Set(securityAuditCompletedContextKey, scope)
 			}
 			return &securityaudit.Decision{Kind: securityaudit.DecisionAllow, HTTPStatus: http.StatusOK, AllowNextStage: true}
 		}
@@ -106,19 +139,20 @@ func runSecurityAudit(c *gin.Context, reqLog *zap.Logger, coordinator *securitya
 			decision.Kind, decision.HTTPStatus, decision.ErrorCode, decision.ClientMessage, decision.AllowNextStage = securityaudit.DecisionBlock, contentModerationStatus(legacyDecision), "content_policy_violation", legacyDecision.Message, false
 		}
 		if decision.AllowNextStage && cacheCompletion {
-			c.Set(securityAuditCompletedContextKey, true)
+			c.Set(securityAuditCompletedContextKey, scope)
 		}
 		return &decision
 	}
 	request := buildSecurityAuditRequestFromLegacy(apiKey, legacyInput, body, stage)
 	request.AccountID = legacyInput.AccountID
-	request.SkipLegacy = deferredLegacy
+	request.SkipLegacy = skipLegacy
+	request.SkipPrompt = scope.promptDisabled
 	if isSecurityAuditWebSocketStage(request.Stage) {
 		if turnNo, ok := securityAuditWSTurn(c); ok {
 			bodyHash := sha256.Sum256(body)
 			if cached, exists := c.Get(securityAuditWSDedupeContextKey); exists {
 				if entry, ok := cached.(securityAuditWSDedupeEntry); ok &&
-					entry.stage == request.Stage && entry.turn == turnNo && entry.bodyHash == bodyHash {
+					entry.scope == scope && entry.stage == request.Stage && entry.turn == turnNo && entry.bodyHash == bodyHash {
 					decision := entry.decision
 					logSecurityAuditDone(reqLog, request, decision, true)
 					return &decision
@@ -128,7 +162,7 @@ func runSecurityAudit(c *gin.Context, reqLog *zap.Logger, coordinator *securitya
 			decision := coordinator.Check(c.Request.Context(), request)
 			if decision.Kind == securityaudit.DecisionAllow {
 				c.Set(securityAuditWSDedupeContextKey, securityAuditWSDedupeEntry{
-					stage: request.Stage, turn: turnNo, bodyHash: bodyHash, decision: decision,
+					scope: scope, stage: request.Stage, turn: turnNo, bodyHash: bodyHash, decision: decision,
 				})
 			}
 			logSecurityAuditDone(reqLog, request, decision, false)
@@ -138,7 +172,7 @@ func runSecurityAudit(c *gin.Context, reqLog *zap.Logger, coordinator *securitya
 	logSecurityAuditStart(reqLog, request, len(body), false)
 	decision := coordinator.Check(c.Request.Context(), request)
 	if decision.AllowNextStage && cacheCompletion {
-		c.Set(securityAuditCompletedContextKey, true)
+		c.Set(securityAuditCompletedContextKey, scope)
 	}
 	logSecurityAuditDone(reqLog, request, decision, false)
 	return &decision

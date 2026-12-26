@@ -124,10 +124,15 @@
           default-sort-order="asc"
           @sort="handleSort"
         >
-          <template #cell-name="{ value }">
-            <span class="font-medium text-gray-900 dark:text-white">{{
-              value
-            }}</span>
+          <template #cell-name="{ value, row }">
+            <div class="flex flex-wrap items-center gap-1.5">
+              <span class="font-medium text-gray-900 dark:text-white">{{ value }}</span>
+              <span
+                v-if="isProtectionExempt(row)"
+                class="badge badge-success whitespace-nowrap"
+                :title="t('admin.groups.form.securityProtectionExemptHint')"
+              >{{ t("admin.groups.form.securityProtectionExempt") }}</span>
+            </div>
           </template>
 
           <template #cell-id="{ value }">
@@ -5152,6 +5157,11 @@ const readGroupSecurityProtection = (group: AdminGroup): GroupSecurityProtection
     prompt_audit: group.security_protection?.prompt_audit ?? legacyValue,
     cyber_session_block: group.security_protection?.cyber_session_block ?? legacyValue,
   };
+};
+
+const isProtectionExempt = (group: AdminGroup) => {
+  const protection = readGroupSecurityProtection(group);
+  return !protection.content_audit && !protection.prompt_audit && !protection.cyber_session_block;
 };
 
 const createForm = reactive({

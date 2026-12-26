@@ -145,6 +145,9 @@ func (h *AsyncImageHandler) checkSecurityAuditBeforeSubmit(c *gin.Context, apiKe
 	moderationBody := body
 	if platform == service.PlatformGrok {
 		parsed := service.ParseGrokMediaRequest(c.GetHeader("Content-Type"), body)
+		if apiKey.GroupProtection().InputAuditDisabled() {
+			return true
+		}
 		model, moderationBody = parsed.Model, parsed.ModerationBody()
 	} else if h.openAI.gatewayService != nil {
 		parsed, err := h.openAI.gatewayService.ParseOpenAIImagesRequest(c, body)
@@ -152,10 +155,13 @@ func (h *AsyncImageHandler) checkSecurityAuditBeforeSubmit(c *gin.Context, apiKe
 			imageTaskJSONError(c, http.StatusBadRequest, "invalid_request_error", err.Error())
 			return false
 		}
+		if apiKey.GroupProtection().InputAuditDisabled() {
+			return true
+		}
 		model, moderationBody = parsed.Model, parsed.ModerationBody()
 	}
 	if len(moderationBody) == 0 {
-		c.Set(securityAuditCompletedContextKey, true)
+		c.Set(securityAuditCompletedContextKey, auditScopeForKey(apiKey))
 		return true
 	}
 	reqLog := requestLogger(c, "handler.async_image.security_audit",

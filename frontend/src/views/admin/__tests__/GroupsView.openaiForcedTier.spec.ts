@@ -150,7 +150,7 @@ const DataTableStub = defineComponent({
   props: {
     data: { type: Array, default: () => [] },
   },
-  template: '<div><div v-if="data.length"><slot name="cell-actions" :row="data[0]" /></div></div>',
+  template: '<div><div v-if="data.length"><slot name="cell-name" :row="data[0]" :value="data[0].name" /><slot name="cell-actions" :row="data[0]" /></div></div>',
 });
 
 const BaseDialogStub = defineComponent({
@@ -271,6 +271,30 @@ describe("GroupsView group settings", () => {
     expect((await submit(wrapper)).security_protection).toEqual({ content_audit: false });
 
     wrapper.unmount();
+  });
+
+  it("shows the exemption badge only for fully exempt groups and saves the master switch", async () => {
+    const exempt = { content_audit: false, prompt_audit: false, cyber_session_block: false };
+    const label = "admin.groups.form.securityProtectionExempt";
+    const wrapper = await openEditDialog({ ...sourceGroup, security_protection: exempt });
+    expect(wrapper.findAll(".badge").filter(node => node.text() === label)).toHaveLength(2);
+    await wrapper.get("#edit-group-protection-all").trigger("click");
+    expect(wrapper.findAll(".badge").filter(node => node.text() === label)).toHaveLength(1);
+    expect((await submit(wrapper)).security_protection).toEqual({
+      content_audit: true, prompt_audit: true, cyber_session_block: true,
+    });
+    wrapper.unmount();
+  });
+
+  it("saves all three group exemptions when the master switch is turned off", async () => {
+    const exempt = { content_audit: false, prompt_audit: false, cyber_session_block: false };
+    const label = "admin.groups.form.securityProtectionExempt";
+    const active = await openEditDialog(sourceGroup);
+    expect(active.text()).not.toContain(label);
+    await active.get("#edit-group-protection-all").trigger("click");
+    expect(active.text()).toContain(label);
+    expect((await submit(active)).security_protection).toEqual(exempt);
+    active.unmount();
   });
 
   it("can turn every group protection off and back on together", async () => {
