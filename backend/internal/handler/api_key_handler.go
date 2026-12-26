@@ -297,6 +297,35 @@ func (h *APIKeyHandler) Update(c *gin.Context) {
 	response.Success(c, dto.APIKeyFromService(key).Localized(c.GetHeader("Accept-Language")))
 }
 
+// Rotate handles POST /api/v1/keys/:id/rotate. Return only the new credential,
+// without caching the secret in an idempotency response or a shared HTTP cache.
+func (h *APIKeyHandler) Rotate(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
+	subject, ok := middleware2.GetAuthSubjectFromContext(c)
+	if !ok {
+		response.Unauthorized(c, "User not authenticated")
+		return
+	}
+	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	if err != nil || id <= 0 {
+		response.BadRequest(c, "Invalid key ID")
+		return
+	}
+	var req struct {
+		Version string `json:"version" binding:"required,len=64,hexadecimal"`
+	}
+	if c.ShouldBindJSON(&req) != nil {
+		response.BadRequest(c, "Current key version required")
+		return
+	}
+	key, err := h.apiKeyService.Rotate(c.Request.Context(), id, subject.UserID, req.Version)
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, gin.H{"id": key.ID, "key": key.Key, "updated_at": key.UpdatedAt})
+}
+
 // Delete handles deleting an API key
 // DELETE /api/v1/api-keys/:id
 func (h *APIKeyHandler) Delete(c *gin.Context) {

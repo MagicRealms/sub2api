@@ -166,7 +166,7 @@ export default {
     priceBook: '定价管理',
     dashboard: '数据看板',
     announcements: '公告',
-    apiKeys: 'API 密钥',
+    apiKeys: '密钥管理',
     batchImage: '批量生图',
     usage: '使用记录',
     redeem: '兑换',

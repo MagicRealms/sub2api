@@ -72,6 +72,7 @@ vi.mock('@/api', () => ({
     update: updateKey,
     delete: vi.fn(),
     toggleStatus: vi.fn(),
+    rotate: vi.fn(),
   },
   authAPI: {
     getPublicSettings,
@@ -180,6 +181,7 @@ const DataTableStub = {
           <slot name="cell-id" :value="row.id" :row="row" />
         </div>
         <slot name="cell-name" :value="row.name" :row="row" />
+        <slot name="cell-status" :row="row" :value="row.status" />
         <slot name="cell-key" :value="row.key" :row="row" />
         <div data-test="key-group"><slot name="cell-group" :row="row" /></div>
         <slot name="cell-actions" :row="row" />
@@ -250,7 +252,7 @@ const mountView = async () => {
         DataTable: DataTableStub,
         Pagination: PaginationStub,
         BaseDialog: {
-          props: ['show', 'title'],
+          props: { show: Boolean, title: String },
           emits: ['close'],
           template: '<div v-if="show" role="dialog"><button data-test="close-dialog" @click="$emit(\'close\')">Close</button><slot /><slot name="footer" /></div>',
         },
@@ -383,7 +385,10 @@ describe('user KeysView column settings', () => {
     expect(route.text()).toContain('+2')
     expect(route.text()).not.toContain('Backup')
     expect(route.text()).not.toContain('Overflow')
-    await wrapper.get('[data-testid="key-value-group-trigger"]').trigger('click')
+    await wrapper.get('[data-testid="copy-key"]').trigger('click')
+    expect(copyToClipboard).toHaveBeenCalledWith(key.key, expect.any(String))
+    expect(wrapper.find('[data-test="key-group-dialog"]').exists()).toBe(false)
+    await route.trigger('click')
     expect(wrapper.get('[data-test="key-group-dialog"]').findAll('[data-route-id]')).toHaveLength(3)
     wrapper.unmount()
   })
@@ -425,6 +430,8 @@ describe('user KeysView column settings', () => {
     listKeys.mockReset()
     updateKey.mockReset()
     vi.mocked(keysAPI.create).mockReset()
+    vi.mocked(keysAPI.toggleStatus).mockReset()
+    vi.mocked(keysAPI.rotate).mockReset()
     getPublicSettings.mockReset()
     getDashboardApiKeysUsage.mockReset()
     getAvailableGroups.mockReset()
@@ -447,6 +454,66 @@ describe('user KeysView column settings', () => {
     getAvailableGroups.mockResolvedValue([])
     getUserGroupRates.mockResolvedValue({})
     isCurrentStep.mockReturnValue(false)
+  })
+
+  it('copies the masked credential without opening a dialog and reveals it only on demand', async () => {
+    copyToClipboard.mockResolvedValue(true)
+    const wrapper = await mountView()
+    const panel = '[data-testid="key-popover"]'
+    expect(wrapper.get('[data-testid="copy-key"]').text()).not.toContain('sk-test-key')
+    await wrapper.get('[data-testid="copy-key"]').trigger('click')
+    expect(copyToClipboard).toHaveBeenCalledWith('sk-test-key', expect.any(String))
+    expect(document.querySelector(panel)).toBeNull()
+    expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
+    await wrapper.get('[data-testid="view-key"]').trigger('click')
+    await flushPromises()
+    const popover = floatingPanel(panel)
+    expect(popover.get('code').text()).toBe('sk-test-key')
+    await popover.get('[data-testid="copy-full-key"]').trigger('click')
+    await flushPromises()
+    expect(copyToClipboard).toHaveBeenLastCalledWith('sk-test-key', null)
+    expect(popover.get('[data-testid="copy-full-key"]').classes()).toContain('copied')
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    await nextTick()
+    expect(document.querySelector(panel)).toBeNull()
+  })
+
+  it('keeps the last confirmed switch status when enabling fails', async () => {
+    vi.mocked(keysAPI.toggleStatus).mockResolvedValueOnce({ ...createApiKey(), status: 'inactive' })
+      .mockRejectedValueOnce(new Error('network'))
+    const wrapper = await mountView()
+    const toggle = wrapper.get('button[role="switch"]')
+    await toggle.trigger('click')
+    await flushPromises()
+    expect(keysAPI.toggleStatus).toHaveBeenCalledWith(1, 'inactive')
+    expect(toggle.attributes('aria-checked')).toBe('false')
+    await toggle.trigger('click')
+    await flushPromises()
+    expect(keysAPI.toggleStatus).toHaveBeenLastCalledWith(1, 'active')
+    expect(toggle.attributes('aria-checked')).toBe('false')
+    expect(showError).toHaveBeenCalledOnce()
+  })
+
+  it('rotates only after confirmation and copies the replacement from the same row', async () => {
+    const next = 'sk-replacement-test'
+    vi.mocked(keysAPI.rotate).mockResolvedValue({ id: 1, key: next, updated_at: '2026-12-27T00:00:00Z' })
+    copyToClipboard.mockResolvedValue(true)
+    const wrapper = await mountView()
+    const click = (testId: string) => wrapper.get(`[data-testid="${testId}"]`).trigger('click')
+    await click('rotate-key')
+    await click('rotate-cancel')
+    expect(keysAPI.rotate).not.toHaveBeenCalled()
+    await click('rotate-key')
+    await click('rotate-confirm')
+    await flushPromises()
+    expect(keysAPI.rotate).toHaveBeenCalledOnce()
+    expect(keysAPI.rotate).toHaveBeenCalledWith(1, 'sk-test-key')
+    expect(wrapper.find('[data-testid="rotate-confirm"]').exists()).toBe(false)
+    await click('copy-new-key')
+    expect(copyToClipboard).toHaveBeenCalledWith(next, null)
+    await click('rotate-cancel')
+    await click('copy-key')
+    expect(copyToClipboard).toHaveBeenLastCalledWith(next, expect.any(String))
   })
 
   it('releases the key list before the usage aggregate request finishes', async () => {
@@ -597,12 +664,12 @@ describe('user KeysView column settings', () => {
 
     expect(visibleColumnKeys(wrapper)).toEqual([
       'name',
+      'status',
       'key',
       'group',
       'current_concurrency',
       'usage',
       'expires_at',
-      'status',
       'created_at',
       'actions',
     ])
@@ -724,12 +791,12 @@ describe('user KeysView column settings', () => {
 
     expect(visibleColumnKeys(wrapper)).toEqual([
       'name',
+      'status',
       'key',
       'current_concurrency',
       'usage',
       'rate_limit',
       'expires_at',
-      'status',
       'last_used_at',
       'actions',
     ])

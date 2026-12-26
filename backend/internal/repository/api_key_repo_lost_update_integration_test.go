@@ -109,3 +109,35 @@ func (s *APIKeyRepoSuite) TestUpdate_StillResetsUsageWhenDeclared() {
 	s.Require().Zero(got.Usage7d)
 	s.Require().Nil(got.Window5hStart)
 }
+
+func (s *APIKeyRepoSuite) TestRotate_ConditionalCredentialOnly() {
+	user := s.mustCreateUser("api-key-rotation@example.com")
+	key := &service.APIKey{
+		UserID: user.ID, Key: "sk-rotate-before", Name: "preserve", Status: "inactive", Quota: 80,
+		RateLimit5h: 40, IPWhitelist: []string{"127.0.0.1"},
+	}
+	s.Require().NoError(s.repo.Create(s.ctx, key))
+	_, err := s.repo.IncrementQuotaUsed(s.ctx, key.ID, 12)
+	s.Require().NoError(err)
+	s.Require().NoError(s.repo.IncrementRateLimitUsage(s.ctx, key.ID, 3))
+	fields := service.APIKeyUpdateFields{RotateFrom: key.Key}
+	replacement := &service.APIKey{ID: key.ID, UserID: user.ID + 1, Key: "sk-rotate-next"}
+	s.Require().ErrorIs(s.repo.Update(s.ctx, replacement, fields), service.ErrAPIKeyChanged)
+	replacement.UserID = user.ID
+	s.Require().NoError(s.repo.Update(s.ctx, replacement, fields))
+	replacement.Key = "sk-rotate-duplicate"
+	s.Require().ErrorIs(s.repo.Update(s.ctx, replacement, fields), service.ErrAPIKeyChanged)
+	_, err = s.repo.GetByKey(s.ctx, key.Key)
+	s.Require().ErrorIs(err, service.ErrAPIKeyNotFound)
+	got, err := s.repo.GetByKey(s.ctx, "sk-rotate-next")
+	s.Require().NoError(err)
+	s.Require().Equal(key.ID, got.ID)
+	s.Require().Equal(key.Name, got.Name)
+	s.Require().Equal(key.Status, got.Status)
+	s.Require().Equal(key.IPWhitelist, got.IPWhitelist)
+	s.Require().Equal(80.0, got.Quota)
+	s.Require().Equal(12.0, got.QuotaUsed)
+	s.Require().Equal(40.0, got.RateLimit5h)
+	s.Require().Equal(3.0, got.Usage5h)
+	s.Require().NotNil(got.Window5hStart)
+}

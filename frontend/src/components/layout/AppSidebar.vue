@@ -214,7 +214,7 @@ import { useMediaQuery } from '@vueuse/core'
 import { useRoute, useRouter, type LocationQueryRaw } from 'vue-router'
 import { useSidebarNavigation } from './useSidebarNavigation'
 import { useI18n } from 'vue-i18n'
-import { useAdminSettingsStore, useAppStore, useAuthStore, useOnboardingStore } from '@/stores'
+import { useAdminSettingsStore, useAppStore, useAuthStore, useSubscriptionStore, useOnboardingStore } from '@/stores'
 import VersionBadge from '@/components/common/VersionBadge.vue'
 import Icon from '@/components/icons/Icon.vue'
 import WorkspaceIcon from '@/components/workspace/WorkspaceIcon.vue'
@@ -267,6 +267,7 @@ const route = useRoute()
 const router = useRouter()
 const appStore = useAppStore()
 const authStore = useAuthStore()
+const subscriptionStore = useSubscriptionStore()
 const onboardingStore = useOnboardingStore()
 const adminSettingsStore = useAdminSettingsStore()
 const { canUseBatchImage, refreshBatchImageAccess } = useBatchImageAccess()
@@ -600,37 +601,39 @@ function channelNavItems(): NavItem[] {
 
 // buildSelfNavItems 构造用户自己的导航项（用户端主菜单和管理员的"我的账户"子菜单共享这组声明）。
 // withDashboard=true 时包含仪表盘（用户端），false 时不含（管理员的个人区已经有独立仪表盘入口）。
-//
-// 条目顺序：密钥 → 用量 → 可用渠道 → 渠道状态 → 订阅/支付 → 兑换/资料。
-// 可用渠道紧挨渠道状态之上，让用户"先看自己能用什么、再看对应状态"。
 function buildSelfNavItems(withDashboard: boolean): NavItem[] {
   const items: NavItem[] = []
+  const custom = customMenuItemsForUser.value.map((item) => ({
+    recharge: item.page_slug === 'balance-recharge' || item.label.trim() === '余额充值',
+    link: {
+      path: '/custom/' + item.id,
+      label: item.label,
+      icon: null,
+      iconSvg: item.icon_svg,
+    },
+  }))
   if (withDashboard) {
     items.push({ path: '/dashboard', label: t('nav.dashboard'), icon: DashboardIcon })
   }
   items.push(
     { path: '/keys', label: t('nav.apiKeys'), icon: KeyIcon },
-    { path: '/test-center', label: t('nav.testCenter'), icon: TestCenterIcon },
-    { path: '/guide', label: t('usageGuide.nav'), icon: GuideIcon },
     { path: '/model-plaza', query: { embedded: '1' }, label: t('nav.modelPlaza'), icon: ModelPlazaIcon, featureFlag: flagModelPlaza },
-    { path: '/batch-image', label: t('nav.batchImage'), icon: BatchImageIcon, hideInSimpleMode: true, featureFlag: flagBatchImageAccess },
-    ...(authStore.isTester ? [{ path: '/tester/monitor', label: t('tester.title'), icon: SignalIcon, hideInSimpleMode: true }] : []),
-    { path: '/usage', label: t('nav.usage'), icon: { render: () => h(WorkspaceIcon, { name: 'analysis' }) }, hideInSimpleMode: true },
     ...channelNavItems(),
-    { path: '/channel-iq', label: t('nav.iqStatus'), icon: SparklesIcon, featureFlag: flagChannelIQ },
-    { path: '/subscriptions', label: t('nav.mySubscriptions'), icon: CreditCardIcon, hideInSimpleMode: true, featureFlag: flagSubscription },
+    { path: '/guide', label: t('usageGuide.nav'), icon: GuideIcon },
+    { path: '/test-center', label: t('nav.testCenter'), icon: TestCenterIcon },
+    { path: '/batch-image', label: t('nav.batchImage'), icon: BatchImageIcon, hideInSimpleMode: true, featureFlag: flagBatchImageAccess },
+    { path: '/usage', label: t('nav.usage'), icon: { render: () => h(WorkspaceIcon, { name: 'analysis' }) }, hideInSimpleMode: true },
+    ...(subscriptionStore.hasActiveSubscriptions ? [{ path: '/subscriptions', label: t('nav.mySubscriptions'), icon: CreditCardIcon, hideInSimpleMode: true, featureFlag: flagSubscription }] : []),
+    ...custom.filter(item => item.recharge).map(item => item.link),
     { path: '/purchase', label: purchaseNavLabel.value, icon: RechargeSubscriptionIcon, hideInSimpleMode: true, featureFlag: flagPayment },
-    { path: '/orders', label: t('nav.myOrders'), icon: OrderListIcon, hideInSimpleMode: true, featureFlag: flagPayment },
     { path: '/redeem', label: t('nav.redeem'), icon: GiftIcon, hideInSimpleMode: true },
     { path: '/affiliate', label: t('nav.affiliate'), icon: UsersIcon, hideInSimpleMode: true, featureFlag: flagAffiliate },
     { path: '/profile', label: t('nav.profile'), icon: UserIcon },
+    ...(authStore.isTester ? [{ path: '/tester/monitor', label: t('tester.title'), icon: SignalIcon, hideInSimpleMode: true }] : []),
+    { path: '/channel-iq', label: t('nav.iqStatus'), icon: SparklesIcon, featureFlag: flagChannelIQ },
+    { path: '/orders', label: t('nav.myOrders'), icon: OrderListIcon, hideInSimpleMode: true, featureFlag: flagPayment },
     { path: '/settings/mcp', label: t('mcp.title'), icon: MCPIcon, featureFlag: flagMCP },
-    ...customMenuItemsForUser.value.map((item): NavItem => ({
-      path: `/custom/${item.id}`,
-      label: item.label,
-      icon: null,
-      iconSvg: item.icon_svg,
-    })),
+    ...custom.filter(item => !item.recharge).map(item => item.link),
   )
   return items
 }

@@ -163,7 +163,16 @@ export async function resetDisplayUsage(id: number, period: 'today' | 'total'): 
   await apiClient.post(`/keys/${id}/reset-usage`, { period })
 }
 
+// Bind the confirmation to the displayed key without sending the old credential.
+export async function rotate(id: number, current: string) {
+  const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(current))
+  const version = Array.from(new Uint8Array(bytes), (n) => n.toString(16).padStart(2, '0')).join('')
+  const { data } = await apiClient.post<Pick<ApiKey, 'id' | 'key' | 'updated_at'>>('/keys/' + id + '/rotate', { version })
+  return data
+}
+
 export const keysAPI = {
+  rotate,
   resetDisplayUsage,
   list,
   getById,

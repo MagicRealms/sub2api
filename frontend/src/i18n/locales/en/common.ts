@@ -166,7 +166,7 @@ export default {
     priceBook: 'Pricing',
     dashboard: 'Data Board',
     announcements: 'Announcements',
-    apiKeys: 'API Keys',
+    apiKeys: 'Key management',
     batchImage: 'Batch Images',
     usage: 'Usage',
     redeem: 'Redeem',

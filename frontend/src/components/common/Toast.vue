@@ -1,38 +1,18 @@
 <template>
   <Teleport to="body">
-    <div
-      class="pointer-events-none fixed right-4 top-4 z-[9999] space-y-3"
-      aria-live="polite"
-      aria-atomic="true"
-    >
-      <TransitionGroup
-        enter-active-class="transition ease-out duration-300"
-        enter-from-class="opacity-0 translate-x-full"
-        enter-to-class="opacity-100 translate-x-0"
-        leave-active-class="transition ease-in duration-200"
-        leave-from-class="opacity-100 translate-x-0"
-        leave-to-class="opacity-0 translate-x-full"
-      >
+    <div class="notifications" aria-live="polite" aria-relevant="additions">
+      <TransitionGroup name="notice">
         <div
           v-for="toast in toasts"
           :key="toast.id"
-          :class="[
-            'pointer-events-auto min-w-[320px] max-w-md overflow-hidden rounded-lg shadow-lg',
-            'bg-white dark:bg-dark-800',
-            'border-l-4',
-            getBorderColor(toast.type)
-          ]"
+          class="notification"
+          :class="'notice-' + toast.type"
+          :role="toast.type === 'error' ? 'alert' : 'status'"
         >
-          <div class="p-4">
-            <div class="flex items-start gap-3">
-              <!-- Icon -->
-              <div class="mt-0.5 flex-shrink-0">
-                <Icon
-                  :name="getToastIconName(toast.type)"
-                  size="md"
-                  :class="getIconColor(toast.type)"
-                  aria-hidden="true"
-                />
+          <div class="notice-body">
+            <div class="flex min-w-0 items-center gap-3">
+              <div class="notice-icon">
+                <Icon :name="getToastIconName(toast.type)" size="md" aria-hidden="true" />
               </div>
 
               <!-- Content -->
@@ -56,20 +36,14 @@
               <button
                 @click="removeToast(toast.id)"
                 class="-m-1 flex-shrink-0 rounded p-1 text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-600 dark:text-gray-500 dark:hover:bg-dark-700 dark:hover:text-gray-300"
-                aria-label="Close notification"
+                :aria-label="t('common.close')"
               >
                 <Icon name="x" size="sm" />
               </button>
             </div>
           </div>
 
-          <!-- Progress bar -->
-          <div v-if="toast.duration" class="h-1 bg-gray-100 dark:bg-dark-700">
-            <div
-              :class="['h-full toast-progress', getProgressBarColor(toast.type)]"
-              :style="{ animationDuration: `${toast.duration}ms` }"
-            ></div>
-          </div>
+          <div v-if="toast.duration" class="toast-progress" :style="{ animationDuration: toast.duration + 'ms' }"></div>
         </div>
       </TransitionGroup>
     </div>
@@ -78,10 +52,12 @@
 
 <script setup lang="ts">
 import { computed } from 'vue'
+import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
 import { useAppStore } from '@/stores/app'
 
 const appStore = useAppStore()
+const { t } = useI18n()
 
 const toasts = computed(() => appStore.toasts)
 
@@ -99,55 +75,53 @@ const getToastIconName = (type: string): 'checkCircle' | 'xCircle' | 'exclamatio
   }
 }
 
-const getIconColor = (type: string): string => {
-  const colors: Record<string, string> = {
-    success: 'text-green-500',
-    error: 'text-red-500',
-    warning: 'text-yellow-500',
-    info: 'text-blue-500'
-  }
-  return colors[type] || colors.info
-}
-
-const getBorderColor = (type: string): string => {
-  const colors: Record<string, string> = {
-    success: 'border-green-500',
-    error: 'border-red-500',
-    warning: 'border-yellow-500',
-    info: 'border-blue-500'
-  }
-  return colors[type] || colors.info
-}
-
-const getProgressBarColor = (type: string): string => {
-  const colors: Record<string, string> = {
-    success: 'bg-green-500',
-    error: 'bg-red-500',
-    warning: 'bg-yellow-500',
-    info: 'bg-blue-500'
-  }
-  return colors[type] || colors.info
-}
-
 const removeToast = (id: string) => {
   appStore.hideToast(id)
 }
 </script>
 
 <style scoped>
-.toast-progress {
-  width: 100%;
-  animation-name: toast-progress-shrink;
-  animation-timing-function: linear;
-  animation-fill-mode: forwards;
+.notifications {
+  position: fixed;
+  z-index: 9999;
+  top: max(18px, env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: min(450px, calc(100vw - 24px));
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  align-items: center;
 }
-
-@keyframes toast-progress-shrink {
-  from {
-    width: 100%;
-  }
-  to {
-    width: 0%;
-  }
+.notification {
+  --tone: #388be3;
+  pointer-events: auto;
+  max-width: 100%;
+  position: relative;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--tone) 22%, var(--sw-line));
+  border-radius: 15px;
+  background: var(--sw-solid);
+  box-shadow: 0 12px 36px #183d6220, 0 2px 6px #183d620c;
+  overflow-wrap: anywhere;
+}
+.notice-success { --tone: #04a778 }
+.notice-error { --tone: #e45461 }
+.notice-warning { --tone: #de8615 }
+.notice-body { padding: 11px 14px 11px 12px }
+.notice-icon { width: 28px; height: 28px; display: grid; place-items: center; flex: none; color: var(--tone); background: color-mix(in srgb, var(--tone) 11%, transparent); border-radius: 50% }
+.toast-progress { height: 2px; width: 100%; background: var(--tone); opacity: .55; transform-origin: left; animation: shrink linear forwards }
+@keyframes shrink { to { transform: scaleX(0) } }
+@media (prefers-reduced-motion: no-preference) {
+  .notice-enter-active,.notice-move { transition: opacity .16s, transform .27s cubic-bezier(.2,.94,.33,1.18) }
+  .notice-leave-active { transition: opacity .14s ease, transform .14s ease }
+  .notice-enter-from,.notice-leave-to { opacity: 0; transform: translateY(-10px) scale(.96) }
+  .notice-enter-active .notice-icon { animation: appear .27s ease-out }
+  @keyframes appear { from { transform: scale(.65) } }
+}
+@media (prefers-reduced-motion: reduce) {
+  .toast-progress { animation: none }
 }
 </style>

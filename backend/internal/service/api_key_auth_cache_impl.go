@@ -196,6 +196,22 @@ func (s *APIKeyService) authCacheKey(key string) string {
 	return hex.EncodeToString(sum[:])
 }
 
+// Use the low nibbles of two hex characters as a bounded lock index.
+func authRefillShard(cacheKey string) byte {
+	if len(cacheKey) < 2 {
+		return 0
+	}
+	return cacheKey[0]<<4 | (cacheKey[1] & 15)
+}
+
+func (s *APIKeyService) evictRotatedCredential(ctx context.Context, cacheKey string) {
+	shard := &s.authRefill[authRefillShard(cacheKey)]
+	shard.Lock()
+	defer shard.Unlock()
+	s.authGroup.Forget(cacheKey)
+	s.deleteAuthCache(ctx, cacheKey)
+}
+
 func (s *APIKeyService) getAuthCacheEntry(ctx context.Context, cacheKey string) (*APIKeyAuthCacheEntry, bool) {
 	if s.authCacheL1 != nil {
 		if val, ok := s.authCacheL1.Get(cacheKey); ok {
@@ -214,6 +230,9 @@ func (s *APIKeyService) getAuthCacheEntry(ctx context.Context, cacheKey string) 
 	if s.cache == nil || !s.authCfg.l2Enabled() {
 		return nil, false
 	}
+	shard := &s.authRefill[authRefillShard(cacheKey)]
+	shard.RLock()
+	defer shard.RUnlock()
 	entry, err := s.cache.GetAuthCache(ctx, cacheKey)
 	if err != nil {
 		return nil, false
@@ -267,6 +286,9 @@ func (s *APIKeyService) deleteAuthCache(ctx context.Context, cacheKey string) {
 }
 
 func (s *APIKeyService) loadAuthCacheEntry(ctx context.Context, key, cacheKey string) (*APIKeyAuthCacheEntry, error) {
+	shard := &s.authRefill[authRefillShard(cacheKey)]
+	shard.RLock()
+	defer shard.RUnlock()
 	apiKey, err := s.lookupAPIKeyForAuth(ctx, key)
 	if err != nil {
 		if errors.Is(err, ErrAPIKeyNotFound) {

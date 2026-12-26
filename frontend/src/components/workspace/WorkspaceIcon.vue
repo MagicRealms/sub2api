@@ -10,10 +10,10 @@ import { computed } from 'vue'
 const props = defineProps<{ name?: string }>()
 // An original, soft geometric icon family for the Sunworld console.
 const shapes: Record<string, string> = {
-  board: 'M4 13V7a3 3 0 0 1 3-3h10a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3m0-6h16M11 11v9M7 7.5h.01M14 16l1.5-2 1.5 1 2-2',
-  key: 'M14 4a6 6 0 1 0 3.8 10.6L21 18v3h-4v-3h-3l-1.5-1.5M12 8h.01M15 7.5h.01',
+  board: 'M4 5a1 1 0 0 1 1-1h5v8H4V5Zm10-1h5a1 1 0 0 1 1 1v3h-6V4ZM4 16h6v4H5a1 1 0 0 1-1-1v-3Zm10-4h6v7a1 1 0 0 1-1 1h-5v-8Z',
+  key: 'M15.5 3a5.5 5.5 0 0 0-5.2 7.3L3 17.6V21h3.5l1-1v-2h2.2v-2.1H12l1.9-2A5.5 5.5 0 1 0 15.5 3ZM17 7.5h.01',
   records: 'M8 4h10a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8m4-4v4H4l4-4Zm1 8h7m-7 4h4',
-  analysis: 'M4 17V8m5 9V4m5 13v-6m5 6V7M3 21h18',
+  analysis: 'M4 4v15a1 1 0 0 0 1 1h15M8 15v-4m5 4V5m5 10V8',
   models: 'm12 3 8 4.5v9L12 21l-8-4.5v-9L12 3Zm0 0v9m8-4.5L12 12 4 7.5m8 4.5v9m-4-6.7 4 2.2 4-2.2',
   users: 'M15 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM3 21v-2a7 7 0 0 1 14 0v2M18 5a3 3 0 0 1 0 6m2 4a5 5 0 0 1 2 4',
   channels: 'M5 5h5v5H5V5Zm9 9h5v5h-5v-5ZM10 7.5h4a3.5 3.5 0 0 1 3.5 3.5v3M7.5 10v4a3.5 3.5 0 0 0 3.5 3.5h3',

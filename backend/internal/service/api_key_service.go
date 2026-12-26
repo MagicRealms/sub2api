@@ -27,6 +27,7 @@ import (
 )
 
 var (
+	ErrAPIKeyChanged   = infraerrors.Conflict("API_KEY_CHANGED", "API key has changed, refresh the list before trying again")
 	ErrAPIKeyNotFound  = infraerrors.NotFound("API_KEY_NOT_FOUND", "api key not found")
 	ErrGroupNotAllowed = infraerrors.Forbidden("GROUP_NOT_ALLOWED", "user is not allowed to bind this group")
 	// ErrAPIKeyExists is internal only: it may describe a unique-constraint race
@@ -74,12 +75,15 @@ const (
 // 若编辑 Key 时无条件整行回写，并发累计的配额与限流计数就会被旧快照覆盖。
 // 因此调用方必须显式声明要改的列。
 type APIKeyUpdateFields struct {
-	Name      bool
-	Status    bool
-	Quota     bool
-	GroupID   bool
-	GroupIDs  bool
-	ExpiresAt bool
+	// RotateFrom is the expected current credential. Rotation is a conditional
+	// update on the same record, independent of quota and rate limit counters.
+	RotateFrom string `json:"-"`
+	Name       bool
+	Status     bool
+	Quota      bool
+	GroupID    bool
+	GroupIDs   bool
+	ExpiresAt  bool
 	// QuotaUsed 仅供"重置配额用量"路径声明；常规计费走 IncrementQuotaUsed。
 	QuotaUsed bool
 	// RateLimits 覆盖 rate_limit_5h / _1d / _7d 三个阈值。
@@ -301,19 +305,22 @@ type RateLimitCacheInvalidator interface {
 }
 
 type APIKeyService struct {
-	apiKeyRepo                APIKeyRepository
-	userRepo                  UserRepository
-	groupRepo                 GroupRepository
-	userSubRepo               UserSubscriptionRepository
-	userGroupRateRepo         UserGroupRateRepository
-	cache                     APIKeyCache
-	rateLimitCacheInvalid     RateLimitCacheInvalidator // optional: invalidate Redis rate limit cache
-	concurrencyService        *ConcurrencyService
-	cfg                       *config.Config
-	authCacheL1               *ristretto.Cache
-	authNegativeCacheL1       *ristretto.Cache
-	authCfg                   apiKeyAuthCacheConfig
-	authGroup                 singleflight.Group
+	apiKeyRepo            APIKeyRepository
+	userRepo              UserRepository
+	groupRepo             GroupRepository
+	userSubRepo           UserSubscriptionRepository
+	userGroupRateRepo     UserGroupRateRepository
+	cache                 APIKeyCache
+	rateLimitCacheInvalid RateLimitCacheInvalidator // optional: invalidate Redis rate limit cache
+	concurrencyService    *ConcurrencyService
+	cfg                   *config.Config
+	authCacheL1           *ristretto.Cache
+	authNegativeCacheL1   *ristretto.Cache
+	authCfg               apiKeyAuthCacheConfig
+	authGroup             singleflight.Group
+	// A rotation waits for older slow-path auth lookups before evicting the key.
+	// Cache hits in the gateway do not acquire these locks.
+	authRefill                [256]sync.RWMutex
 	authLookupSlots           chan struct{}
 	authLookupTotal           atomic.Uint64
 	authLookupRejected        atomic.Uint64
@@ -973,6 +980,35 @@ func (s *APIKeyService) Update(ctx context.Context, id int64, userID int64, req 
 	}
 
 	return apiKey, nil
+}
+
+// Rotate changes only the credential. A stale browser or a retried POST cannot
+// rotate the replacement a second time. No credential is supplied by the client.
+func (s *APIKeyService) Rotate(ctx context.Context, id, userID int64, version string) (*APIKey, error) {
+	old, ownerID, err := s.apiKeyRepo.GetKeyAndOwnerID(ctx, id)
+	if err != nil {
+		return nil, fmt.Errorf("get api key: %w", err)
+	}
+	if ownerID != userID {
+		return nil, ErrAPIKeyNotFound
+	}
+	if old == "" || version != s.authCacheKey(old) {
+		return nil, ErrAPIKeyChanged
+	}
+	next, err := s.GenerateKey()
+	if err != nil {
+		return nil, err
+	}
+	update := &APIKey{ID: id, UserID: userID, Key: next}
+	if err := s.apiKeyRepo.Update(ctx, update, APIKeyUpdateFields{RotateFrom: old}); err != nil {
+		return nil, fmt.Errorf("rotate api key: %w", err)
+	}
+	// Finish invalidation even if the browser disconnects after the commit.
+	invalidateCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	s.evictRotatedCredential(invalidateCtx, version)
+	s.InvalidateAuthCacheByKey(invalidateCtx, next)
+	return update, nil
 }
 
 // Delete 删除API Key

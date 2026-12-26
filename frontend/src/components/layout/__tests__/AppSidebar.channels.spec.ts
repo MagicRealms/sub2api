@@ -3,11 +3,13 @@ import { enableAutoUnmount, mount, RouterLinkStub } from '@vue/test-utils'
 import { nextTick, reactive } from 'vue'
 import AppSidebar from '../AppSidebar.vue'
 
+const subscriptions = reactive({ hasActiveSubscriptions: false })
 const auth = reactive({ isAdmin: true, isSimpleMode: true })
 const app = reactive({
   sidebarScrollTop: 0,
   publicSettingsLoaded: true,
   cachedPublicSettings: {
+    custom_menu_items: [{ id: 'pay', page_slug: 'balance-recharge', label: '充值', visibility: 'user', sort_order: 0 }],
     available_channels_enabled: true,
     channel_monitor_enabled: true
   }
@@ -17,6 +19,7 @@ vi.mock('@/stores/app', () => ({ useAppStore: () => app }))
 vi.mock('@/stores', () => ({
   useAppStore: () => app,
   useAuthStore: () => auth,
+  useSubscriptionStore: () => subscriptions,
   useOnboardingStore: () => ({}),
   useAdminSettingsStore: () => ({ customMenuItems: [], fetch: vi.fn() })
 }))
@@ -42,10 +45,27 @@ function renderLinks() {
 
 describe('channel navigation', () => {
   beforeEach(() => {
+    subscriptions.hasActiveSubscriptions = false
     auth.isAdmin = true
     auth.isSimpleMode = true
-    app.cachedPublicSettings = { available_channels_enabled: true, channel_monitor_enabled: true }
+    app.cachedPublicSettings = { ...app.cachedPublicSettings, available_channels_enabled: true, channel_monitor_enabled: true }
     vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }))
+  })
+
+  it('orders personal links and follows active subscriptions without duplicate usage links', async () => {
+    auth.isAdmin = false
+    auth.isSimpleMode = false
+    const links = renderLinks()
+    const main = ['/dashboard', '/keys', '/monitor', '/guide', '/test-center', '/usage', '/custom/pay', '/redeem', '/profile']
+    // The logo also links to the dashboard.
+    expect(links().slice(links().lastIndexOf('/dashboard')).filter((path) => main.includes(path))).toEqual(main)
+    expect(links()).not.toContain('/subscriptions')
+    subscriptions.hasActiveSubscriptions = true
+    await nextTick()
+    expect(links().indexOf('/subscriptions')).toBe(links().indexOf('/usage') + 1)
+    subscriptions.hasActiveSubscriptions = false
+    await nextTick()
+    expect(links()).not.toContain('/subscriptions')
   })
 
   afterEach(() => {
@@ -67,7 +87,7 @@ describe('channel navigation', () => {
     expect(links()).not.toContain('/monitor')
     expect(links()).not.toContain('/admin/channels/monitor')
 
-    app.cachedPublicSettings = { available_channels_enabled: false, channel_monitor_enabled: true }
+    app.cachedPublicSettings = { ...app.cachedPublicSettings, available_channels_enabled: false, channel_monitor_enabled: true }
     await nextTick()
     expect(links()).not.toContain('/available-channels')
     expect(links()).toContain('/monitor')

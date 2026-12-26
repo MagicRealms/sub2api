@@ -1,0 +1,202 @@
+/* Keep the existing workspace surfaces and density. Add a light grid at the
+   top of the canvas and use the same interaction cues across both consoles. */
+.sunworld-shell, .sidebar {
+  --workspace-blue: #087fc4;
+  --workspace-muted: #637792;
+  --workspace-accent: #228cda;
+  --workspace-over: #3993df0b;
+}
+.dark .sunworld-shell, .dark .sidebar {
+  --workspace-blue: #7fc6ff;
+  --workspace-muted: #acbcd1;
+  --workspace-accent: #69bbff;
+  --workspace-over: #80beff10;
+}
+.sunworld-shell .sunworld-ambient-grid {
+  display: block;
+  position: absolute;
+  inset: 0 0 auto;
+  height: min(60vh, 520px);
+  pointer-events: none;
+  background: linear-gradient(to right, #6187b00c 1px, transparent 1px),
+    linear-gradient(#6187b00c 1px, transparent 1px);
+  background-size: 32px 32px;
+  mask-image: linear-gradient(#000, transparent);
+}
+.sidebar .sidebar-nav .sidebar-link {
+  color: var(--workspace-muted) !important;
+  font-size: 13px !important;
+  gap: 10px !important;
+}
+.sidebar .sidebar-link:is([href^="/monitor"],[href^="/custom/"],[href^="/purchase"],[href^="/admin/ops"],[href^="/admin/accounts"]) { --workspace-accent: #0da88d }
+.sidebar .sidebar-link:is([href^="/model-plaza"],[href^="/affiliate"],[href^="/admin/groups"]) { --workspace-accent: #8a75df }
+.sidebar .sidebar-link:is([href^="/batch-image"],[href^="/test-center"],[href^="/redeem"],[href^="/admin/redeem"]) { --workspace-accent: #e48a4c }
+.sidebar .sidebar-link:is([href^="/keys"],[href^="/subscriptions"]) { --workspace-accent: #437de0 }
+.sidebar .sidebar-nav .sidebar-link > :is(svg,.sidebar-svg-icon) {
+  color: color-mix(in srgb,var(--workspace-accent) 76%,var(--workspace-muted));
+  width: 28px !important;
+  height: 28px !important;
+  padding: 5px !important;
+  border-radius: 9px !important;
+  background: color-mix(in srgb,var(--workspace-accent) 8%,transparent) !important;
+}
+.sidebar .sidebar-nav .sidebar-link-active {
+  font-weight: 650;
+  color: var(--workspace-blue) !important;
+}
+.sidebar .sidebar-link-active::after { width: 5px; height: 5px; box-shadow: 0 0 0 4px #1f92f212 }
+.sidebar .sidebar-nav .sidebar-link-active > :is(svg,.sidebar-svg-icon) {
+  background: var(--workspace-accent) !important;
+  color: white;
+  box-shadow: 0 3px 9px color-mix(in srgb,var(--workspace-accent) 23%,transparent);
+}
+.sunworld-shell .sw-header-mark { background: #2496ff0e; border-radius: 10px; color: var(--workspace-blue) }
+.sidebar .sidebar-nav .sidebar-link:hover { color: var(--sw-ink) !important; background: var(--workspace-over) !important }
+.sunworld-shell .sw-metric-value,
+.sunworld-shell :is(td, .badge, code) { font-variant-numeric: tabular-nums }
+.sunworld-shell .sw-metric :is(.sw-metric-label,.sw-metric-caption) { color: var(--workspace-muted) }
+.sunworld-shell .sw-metric:hover { border-color: color-mix(in srgb,var(--workspace-accent) 24%,var(--sw-line)) !important }
+.sunworld-shell .sw-content thead th { color: var(--workspace-muted) }
+.sunworld-shell .sw-content tbody tr:hover { background-color: var(--workspace-over) }
+.sunworld-shell :is(.btn,.sw-route-trigger,.btn-icon,.sw-key-actions button,.sw-api-address, .sw-metric) {
+  transition: color .15s, background-color .15s, border-color .15s, box-shadow .18s, transform .17s !important;
+}
+.sunworld-shell .btn-primary:not(:disabled):hover {
+  box-shadow: 0 5px 14px #337fc238 !important;
+}
+.sw-keys-page table :is(th,td):not(:first-child,[colspan]) { padding-inline: 12px !important }
+.sw-keys-page table .sw-key-actions button { padding-inline: 4px }
+.sunworld-shell .sw-key-actions { gap: 3px; justify-content: flex-end; white-space: nowrap }
+.sw-key-actions button {
+  min-width: 39px;
+  white-space: nowrap;
+  color: var(--workspace-muted);
+}
+.sw-key-actions button svg,.sw-key-actions button img { flex: none }
+.sw-key-actions button:disabled { cursor: wait; opacity: .55 }
+.sw-key-actions button:hover { color: var(--workspace-blue) }
+.sw-key-actions button:last-child:hover { color: #e54e5b }
+.sw-key-switch {
+  display: inline-flex;
+  align-items: center;
+  width: 40px;
+  min-height: 36px;
+  vertical-align: middle;
+  border-radius: 9px;
+  cursor: pointer;
+}
+.sw-key-switch > span {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  height: 23px;
+  padding: 3px;
+  border-radius: 99px;
+  background: #b4c2d3;
+  transition: background-color .17s, box-shadow .17s;
+}
+.sw-key-switch > span::after {
+  content: '';
+  width: 17px;
+  height: 17px;
+  border-radius: 50%;
+  background: white;
+  box-shadow: 0 1px 3px #14243b33;
+}
+.sw-key-switch[aria-checked="true"] > span { background: #10151d }
+.dark .sw-key-switch > span { background: #51617a }
+.dark .sw-key-switch[aria-checked="true"] > span { background: #4f9def }
+.sw-key-switch[aria-checked="true"] > span::after { transform: translateX(17px) }
+.sw-key-switch[aria-busy="true"] { cursor: wait; opacity: .6 }
+.sw-key-switch:hover > span,.sw-key-switch:focus-visible > span { box-shadow: 0 0 0 4px #359bff1a }
+.sw-keys-page .sw-api-connect {
+  align-items: center;
+  overflow: visible;
+  background: linear-gradient(106deg, #319bf70b, transparent 55%), var(--sw-surface);
+  gap: 20px;
+  padding: 22px 26px;
+  position: relative;
+  isolation: isolate;
+}
+.sw-keys-page .sw-api-connect::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #3f99ec11 1px, transparent 1px), linear-gradient(#3f99ec11 1px, transparent 1px);
+  background-size: 24px 24px;
+  mask-image: linear-gradient(to right, #000, transparent 50%);
+  pointer-events: none;
+}
+.sw-key-intro .sw-page-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 8px;
+  background: #2c96ff0c;
+  color: var(--workspace-blue);
+  border-radius: 7px;
+  border: 1px solid #2c96ff2a;
+  padding: 4px 9px;
+  font-size: 11px;
+  letter-spacing: .03em;
+}
+.sw-key-intro .sw-page-kicker::before { display: none }
+.sw-key-intro .sw-page-kicker svg { width: 14px; height: 14px }
+.sw-keys-page .sw-api-connect h2 { font-size: 21px; font-weight: 700 }
+.sw-keys-page .sw-api-connect p { max-width: 410px; margin-top: 5px; color: var(--workspace-muted); font-size: 12px }
+.sw-key-intro .sw-api-badges { margin-top: 10px }
+.sw-key-intro .sw-api-badges span { color: var(--workspace-muted); font-size: 10px; background: var(--sw-surface); border-color: var(--sw-line) }
+.sw-keys-page .sw-api-address { min-height: 62px; background: var(--sw-solid) }
+.sw-keys-page .sw-api-address label { font-size: 11px; color: var(--workspace-muted) }
+.sw-keys-page .sw-api-address code { font-size: 12px }
+.sw-keys-page .sw-api-address > svg { color: var(--sw-ink); width: 22px; height: 22px }
+.sw-keys-page .sw-api-address:hover { border-color: #5fabe489; box-shadow: 0 4px 15px #4787b810 }
+.sw-keys-page .sw-key-toolbar .btn { font-size: 12px !important }
+.sw-keys-page table th,.sw-keys-page table td { padding-inline: clamp(9px, .82vw, 18px); text-align: left }
+.sw-keys-page table th { font-size: 12px; background-color: #7394ba09 }
+.sw-keys-page table td { padding-block: 18px }
+.sw-keys-page .sw-key-dialog-trigger { max-width: 12em; white-space: normal; overflow-wrap: anywhere }
+.sw-keys-page .sw-route-trigger { border-radius: 9px }
+@media(max-width: 900px) {
+  .sw-keys-page .sw-api-connect { padding: 17px; gap: 14px; grid-template-columns: minmax(0,1fr) }
+  .sw-key-intro .sw-api-badges { display: none }
+  .sunworld-shell .sw-key-actions { display: grid; grid-template-columns: repeat(5, minmax(0,1fr)); width: 100% }
+  .sw-key-actions button:only-child { grid-column: 1/-1 }
+  .sw-key-actions button span { font-size: 11px }
+}
+@media(max-width: 480px) {
+  .sw-keys-page .sw-api-address { padding: 9px; gap: 7px }
+  .sw-keys-page .sw-api-connect h2 { font-size: 18px }
+  .sw-keys-page .sw-api-address label,.sw-keys-page .sw-api-address code { font-size: 10px }
+  .sw-keys-page .sw-api-address > svg { width: 17px; height: 17px }
+  .sw-key-actions button { padding-inline: 2px }
+}
+@media(prefers-reduced-motion: no-preference) {
+  .sw-key-switch > span::after { transition: transform .21s cubic-bezier(.22,.8,.26,1.3) }
+  .sidebar .sidebar-link > :is(svg,.sidebar-svg-icon),
+  .sunworld-shell :is(.btn-icon, .sw-key-actions button,.btn,.sw-route-trigger) > :is(img,svg) { transition: transform .17s, background-color .17s, color .17s }
+  .sidebar .sidebar-link:hover > :is(svg,.sidebar-svg-icon) { transform: translateY(-1px) scale(1.055) }
+  .sidebar .sidebar-link:active > :is(svg,.sidebar-svg-icon) { transform: scale(.92) }
+  .sunworld-shell .sw-key-actions button:hover > :is(img,svg) { transform: translateY(-2px) }
+  .sunworld-shell .sw-key-actions .rotate-action:hover > svg { transform: rotate(-35deg) }
+  .sunworld-shell :is(.btn,.btn-icon,.sw-key-actions button,.sw-route-trigger):active:not(:disabled) { transform: scale(.965) }
+  .sunworld-shell .sw-content tbody tr { transition: background-color .14s }
+  @media (hover:hover) {
+    .sunworld-shell .btn-primary:hover:not(:disabled) { transform: translateY(-1px) }
+    .sunworld-shell .btn-primary:active:not(:disabled) { transform: scale(.97) }
+  }
+}
+@media(prefers-reduced-motion: reduce) {
+  .sunworld-shell :is(.sidebar-link,.btn,.btn-icon,.sw-key-actions button,.sw-api-address,.sw-metric,.sw-key-switch > span) { transition: none !important }
+}
+
+@media(max-width: 600px) {
+  .sw-keys-page .sw-key-toolbar { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px }
+  .sw-keys-page .sw-key-search { grid-column: span 2; max-width: none; width: 100% }
+  .sw-keys-page .sw-key-filter { width: 100% }
+  .sw-keys-page .sw-key-toolbar-actions { grid-column: span 2; margin: 0 }
+  .sw-keys-page .sw-key-toolbar-actions .btn-primary { flex: 1; justify-content: center }
+  .sw-keys-page .sw-key-actions button { white-space: normal; line-height: 1.35 }
+}

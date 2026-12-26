@@ -39,7 +39,7 @@ export function useClipboard() {
 
   const copyToClipboard = async (
     text: string,
-    successMessage?: string
+    successMessage?: string | null
   ): Promise<boolean> => {
     if (!text) return false
 
@@ -58,7 +58,7 @@ export function useClipboard() {
 
     if (success) {
       copied.value = true
-      appStore.showSuccess(successMessage || t('common.copiedToClipboard'))
+      if (successMessage !== null) appStore.showSuccess(successMessage || t('common.copiedToClipboard'))
       setTimeout(() => {
         copied.value = false
       }, 2000)

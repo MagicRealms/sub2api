@@ -1,11 +1,16 @@
 <template>
-  <AppLayout :header-title="t('keys.title')" header-subtitle="一把密钥，连接你的模型与灵感。管理权限、分组和用量。" header-icon="key">
+  <AppLayout :header-title="t('keys.title')" :header-subtitle="t('keys.description')" header-icon="key">
     <div class="sw-page sw-keys-page">
       <section class="sw-api-connect" aria-label="推荐 API 地址">
-        <div><div class="sw-page-kicker">QUICK / CONNECT</div><h2>使用 API 密钥，连接你的客户端</h2><p>复制对应协议的地址，在客户端填入本站密钥。多分组 Key 仍按你设置的顺序自动路由。</p><div class="sw-api-badges"><span>OpenAI Compatible</span><span>Claude Code / Anthropic</span><span>一个 Key · 多组路由</span></div></div>
+        <div class="sw-key-intro">
+          <div class="sw-page-kicker"><Icon name="terminal" size="sm" />{{ t('keys.quickConnect') }}</div>
+          <h2>{{ t('keys.connectTitle') }}</h2>
+          <p>{{ t('keys.connectHelp') }}</p>
+          <div class="sw-api-badges"><span>OpenAI Compatible</span><span>Claude Code</span></div>
+        </div>
         <div class="sw-api-addresses">
-          <div class="sw-api-address"><WorkspaceIcon name="channels" /><div><label>OpenAI · 推荐 API 地址</label><code :title="recommendedEndpoint">{{ recommendedEndpoint }}</code></div><EndpointLatencyButton :endpoint="recommendedRootEndpoint" /><button type="button" class="btn btn-secondary" :aria-label="recommendedEndpointCopied ? '已复制' : '复制 OpenAI 地址'" @click="copyRecommendedEndpoint"><Icon :name="recommendedEndpointCopied ? 'check' : 'clipboard'" size="sm" /></button></div>
-          <div class="sw-api-address"><WorkspaceIcon name="models" /><div><label>Anthropic / Claude Code · 根地址</label><code :title="recommendedRootEndpoint">{{ recommendedRootEndpoint }}</code></div><EndpointLatencyButton :endpoint="recommendedRootEndpoint" /><button type="button" class="btn btn-secondary" :aria-label="rootEndpointCopied ? '已复制' : '复制 Anthropic 地址'" @click="copyRootEndpoint"><Icon :name="rootEndpointCopied ? 'check' : 'clipboard'" size="sm" /></button></div>
+          <div class="sw-api-address"><ModelIcon model="gpt-4" size="22px" /><div><label>OpenAI · {{ t('keys.recommendedUrl') }}</label><code :title="recommendedEndpoint">{{ recommendedEndpoint }}</code></div><EndpointLatencyButton :endpoint="recommendedRootEndpoint" /><button type="button" class="btn btn-secondary" :aria-label="recommendedEndpointCopied ? '已复制' : '复制 OpenAI 地址'" @click="copyRecommendedEndpoint"><Icon :name="recommendedEndpointCopied ? 'check' : 'clipboard'" size="sm" /></button></div>
+          <div class="sw-api-address"><ModelIcon model="claude" size="22px" /><div><label>Anthropic / Claude Code · {{ t('keys.baseUrlLabel') }}</label><code :title="recommendedRootEndpoint">{{ recommendedRootEndpoint }}</code></div><EndpointLatencyButton :endpoint="recommendedRootEndpoint" /><button type="button" class="btn btn-secondary" :aria-label="rootEndpointCopied ? '已复制' : '复制 Anthropic 地址'" @click="copyRootEndpoint"><Icon :name="rootEndpointCopied ? 'check' : 'clipboard'" size="sm" /></button></div>
           <EndpointPopover v-if="(publicSettings?.custom_endpoints?.length ?? 0) > 0" :api-base-url="recommendedRootEndpoint" :custom-endpoints="publicSettings?.custom_endpoints || []" />
         </div>
       </section>
@@ -108,37 +113,7 @@
           </template>
 
           <template #cell-key="{ value, row }">
-            <div class="flex items-center gap-2">
-              <button
-                type="button"
-                class="sw-key-dialog-trigger"
-                :aria-label="`${t('keys.routing.editTitle')} · ${row.name}`"
-                :title="t('keys.routing.editTitle')"
-                aria-haspopup="dialog"
-                :disabled="routeSaving"
-                data-testid="key-value-group-trigger"
-                @click="openGroupDialog(row, $event)"
-              ><code class="code text-xs">{{ maskApiKey(value) }}</code></button>
-              <button
-                type="button"
-                @click="copyToClipboard(value, row.id)"
-                class="rounded-lg p-1 transition-colors hover:bg-gray-100 dark:hover:bg-dark-700"
-                :class="
-                  copiedKeyId === row.id
-                    ? 'text-green-500'
-                    : 'text-gray-400 hover:text-gray-600 dark:hover:text-gray-300'
-                "
-                :title="copiedKeyId === row.id ? t('keys.copied') : t('keys.copyToClipboard')"
-              >
-                <Icon
-                  v-if="copiedKeyId === row.id"
-                  name="check"
-                  size="sm"
-                  :stroke-width="2"
-                />
-                <Icon v-else name="clipboard" size="sm" />
-              </button>
-            </div>
+            <KeyCredential :secret="value" :name="row.name" :disabled="rotateTarget?.id === row.id" />
           </template>
 
           <template #cell-name="{ value, row }">
@@ -382,14 +357,22 @@
             <span v-else class="text-sm text-gray-400 dark:text-dark-500">{{ t('keys.noExpiration') }}</span>
           </template>
 
-          <template #cell-status="{ value }">
-            <span :class="[
-              'badge',
-              value === 'active' ? 'badge-success' :
-              value === 'quota_exhausted' ? 'badge-warning' :
-              value === 'expired' ? 'badge-danger' :
-              'badge-gray'
-            ]">
+          <template #cell-status="{ value, row }">
+            <button
+              v-if="value === 'active' || value === 'inactive'"
+              type="button"
+              class="sw-key-switch"
+              role="switch"
+              :aria-checked="value === 'active'"
+              :aria-label="t('keys.switchNamed', { name: row.name })"
+              :aria-busy="pendingStatus.has(row.id)"
+              :title="t(value === 'active' ? 'keys.disable' : 'keys.enable')"
+              :disabled="pendingStatus.has(row.id) || rotateTarget?.id === row.id"
+              @click.stop="toggleKeyStatus(row)"
+            >
+              <span aria-hidden="true"></span>
+            </button>
+            <span v-else class="badge" :class="value === 'quota_exhausted' ? 'badge-warning' : 'badge-danger'">
               {{ t('keys.status.' + value) }}
             </span>
           </template>
@@ -413,7 +396,7 @@
           </template>
 
           <template #cell-actions="{ row }">
-            <div class="flex items-center gap-1">
+            <div class="sw-key-actions flex items-center gap-1">
               <!-- Use Key Button -->
               <button
                 @click="openUseKeyModal(row)"
@@ -428,22 +411,16 @@
                 @click="importToCcswitch(row)"
                 class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-blue-50 hover:text-blue-600 dark:hover:bg-blue-900/20 dark:hover:text-blue-400"
               >
-                <Icon name="upload" size="sm" />
+                <img :src="ccSwitchIcon" class="h-4 w-4 rounded-[4px]" width="16" height="16" alt="" />
                 <span class="text-xs">{{ t('keys.importToCcSwitch') }}</span>
               </button>
-              <!-- Toggle Status Button -->
               <button
-                @click="toggleKeyStatus(row)"
-                :class="[
-                  'flex flex-col items-center gap-0.5 rounded-lg p-1.5 transition-colors',
-                  row.status === 'active'
-                    ? 'text-gray-500 hover:bg-yellow-50 hover:text-yellow-600 dark:hover:bg-yellow-900/20 dark:hover:text-yellow-400'
-                    : 'text-gray-500 hover:bg-green-50 hover:text-green-600 dark:hover:bg-green-900/20 dark:hover:text-green-400'
-                ]"
+                type="button" data-testid="rotate-key" :disabled="pendingStatus.has(row.id)"
+                class="rotate-action flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 hover:bg-blue-50 hover:text-blue-600 dark:text-dark-400 dark:hover:bg-blue-900/20 dark:hover:text-blue-400"
+                @click="rotateTarget = { id: row.id, name: row.name, key: row.key }"
               >
-                <Icon v-if="row.status === 'active'" name="ban" size="sm" />
-                <Icon v-else name="checkCircle" size="sm" />
-                <span class="text-xs">{{ row.status === 'active' ? t('keys.disable') : t('keys.enable') }}</span>
+                <Icon name="refresh" size="sm" />
+                <span class="text-xs">{{ t('keys.rotate') }}</span>
               </button>
               <!-- Edit Button -->
               <button
@@ -1021,6 +998,14 @@
       @updated="handleBulkUpdated"
     />
 
+    <RotateKeyDialog
+      v-if="rotateTarget"
+      :target="rotateTarget"
+      @close="rotateTarget = null"
+      @rotated="applyRotation"
+      @reload="loadApiKeys"
+    />
+
     <!-- Delete Confirmation Dialog -->
     <ConfirmDialog
       :show="showDeleteDialog"
@@ -1155,7 +1140,7 @@ import KeyGroupDialog from '@/components/keys/KeyGroupDialog.vue'
 	import EmptyState from '@/components/common/EmptyState.vue'
 	import Select from '@/components/common/Select.vue'
 	import SearchInput from '@/components/common/SearchInput.vue'
-	import WorkspaceIcon from '@/components/workspace/WorkspaceIcon.vue'
+	import ModelIcon from '@/components/common/ModelIcon.vue'
 import Icon from '@/components/icons/Icon.vue'
 	import UseKeyModal from '@/components/keys/UseKeyModal.vue'
 	import EndpointPopover from '@/components/keys/EndpointPopover.vue'
@@ -1164,7 +1149,9 @@ import Icon from '@/components/icons/Icon.vue'
 import type { Column } from '@/components/common/types'
 import type { BatchApiKeyUsageStats } from '@/api/usage'
 import { formatDateTime } from '@/utils/format'
-import { maskApiKey } from '@/utils/maskApiKey'
+import KeyCredential from '@/components/keys/KeyCredential.vue'
+import RotateKeyDialog from '@/components/keys/RotateKeyDialog.vue'
+import ccSwitchIcon from '@/assets/icons/cc-switch.png'
 import PlatformIcon from '@/components/common/PlatformIcon.vue'
 import { platformBadgeLightClass } from '@/utils/platformColors'
 import { KEY_GROUP_PROVIDERS, KEY_GROUP_PROVIDER_ICONS, getKeyGroupProvider, type KeyGroupProvider } from '@/utils/keyGroupProviders'
@@ -1190,20 +1177,20 @@ const { copyToClipboard: clipboardCopy } = useClipboard()
 const allColumns = computed<Column[]>(() => [
   { key: 'name', label: t('common.name'), sortable: true },
   { key: 'id', label: t('keys.id'), sortable: true },
+  { key: 'status', label: t('common.status'), sortable: true },
   { key: 'key', label: t('keys.apiKey'), sortable: false },
   { key: 'group', label: t('keys.group'), sortable: true },
   { key: 'current_concurrency', label: t('keys.currentConcurrency'), sortable: true },
   { key: 'usage', label: t('keys.usage'), sortable: false },
   { key: 'rate_limit', label: t('keys.rateLimitColumn'), sortable: false },
   { key: 'expires_at', label: t('keys.expiresAt'), sortable: true },
-  { key: 'status', label: t('common.status'), sortable: true },
   { key: 'last_used_at', label: t('keys.lastUsedAt'), sortable: true },
   { key: 'last_used_ip', label: t('keys.lastUsedIP'), sortable: false },
   { key: 'created_at', label: t('keys.created'), sortable: true },
   { key: 'actions', label: t('common.actions'), sortable: false }
 ])
 
-const ALWAYS_VISIBLE_COLUMNS = new Set(['name', 'actions'])
+const ALWAYS_VISIBLE_COLUMNS = new Set(['name', 'status', 'actions'])
 const DEFAULT_HIDDEN_COLUMNS = ['id', 'rate_limit', 'last_used_at', 'last_used_ip']
 const HIDDEN_COLUMNS_KEY = 'api-key-hidden-columns'
 const COLUMN_SETTINGS_VERSION_KEY = 'api-key-column-settings-version'
@@ -1369,7 +1356,8 @@ const ccsClientOptions = computed(() => {
   ] as const
 })
 const selectedKey = ref<ApiKey | null>(null)
-const copiedKeyId = ref<number | null>(null)
+const pendingStatus = reactive(new Set<number>())
+const rotateTarget = ref<Pick<ApiKey, 'id' | 'name' | 'key'> | null>(null)
 const recommendedEndpointCopied = ref(false)
 const groupDialogKeyId = ref<number | null>(null)
 const publicSettings = ref<PublicSettings | null>(null)
@@ -1520,16 +1508,6 @@ watch([showCreateModal, createProviderOptions], ([isOpen, providers], [wasOpen])
   }
   // Switching provider tabs keeps the ordered routes selected on other tabs.
 })
-
-const copyToClipboard = async (text: string, keyId: number) => {
-  const success = await clipboardCopy(text, t('keys.copied'))
-  if (success) {
-    copiedKeyId.value = keyId
-    setTimeout(() => {
-      copiedKeyId.value = null
-    }, 800)
-  }
-}
 
 const copyRecommendedEndpoint = async () => {
   const success = await clipboardCopy(recommendedEndpoint.value, '已复制')
@@ -1694,16 +1672,26 @@ const editKey = (key: ApiKey) => {
 }
 
 const toggleKeyStatus = async (key: ApiKey) => {
+  if (pendingStatus.has(key.id) || !['active', 'inactive'].includes(key.status)) return
   const newStatus = key.status === 'active' ? 'inactive' : 'active'
+  pendingStatus.add(key.id)
   try {
     await keysAPI.toggleStatus(key.id, newStatus)
-    appStore.showSuccess(
-      newStatus === 'active' ? t('keys.keyEnabledSuccess') : t('keys.keyDisabledSuccess')
-    )
-    loadApiKeys()
-  } catch (error) {
+    const current = apiKeys.value.find((row) => row.id === key.id)
+    if (current) current.status = newStatus
+    appStore.showSuccess(t(newStatus === 'active' ? 'keys.keyEnabledSuccess' : 'keys.keyDisabledSuccess'))
+    if (filterStatus.value || sortState.value.sort_by === 'status' || loading.value) void loadApiKeys()
+  } catch {
     appStore.showError(t('keys.failedToUpdateStatus'))
+  } finally {
+    pendingStatus.delete(key.id)
   }
+}
+
+function applyRotation(updated: Pick<ApiKey, 'id' | 'key' | 'updated_at'>) {
+  const current = apiKeys.value.find((row) => row.id === updated.id)
+  if (current) Object.assign(current, { key: updated.key, updated_at: updated.updated_at })
+  if (loading.value || filterSearch.value) void loadApiKeys()
 }
 
 const routeDraft = ref<number[]>([])
