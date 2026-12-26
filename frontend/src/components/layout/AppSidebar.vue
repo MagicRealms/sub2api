@@ -47,7 +47,10 @@
     </div>
 
     <!-- Navigation -->
-    <nav ref="sidebarNavRef" class="sidebar-nav scrollbar-hide">
+    <nav ref="sidebarNavRef" class="sidebar-nav scrollbar-hide"
+      @pointerover="handleIntent" @pointerout="cancelHover" @focusin="handleIntent"
+      @pointerdown="handleIntent" @click.capture="handleIntent">
+      <span ref="indicator" class="sidebar-indicator" aria-hidden="true"></span>
       <!-- Admin View: Admin menu first, then personal menu -->
       <template v-if="isAdmin">
         <!-- Admin Section -->
@@ -209,6 +212,7 @@
 import { computed, h, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useMediaQuery } from '@vueuse/core'
 import { useRoute, useRouter, type LocationQueryRaw } from 'vue-router'
+import { useSidebarNavigation } from './useSidebarNavigation'
 import { useI18n } from 'vue-i18n'
 import { useAdminSettingsStore, useAppStore, useAuthStore, useOnboardingStore } from '@/stores'
 import VersionBadge from '@/components/common/VersionBadge.vue'
@@ -275,6 +279,7 @@ let previousMobileFocus: HTMLElement | null = null
 let mobileGeneration = 0
 const isAdmin = computed(() => authStore.isAdmin)
 const sidebarNavRef = ref<HTMLElement | null>(null)
+const { indicator, handleIntent, cancelHover } = useSidebarNavigation(sidebarNavRef)
 const isDark = ref(document.documentElement.classList.contains('dark'))
 
 const homePath = computed(() => (isAdmin.value ? '/admin/dashboard' : '/dashboard'))
@@ -887,10 +892,7 @@ watch(
 
 onMounted(() => {
   void refreshBatchImageAccess()
-  if (isAdmin.value) {
-    adminSettingsStore.fetch()
-  }
-  // Restore sidebar scroll position after route change re-mounts the component
+  // Restore scroll after leaving fullscreen or returning to the workspace.
   if (appStore.sidebarScrollTop > 0 && sidebarNavRef.value) {
     void nextTick(() => {
       if (sidebarNavRef.value) {
@@ -911,6 +913,39 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
+.sidebar-nav {
+  position: relative;
+  isolation: isolate;
+}
+.sidebar-indicator {
+  position: absolute;
+  z-index: -1;
+  inset: 0 auto auto 0;
+  pointer-events: none;
+  visibility: hidden;
+  border-radius: 12px;
+  border: 1px solid #7fb9e636;
+  background: linear-gradient(110deg, #64a7e923, #b7def019);
+  box-shadow: inset 0 1px 0 #ffffff65;
+}
+.dark .sidebar-indicator {
+  background: linear-gradient(110deg, #649cf02b, #9c8adc14);
+  border-color: #8ab1f030;
+  box-shadow: none;
+}
+.sidebar-nav[data-highlight] .sidebar-indicator { visibility: visible; }
+.sidebar-nav[data-highlight] .sidebar-link-active {
+  background: transparent !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+}
+.sidebar-nav .sidebar-link:hover { transform: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .sidebar-nav[data-highlight] .sidebar-indicator {
+    transition: transform .24s cubic-bezier(.22,1,.36,1), width .2s, height .2s;
+  }
+}
+
 .sidebar-logo {
   flex: 0 0 2.25rem;
   min-width: 2.25rem;

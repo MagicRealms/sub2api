@@ -796,11 +796,13 @@ watch(
   }
 )
 
+let disposed = false
 onMounted(async () => {
   // Check the modal lock before a dialog handles Escape and releases it.
   window.addEventListener('keydown', handleKeydown, true)
 
   await adminSettingsStore.fetch()
+  if (disposed) return
   if (!adminSettingsStore.opsMonitoringEnabled) {
     await router.replace('/admin/settings')
     return
@@ -809,15 +811,9 @@ onMounted(async () => {
   // Load thresholds configuration
   loadThresholds()
 
-  // Load auto refresh settings
-  await loadDashboardAdvancedSettings()
-
-  if (opsEnabled.value) {
-    await fetchData()
-  }
-
-  // Start auto refresh if enabled
-  if (autoRefreshEnabled.value) {
+  // Refresh preferences are independent of the first metrics snapshot.
+  await Promise.all([loadDashboardAdvancedSettings(), fetchData()])
+  if (!disposed && autoRefreshEnabled.value) {
     resumeCountdown()
   }
 })
@@ -833,6 +829,7 @@ async function loadThresholds() {
 }
 
 onUnmounted(() => {
+  disposed = true
   window.removeEventListener('keydown', handleKeydown, true)
   abortDashboardFetch()
   pauseCountdown()

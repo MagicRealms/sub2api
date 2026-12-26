@@ -508,7 +508,7 @@ import { useAppStore } from '@/stores/app'
 import { useAuthStore } from '@/stores/auth'
 import { adminAPI } from '@/api/admin'
 import { CONCRETE_PLATFORM_OPTIONS } from '@/constants/platforms'
-import { setPlatformCatalog } from '@/constants/platformCatalog'
+import { loadAdminCatalog, setPlatformCatalog } from '@/constants/platformCatalog'
 import { useTableLoader } from '@/composables/useTableLoader'
 import { useSwipeSelect, type SwipeSelectVirtualContext } from '@/composables/useSwipeSelect'
 import { useTableSelection } from '@/composables/useTableSelection'
@@ -618,8 +618,9 @@ const loadPlatformCatalog = (): Promise<boolean> => {
   if (catalogReady.value) return Promise.resolve(true)
   if (catalogLoad) return catalogLoad
   if (typeof adminAPI.platformCatalog?.getPlatformCatalog !== 'function') return Promise.resolve(false)
-  catalogLoad = Promise.resolve().then(() => adminAPI.platformCatalog.getPlatformCatalog()).then(catalog => {
-    if (!catalogPageActive) return false
+  const owner = authStore.user?.id
+  catalogLoad = loadAdminCatalog(owner, () => adminAPI.platformCatalog.getPlatformCatalog()).then(catalog => {
+    if (!catalogPageActive || owner !== authStore.user?.id) return false
     setPlatformCatalog(catalog)
     catalogReady.value = true
     return true
@@ -2695,6 +2696,7 @@ onMounted(async () => {
     loadProxies(),
     adminAPI.groups.getAll()
   ])
+  if (!catalogPageActive) return
   if (groupsResult.status === 'fulfilled') {
     groups.value = groupsResult.value
   } else {

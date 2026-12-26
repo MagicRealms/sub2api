@@ -20,18 +20,57 @@ type ComponentImportFn = () => Promise<unknown>
  * 只存储路由路径，不存储 import 函数，避免打包问题
  */
 const PREFETCH_ADJACENCY: Record<string, string[]> = {
-  // Admin routes - 预加载最常访问的相邻页面
-  '/admin/dashboard': ['/admin/accounts', '/admin/users'],
-  '/admin/accounts': ['/admin/dashboard', '/admin/users'],
-  '/admin/users': ['/admin/groups', '/admin/dashboard'],
-  '/admin/groups': ['/admin/subscriptions', '/admin/users'],
-  '/admin/subscriptions': ['/admin/groups', '/admin/redeem'],
+  // Match the actual sidebar order. Keep the large accounts editor out of the initial dashboard.
+  '/admin/dashboard': ['/admin/ops', '/admin/users'],
+  '/admin/ops': ['/admin/users', '/admin/usage'],
+  '/admin/users': ['/admin/price-book', '/admin/groups'],
+  '/admin/price-book': ['/admin/groups', '/admin/users'],
+  '/admin/groups': ['/admin/accounts', '/admin/channels/pricing'],
+  '/admin/channels/pricing': ['/admin/accounts', '/admin/groups'],
+  '/admin/subscriptions': ['/admin/accounts', '/admin/groups'],
+  '/admin/accounts': ['/admin/groups', '/admin/usage'],
+  '/admin/usage': ['/admin/ops', '/admin/accounts'],
+  '/admin/redeem': ['/admin/promo-codes', '/admin/usage'],
   // User routes
   '/dashboard': ['/keys', '/usage'],
   '/keys': ['/dashboard', '/usage'],
   '/usage': ['/keys', '/redeem'],
   '/redeem': ['/usage', '/profile'],
   '/profile': ['/dashboard', '/keys']
+}
+
+// Vite caches the loaded modules and their hashed dependencies. Share one in-flight
+// import across idle work, mouse, keyboard and touch without mounting the view.
+const imports = new WeakMap<ComponentImportFn, Promise<boolean>>()
+
+function canPrefetch() {
+  const connection = (navigator as Navigator & {
+    connection?: { saveData?: boolean; effectiveType?: string }
+  }).connection
+  return !document.hidden && navigator.onLine !== false && !connection?.saveData &&
+    !['slow-2g', '2g', '3g'].includes(connection?.effectiveType ?? '')
+}
+
+function importer(router: Router | undefined, path: string): ComponentImportFn | undefined {
+  const component = router?.getRoutes?.().find(r => r.path === path)?.components?.default
+  return typeof component === 'function' ? component as ComponentImportFn : undefined
+}
+
+function warm(load: ComponentImportFn): Promise<boolean> {
+  const existing = imports.get(load)
+  if (existing) return existing
+  const request = Promise.resolve().then(() => load()).then(() => true, () => {
+    imports.delete(load)
+    return false
+  })
+  imports.set(load, request)
+  return request
+}
+
+export function warmSidebarRoute(router: Router, path: string) {
+  if (!canPrefetch()) return
+  const load = importer(router, path)
+  if (load) void warm(load)
 }
 
 /**
@@ -74,45 +113,8 @@ export function useRoutePrefetch(router?: Router) {
   // 已预加载的路由集合
   const prefetchedRoutes = ref<Set<string>>(new Set())
 
-  /**
-   * 从路由配置中获取组件的 import 函数
-   */
-  const getComponentImporter = (path: string): ComponentImportFn | null => {
-    if (!router) return null
-
-    const routes = router.getRoutes()
-    const route = routes.find((r) => r.path === path)
-
-    if (route && route.components?.default) {
-      const component = route.components.default
-      // 检查是否是懒加载组件（函数形式）
-      if (typeof component === 'function') {
-        return component as ComponentImportFn
-      }
-    }
-    return null
-  }
-
-  /**
-   * 获取当前路由应该预加载的路由路径列表
-   */
-  const getPrefetchPaths = (route: RouteLocationNormalized): string[] => {
-    return PREFETCH_ADJACENCY[route.path] || []
-  }
-
-  /**
-   * 执行单个组件的预加载
-   */
-  const prefetchComponent = async (importFn: ComponentImportFn): Promise<void> => {
-    try {
-      await importFn()
-    } catch (error) {
-      // 静默处理预加载错误
-      if (import.meta.env.DEV) {
-        console.debug('[Prefetch] Failed to prefetch component:', error)
-      }
-    }
-  }
+  const getComponentImporter = (path: string) => importer(router, path)
+  const getPrefetchPaths = (route: RouteLocationNormalized) => PREFETCH_ADJACENCY[route.path] || []
 
   /**
    * 取消挂起的预加载任务
@@ -131,14 +133,14 @@ export function useRoutePrefetch(router?: Router) {
     cancelPendingPrefetch()
 
     const prefetchPaths = getPrefetchPaths(route)
-    if (prefetchPaths.length === 0) return
+    if (prefetchPaths.length === 0 || !canPrefetch()) return
 
     pendingPrefetchHandle.value = scheduleIdleCallback(
       () => {
         pendingPrefetchHandle.value = null
 
         const routePath = route.path
-        if (prefetchedRoutes.value.has(routePath)) return
+        if (!canPrefetch() || prefetchedRoutes.value.has(routePath)) return
 
         // 获取需要预加载的组件 import 函数
         const importFns: ComponentImportFn[] = []
@@ -150,8 +152,8 @@ export function useRoutePrefetch(router?: Router) {
         }
 
         if (importFns.length > 0) {
-          Promise.all(importFns.map(prefetchComponent)).then(() => {
-            prefetchedRoutes.value.add(routePath)
+          Promise.all(importFns.map(warm)).then(results => {
+            if (results.every(Boolean)) prefetchedRoutes.value.add(routePath)
           })
         }
       },

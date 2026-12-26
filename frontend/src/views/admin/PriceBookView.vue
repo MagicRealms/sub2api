@@ -12,6 +12,17 @@
         </div>
       </header>
       <p v-if="error" class="warn">{{ error }}</p>
+      <div v-if="!data && busy" class="space-y-4 motion-safe:animate-pulse" aria-hidden="true">
+        <div class="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <div v-for="i in 4" :key="i" class="h-24 rounded-2xl bg-white/70 dark:bg-dark-800"></div>
+        </div>
+        <div class="rounded-2xl bg-white/60 p-5 dark:bg-dark-800">
+          <div v-for="i in 6" :key="i" class="flex gap-6 py-4">
+            <div class="h-3 w-1/4 rounded bg-slate-200/80 dark:bg-dark-700"></div>
+            <div class="h-3 w-1/2 rounded bg-slate-200/70 dark:bg-dark-700"></div>
+          </div>
+        </div>
+      </div>
       <template v-if="data">
         <div class="metrics">
           <button v-for="m in metrics" :key="m.name" @click="tab = m.tab">

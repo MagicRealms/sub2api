@@ -58,6 +58,26 @@ export const BUILTIN_PLATFORM_CATALOG: PlatformCatalog = builtinCatalog as Platf
 
 const catalogState = shallowRef<PlatformCatalog>(BUILTIN_PLATFORM_CATALOG)
 
+// Only the authenticated admin can populate this in-memory entry. Never persist the private catalog.
+let adminCatalog: { owner: number; until: number; request: Promise<PlatformCatalog> } | undefined
+
+export function loadAdminCatalog(owner: number | undefined, fetchCatalog: () => Promise<PlatformCatalog>) {
+  if (!owner) return fetchCatalog()
+  if (adminCatalog?.owner === owner && adminCatalog.until > Date.now()) return adminCatalog.request
+
+  const entry = { owner, until: Infinity, request: fetchCatalog() }
+  adminCatalog = entry
+  entry.request = entry.request.then(catalog => {
+    if (adminCatalog !== entry) throw new Error('Platform catalog session changed')
+    entry.until = Date.now() + 5 * 60 * 1000
+    return catalog
+  }).catch(error => {
+    if (adminCatalog === entry) adminCatalog = undefined
+    throw error
+  })
+  return entry.request
+}
+
 /** 安装管理员目录，或在测试中替换清单。 */
 export function setPlatformCatalog(catalog: PlatformCatalog): void {
   catalogState.value = catalog
@@ -65,6 +85,7 @@ export function setPlatformCatalog(catalog: PlatformCatalog): void {
 
 /** 恢复内置清单（测试用）。 */
 export function resetPlatformCatalog(): void {
+  adminCatalog = undefined
   catalogState.value = BUILTIN_PLATFORM_CATALOG
 }
 

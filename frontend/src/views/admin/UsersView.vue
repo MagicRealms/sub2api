@@ -1047,7 +1047,7 @@ const columns = computed<Column[]>(() =>
 )
 
 const users = ref<AdminUser[]>([])
-const loading = ref(false)
+const loading = ref(true)
 const searchQuery = ref('')
 // Start this default once for existing browsers as well; subsequent explicit
 // column choices remain persistent under the new preference version.
@@ -1346,6 +1346,7 @@ const closePlatformQuotaModal = () => {
 }
 let abortController: AbortController | null = null
 let secondaryDataSeq = 0
+let initialAttributes: Promise<void> | undefined
 
 const loadUsersSecondaryData = async (
   userIds: number[],
@@ -1372,6 +1373,9 @@ const loadUsersSecondaryData = async (
     )
   }
 
+  // Only secondary attribute values depend on the definitions. The main list can paint immediately.
+  await initialAttributes
+  if (signal?.aborted || (expectedSeq !== undefined && expectedSeq !== secondaryDataSeq)) return
   if (attributeDefinitions.value.length > 0 && hasVisibleAttributeColumns.value) {
     tasks.push(
       (async () => {
@@ -1844,11 +1848,11 @@ const handleScroll = () => {
   closeActionMenu()
 }
 
-onMounted(async () => {
-  await loadAttributeDefinitions()
+onMounted(() => {
   loadSavedFilters()
   loadSavedColumns()
-  loadUsers()
+  initialAttributes = loadAttributeDefinitions()
+  void loadUsers()
   if (hasVisibleGroupsColumn.value || visibleFilters.has('group')) {
     loadAllGroups()
   }

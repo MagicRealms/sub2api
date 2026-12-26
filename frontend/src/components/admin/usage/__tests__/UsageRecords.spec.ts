@@ -62,7 +62,8 @@ describe('Usage records', () => {
   it.each([false, true])('keeps upstream and account fields out of the user record on mobile=%s', async mobile => {
     const w = render(false, mobile)
     await w.get('.record-toggle').trigger('click')
-    expect(w.get('[data-testid="usage-record-detail"]').text()).toContain('/v1/responses')
+    const endpoint = w.get('[data-testid="usage-record-detail"] [title*="/v1/responses"]')
+    expect(endpoint.text()).toBe('responses')
     expect(w.text()).not.toMatch(/internal-|6638|0\.1341/)
     await w.get('.record-toggle').trigger('click')
     expect(w.find('[data-testid="usage-record-detail"]').exists()).toBe(false)

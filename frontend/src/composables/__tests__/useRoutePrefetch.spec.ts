@@ -4,7 +4,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import type { RouteLocationNormalized, Router, RouteRecordNormalized } from 'vue-router'
 
-import { useRoutePrefetch, _adminPrefetchMap, _userPrefetchMap } from '../useRoutePrefetch'
+import { warmSidebarRoute, useRoutePrefetch, _adminPrefetchMap, _userPrefetchMap } from '../useRoutePrefetch'
 
 // Mock 路由对象
 const createMockRoute = (path: string): RouteLocationNormalized => ({
@@ -27,6 +27,7 @@ const createMockRouter = (): Router => {
     { path: '/admin/dashboard', components: { default: mockImportFn } },
     { path: '/admin/accounts', components: { default: mockImportFn } },
     { path: '/admin/users', components: { default: mockImportFn } },
+    { path: '/admin/ops', components: { default: mockImportFn } },
     { path: '/admin/groups', components: { default: mockImportFn } },
     { path: '/admin/subscriptions', components: { default: mockImportFn } },
     { path: '/admin/redeem', components: { default: mockImportFn } },
@@ -240,5 +241,33 @@ describe('useRoutePrefetch', () => {
       // 没有 router，无法获取组件，所以不会预加载
       expect(prefetchedRoutes.value.size).toBe(0)
     })
+  })
+})
+
+describe('sidebar navigation intent', () => {
+  it('shares parallel imports and allows retries after failure', async () => {
+    const load = vi.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValue({})
+    const router = { getRoutes: () => [{ path: '/keys', components: { default: load } }] } as unknown as Router
+    warmSidebarRoute(router, '/keys')
+    warmSidebarRoute(router, '/keys')
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(load).toHaveBeenCalledOnce()
+    warmSidebarRoute(router, '/keys')
+    await new Promise(resolve => setTimeout(resolve, 0))
+    warmSidebarRoute(router, '/keys')
+    expect(load).toHaveBeenCalledTimes(2)
+  })
+
+  it('does not prefetch when data saver is enabled', async () => {
+    const router = createMockRouter()
+    const load = router.getRoutes()[0].components!.default
+    vi.stubGlobal('navigator', { connection: { saveData: true } })
+    try {
+      warmSidebarRoute(router, '/admin/dashboard')
+      await Promise.resolve()
+      expect(load).not.toHaveBeenCalled()
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 })

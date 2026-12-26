@@ -163,16 +163,7 @@
         </template>
 
         <template #cell-endpoint="{ row }">
-          <div class="max-w-[320px] space-y-1 text-xs">
-            <div class="break-all text-gray-700 dark:text-gray-300">
-              <span class="font-medium text-gray-500 dark:text-gray-400">{{ t('usage.inbound') }}:</span>
-              <span class="ml-1">{{ row.inbound_endpoint?.trim() || '-' }}</span>
-            </div>
-            <div v-if="showUpstreamEndpoint" class="break-all text-gray-700 dark:text-gray-300">
-              <span class="font-medium text-gray-500 dark:text-gray-400">{{ t('usage.upstream') }}:</span>
-              <span class="ml-1">{{ row.upstream_endpoint?.trim() || '-' }}</span>
-            </div>
-          </div>
+          <EndpointLabel :inbound="row.inbound_endpoint" :upstream="showUpstreamEndpoint ? row.upstream_endpoint : undefined" />
         </template>
 
         <template #cell-group="{ row }">
@@ -189,8 +180,8 @@
 
         <template #cell-stream="{ row }">
           <div class="flex flex-wrap items-center gap-1">
-            <span data-testid="request-type-badge" class="inline-flex items-center rounded px-2 py-0.5 text-xs font-medium" :class="getRequestTypeBadgeClass(row)">
-              {{ compact && resolveUsageRequestType(row) === 'stream' ? t('usage.record.stream') : getRequestTypeLabel(row) }}
+            <span data-testid="request-type-badge" :title="getRequestTypeLabel(row)" class="inline-flex items-center rounded px-2 py-0.5 text-xs font-medium" :class="getRequestTypeBadgeClass(row)">
+              {{ resolveUsageRequestType(row) === 'stream' ? t('usage.record.stream') : getRequestTypeLabel(row) }}
             </span>
             <span
               v-if="row.native_compaction_v2"
@@ -616,6 +607,7 @@
 </template>
 
 <script setup lang="ts">
+import EndpointLabel from '@/components/common/EndpointLabel.vue'
 import FloatingPanel from '@/components/common/FloatingPanel.vue'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'

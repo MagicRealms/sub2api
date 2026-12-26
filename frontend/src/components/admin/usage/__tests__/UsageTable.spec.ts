@@ -71,6 +71,7 @@ const messages: Record<string, string> = {
   'usage.imageUnitPrice': 'Per-image price',
   'usage.imageTotalPrice': 'Image total price',
   'usage.stream': 'Stream',
+  'usage.record.stream': '流',
   'usage.sync': 'Sync',
   'usage.nativeCompactionV2': 'Compaction',
   'admin.usage.billingModeToken': 'Token',
@@ -287,7 +288,8 @@ describe('admin UsageTable tooltip', () => {
 
     const requestBadges = wrapper.findAll('[data-testid="request-type-badge"]')
     expect(requestBadges).toHaveLength(2)
-    expect(requestBadges[0].text()).toBe('Stream')
+    expect(requestBadges[0].text()).toBe('流')
+    expect(requestBadges[0].attributes('title')).toBe('Stream')
     expect(requestBadges[1].text()).toBe('Sync')
     expect(wrapper.findAll('[data-testid="native-compaction-badge"]')).toHaveLength(1)
     expect(wrapper.get('[data-testid="native-compaction-badge"]').text()).toBe('Compaction')

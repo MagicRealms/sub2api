@@ -30,12 +30,7 @@
         </template>
 
         <template #cell-endpoint="{ row }">
-          <div class="max-w-[320px] text-xs">
-            <div class="break-all text-gray-700 dark:text-gray-300">
-              <span class="font-medium text-gray-500 dark:text-gray-400">{{ t('usage.inbound') }}:</span>
-              <span class="ml-1">{{ row.inbound_endpoint?.trim() || '-' }}</span>
-            </div>
-          </div>
+          <EndpointLabel :inbound="row.inbound_endpoint" />
         </template>
 
         <template #cell-status="{ row }">
@@ -69,6 +64,7 @@
           <span
             v-if="requestTypeBadge(row)"
             class="inline-flex items-center rounded px-2 py-0.5 text-xs font-medium"
+            :title="requestTypeBadge(row)!.title"
             :class="requestTypeBadge(row)!.className"
           >{{ requestTypeBadge(row)!.label }}</span>
           <span v-else class="text-sm text-gray-400 dark:text-gray-500">-</span>
@@ -121,6 +117,7 @@
 </template>
 
 <script setup lang="ts">
+import EndpointLabel from '@/components/common/EndpointLabel.vue'
 import { ref, computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import DataTable from '@/components/common/DataTable.vue'
@@ -186,10 +183,11 @@ const columns = computed<Column[]>(() =>
     : allColumns.value
 )
 
-function requestTypeBadge(row: UserErrorRequest): { label: string; className: string } | null {
+function requestTypeBadge(row: UserErrorRequest) {
   const kind = numericRequestTypeKind(row.request_type, row.stream)
   if (!kind) return null
-  return { label: t(requestTypeLabelKey(kind)), className: requestTypeBadgeClass(kind) }
+  const title = t(requestTypeLabelKey(kind))
+  return { title, label: kind === 'stream' ? t('usage.record.stream') : title, className: requestTypeBadgeClass(kind) }
 }
 
 const showDetail = ref(false)

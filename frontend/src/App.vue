@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { RouterView, useRouter, useRoute } from 'vue-router'
-import { computed, onMounted, onBeforeUnmount, watch } from 'vue'
+import { computed, onMounted, onBeforeUnmount, provide, shallowRef, watch, type Component } from 'vue'
+import { workspaceSidebarKey } from '@/components/layout/workspaceSidebar'
 import Toast from '@/components/common/Toast.vue'
 import NavigationProgress from '@/components/common/NavigationProgress.vue'
 import AdminComplianceDialog from '@/components/admin/AdminComplianceDialog.vue'
@@ -11,6 +12,9 @@ import { getSetupStatus } from '@/api/setup'
 import { updateFavicon } from '@/utils/branding'
 import { FeatureFlags, isFeatureFlagEnabled } from '@/utils/featureFlags'
 import { resolveSiteBillingMode } from '@/utils/siteBillingMode'
+
+const workspaceSidebar = shallowRef<Component | null>(null)
+provide(workspaceSidebarKey, workspaceSidebar)
 
 const router = useRouter()
 const route = useRoute()
@@ -163,6 +167,7 @@ onMounted(async () => {
 
 <template>
   <NavigationProgress />
+  <component :is="workspaceSidebar" v-if="workspaceSidebar" :key="authStore.user?.id" />
   <RouterView />
   <Toast />
   <AnnouncementPopup />

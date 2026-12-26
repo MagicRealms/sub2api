@@ -28,16 +28,7 @@
         </template>
 
         <template #cell-endpoint="{ row }">
-          <div class="max-w-[320px] space-y-1 text-xs">
-            <div class="break-all text-gray-700 dark:text-gray-300">
-              <span class="font-medium text-gray-500 dark:text-gray-400">{{ t('usage.inbound') }}:</span>
-              <span class="ml-1">{{ row.inbound_endpoint?.trim() || '-' }}</span>
-            </div>
-            <div v-if="row.upstream_endpoint" class="break-all text-gray-700 dark:text-gray-300">
-              <span class="font-medium text-gray-500 dark:text-gray-400">{{ t('usage.upstream') }}:</span>
-              <span class="ml-1">{{ row.upstream_endpoint?.trim() || '-' }}</span>
-            </div>
-          </div>
+          <EndpointLabel :inbound="row.inbound_endpoint" :upstream="row.upstream_endpoint" />
         </template>
 
         <template #cell-platform="{ row }">
@@ -118,7 +109,8 @@
             <span
               v-if="row.request_type != null && row.request_type > 0"
               class="inline-flex items-center rounded px-2 py-0.5 text-xs font-medium bg-gray-100 text-gray-800 dark:bg-dark-700 dark:text-gray-200"
-            >{{ formatRequestType(row.request_type) }}</span>
+              :title="formatRequestType(row.request_type)"
+            >{{ row.request_type === 2 ? t('usage.record.stream') : formatRequestType(row.request_type) }}</span>
           </div>
         </template>
 
@@ -179,6 +171,7 @@
 </template>
 
 <script setup lang="ts">
+import EndpointLabel from '@/components/common/EndpointLabel.vue'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import DataTable from '@/components/common/DataTable.vue'

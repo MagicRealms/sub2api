@@ -13,7 +13,7 @@ import { useRoutePrefetch } from '@/composables/useRoutePrefetch'
 import { getSetupStatus } from '@/api/setup'
 import { resolveCompletedSetupRedirectPath } from './setupRedirect'
 import { resolveRouteDocumentTitle } from './title'
-import { setPlatformCatalog, resetPlatformCatalog } from '@/constants/platformCatalog'
+import { loadAdminCatalog, setPlatformCatalog, resetPlatformCatalog } from '@/constants/platformCatalog'
 import { getPlatformCatalog } from '@/api/admin/platformCatalog'
 import { i18n } from '@/i18n'
 
@@ -938,6 +938,7 @@ router.beforeEach(async (to, _from, next) => {
 
   // If route doesn't require auth, allow access
   if (!requiresAuth) {
+    resetPlatformCatalog()
     // If already authenticated and trying to access login/register, redirect to appropriate dashboard
     if (authStore.isAuthenticated && (to.path === '/login' || to.path === '/register')) {
       // In backend mode, non-admin users should NOT be redirected away from login
@@ -1023,8 +1024,9 @@ router.beforeEach(async (to, _from, next) => {
     // Public pages always start from the redacted, embedded catalog.
     if (['/admin/accounts', '/admin/groups', '/admin/users', '/admin/settings', '/admin/subscriptions', '/admin/ops'].includes(to.path) || to.path.startsWith('/admin/channels/')) {
       try {
-        const catalog = await getPlatformCatalog()
-        if (!authStore.isAuthenticated || !authStore.isAdmin) {
+        const owner = authStore.user?.id
+        const catalog = await loadAdminCatalog(owner, getPlatformCatalog)
+        if (!authStore.isAuthenticated || !authStore.isAdmin || owner !== authStore.user?.id) {
           next('/login')
           return
         }
@@ -1108,9 +1110,10 @@ router.beforeEach(async (to, _from, next) => {
 /**
  * Navigation guard: End loading and trigger prefetch
  */
-router.afterEach((to) => {
+router.afterEach((to, _from, failure) => {
   // 结束导航加载状态
   navigationLoading.endNavigation()
+  if (failure || !useAuthStore().isAuthenticated) return
 
   // 懒初始化预加载（首次导航时创建，传入 router 实例）
   if (!routePrefetch) {

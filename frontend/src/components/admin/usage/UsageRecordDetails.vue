@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import EndpointLabel from '@/components/common/EndpointLabel.vue'
 import { onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { AdminUsageLog } from '@/types'
@@ -77,7 +78,7 @@ const amount = (value: number) => Number.isFinite(value) ? '$' + value.toFixed(8
     </template>
     <template v-if="row.inbound_endpoint">
       <dt>{{ t('usage.endpoint') }}</dt>
-      <dd class="font-mono">{{ row.inbound_endpoint }}</dd>
+      <dd><EndpointLabel :inbound="row.inbound_endpoint" :upstream="admin ? row.upstream_endpoint : undefined" /></dd>
     </template>
   </dl>
 </template>
