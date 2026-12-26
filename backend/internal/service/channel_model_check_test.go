@@ -1,0 +1,156 @@
+//go:build unit
+
+package service
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/alicebob/miniredis/v2"
+	"github.com/redis/go-redis/v9"
+	"github.com/stretchr/testify/require"
+)
+
+func checkTestStore(t *testing.T) (*modelChecks, *miniredis.Miniredis) {
+	t.Helper()
+	mr := miniredis.RunT(t)
+	r := redis.NewClient(&redis.Options{Addr: mr.Addr()})
+	t.Cleanup(func() { _ = r.Close() })
+	return &modelChecks{store: r}, mr
+}
+
+func TestModelCheckSingleUseAndViewerIsolation(t *testing.T) {
+	m, mr := checkTestStore(t)
+	ctx := context.Background()
+	ticket := checkTicket(10, "test")
+	require.NoError(t, m.store.Set(ctx, ticket, "original", time.Minute).Err())
+	require.ErrorIs(t, m.claim(ctx, 11, "test", "original", 10), errCheckChanged)
+	require.ErrorIs(t, m.claim(ctx, 10, "test", "changed", 10), errCheckChanged)
+	var n atomic.Int32
+	var wg sync.WaitGroup
+	for range 12 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if m.claim(ctx, 10, "test", "original", 10) == nil {
+				n.Add(1)
+			}
+		}()
+	}
+	wg.Wait()
+	require.Equal(t, int32(1), n.Load())
+	require.NoError(t, m.store.Set(ctx, ticket, "next", time.Minute).Err())
+	require.Error(t, m.claim(ctx, 10, "test", "next", 10))
+	mr.FastForward(11 * time.Second)
+	require.NoError(t, m.claim(ctx, 10, "test", "next", 10))
+	require.NoError(t, m.store.Set(ctx, ticket, "expired", time.Minute).Err())
+	mr.FastForward(2 * time.Minute)
+	require.ErrorIs(t, m.claim(ctx, 10, "test", "expired", 10), errCheckChanged)
+}
+func TestModelCheckVersion(t *testing.T) {
+	p := checkPlan{key: &APIKey{Key: "demo"}, config: DefaultModelCheckSettings(), quote: ModelCheckQuote{Estimate: .05}}
+	input := ModelCheckInput{KeyID: 10, ModelCheckTarget: ModelCheckTarget{GroupID: 5, Model: "gpt-test", Kind: fingerprintKind}}
+	valid := p.version(input)
+	input.Confirm = true
+	input.QuoteID = "abc"
+	require.Equal(t, valid, p.version(input))
+	for _, change := range []func(*checkPlan, *ModelCheckInput){
+		func(_ *checkPlan, i *ModelCheckInput) { i.KeyID++ },
+		func(_ *checkPlan, i *ModelCheckInput) { i.Kind = svgKind },
+		func(_ *checkPlan, i *ModelCheckInput) { i.Model = "another" },
+		func(_ *checkPlan, i *ModelCheckInput) { i.GroupID++ },
+		func(p *checkPlan, _ *ModelCheckInput) { p.quote.Estimate += .01 },
+		func(p *checkPlan, _ *ModelCheckInput) { p.config.SVGPrompt = "new prompt" },
+		func(p *checkPlan, _ *ModelCheckInput) { p.key = &APIKey{Key: "rotated"} },
+	} {
+		copy, req := p, input
+		change(&copy, &req)
+		require.NotEqual(t, valid, copy.version(req))
+	}
+}
+func TestModelCheckHistoryAndPrivacy(t *testing.T) {
+	m, mr := checkTestStore(t)
+	ctx := context.Background()
+	group := int64(42)
+	r := ModelCheckReport{ID: "personal-reference", At: time.Now(), ModelCheckTarget: ModelCheckTarget{GroupID: group, Model: "gpt-6-luna", Kind: svgKind}, SVG: "private drawing", Status: "ready"}
+	for range 9 {
+		require.NoError(t, m.save(ctx, 7, r))
+	}
+	require.Equal(t, int64(6), m.store.LLen(ctx, r.mine(7)).Val())
+	require.Zero(t, m.store.LLen(ctx, r.mine(6)).Val())
+	require.Zero(t, m.store.LLen(ctx, r.shared()).Val())
+	r.Kind = fingerprintKind
+	r.Status = "matched"
+	require.NoError(t, m.save(ctx, 7, r))
+	summary, err := m.store.LIndex(ctx, r.shared(), 0).Result()
+	require.NoError(t, err)
+	require.NotContains(t, summary, "personal-reference")
+	require.NotContains(t, summary, "private drawing")
+	cards := &ChannelMonitorV2GroupCards{ModelItems: []ChannelMonitorV2GroupCard{{ChannelMonitorV2MatrixRow: ChannelMonitorV2MatrixRow{GroupID: &group, Model: r.Model}}}}
+	require.Equal(t, map[string]string{"42/gpt-6-luna": "matched"}, m.statuses(ctx, cards))
+	group++
+	require.Empty(t, m.statuses(ctx, cards))
+	mr.FastForward(checkTTL + time.Second)
+	require.Empty(t, mr.Keys())
+}
+
+func TestModelCheckSVG(t *testing.T) {
+	svg := `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300"><g><circle cx="20" cy="20" r="14"/><animateTransform attributeName="transform" type="rotate" from="0 20 20" to="360 20 20" dur="1.5s" repeatCount="indefinite"/></g></svg>`
+	art, ok := checkAnimation("Here is your result:\n" + svg + "\n")
+	require.True(t, ok)
+	require.Equal(t, svg, art)
+	for _, snippet := range []string{`<script/>`, `<image href="https://example.invalid"/>`, `<path onload="x"/>`, `<foreignObject/>`, `<use/>`, `<animate attributeName="href" dur="1s"/>`, `<path fill="url(//example.invalid)"/>`, `<style/>`} {
+		_, ok := checkAnimation(strings.Replace(svg, "<g>", snippet+"<g>", 1))
+		require.False(t, ok, snippet)
+	}
+	for _, bad := range []string{svg + svg, svg[:len(svg)-8], `<svg xmlns="http://www.w3.org/2000/svg"></svg>`, strings.Replace(svg, "1.5s", "0.001s", 1)} {
+		_, ok := checkAnimation(bad)
+		require.False(t, ok)
+	}
+}
+
+func TestModelCheckBlindEvidence(t *testing.T) {
+	cfg := DefaultModelCheckSettings()
+	require.True(t, cfg.valid())
+	require.True(t, cfg.permits(svgKind))
+	prompt, c, limit := makeCheckPrompt(fingerprintKind, cfg)
+	require.Equal(t, cfg.FingerprintTokens, limit)
+	require.Contains(t, prompt, c.tag)
+	good := fmt.Sprintf(`{"tag":"%s","calc":"%s","reverse":"%s"}`, c.tag, c.number, c.order)
+	for _, tc := range []struct{ model, text, status string }{
+		{"gpt-test", good, "matched"}, {"claude-test", good, "different"}, {"gpt-test", "not json", "limited"},
+		{"gpt-test", strings.Replace(good, c.tag, "incorrect", 1), "different"}, {"", good, "limited"},
+	} {
+		b, err := json.Marshal(map[string]any{"model": tc.model, "choices": []any{map[string]any{"message": map[string]string{"content": tc.text}}}})
+		require.NoError(t, err)
+		report := ModelCheckReport{ModelCheckTarget: ModelCheckTarget{Model: "gpt-test", Kind: fingerprintKind}}
+		report.evaluate(strings.NewReader(string(b)), c)
+		require.Len(t, report.Evidence, 5)
+		require.Equal(t, tc.status, report.Status)
+	}
+	cfg.Cooldown = 0
+	require.False(t, cfg.valid())
+	cfg.Enabled = false
+	require.False(t, cfg.permits(fingerprintKind))
+}
+
+func TestModelCheckUserProbeOwnership(t *testing.T) {
+	key := &APIKey{ID: 7, UserID: 9, User: &User{ID: 9, Role: RoleUser}}
+	ctx := context.WithValue(context.Background(), internalMonitorProbeKey{}, internalMonitorProbe{keyID: 7, groupID: 2})
+	require.False(t, CanUsePinnedMonitorRoute(ctx, key))
+	paid := context.WithValue(ctx, paidProbeKey{}, int64(9))
+	require.True(t, CanUsePinnedMonitorRoute(paid, key))
+	require.False(t, CanUsePinnedMonitorRoute(CopyChannelMonitorProbeLogContext(paid, context.Background()), key))
+	require.True(t, isChannelMonitorProbeLog(paid))
+	key.User.Role = RoleAdmin
+	require.True(t, CanUsePinnedMonitorRoute(ctx, key))
+	require.False(t, CanUsePinnedMonitorRoute(context.WithValue(ctx, paidProbeKey{}, int64(8)), key))
+	key.ID++
+	require.False(t, CanUsePinnedMonitorRoute(paid, key))
+}

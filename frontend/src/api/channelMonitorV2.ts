@@ -214,6 +214,7 @@ export interface MonitorProbeObservation {
 }
 
 export interface MonitorGroupCardsResponse {
+  check_statuses?: Record<string, string>
   model_items?: MonitorGroupCard[]
   coverage: MonitorCoverage
   items: MonitorGroupCard[]

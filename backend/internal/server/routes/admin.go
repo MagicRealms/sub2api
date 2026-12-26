@@ -821,6 +821,8 @@ func registerChannelIQRoutes(admin *gin.RouterGroup, h *handler.Handlers) {
 	channelIQ := admin.Group("/channel-iq")
 	{
 		channelIQ.GET("", h.Admin.ChannelIQ.Get)
+		channelIQ.GET("/checks", h.ChannelMonitorV2.GetCheckSettings)
+		channelIQ.PUT("/checks", h.ChannelMonitorV2.SaveCheckSettings)
 		channelIQ.PUT("", h.Admin.ChannelIQ.Save)
 		channelIQ.PUT("/visibility", h.Admin.ChannelIQ.SetVisibility)
 		channelIQ.POST("/run", h.Admin.ChannelIQ.Run)

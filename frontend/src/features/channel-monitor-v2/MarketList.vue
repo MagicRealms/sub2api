@@ -16,9 +16,13 @@ import {
 import { sortRows, type MarketRow, type MarketSort } from './market'
 import MarketDetails from './MarketDetails.vue'
 import MarketHistory from './MarketHistory.vue'
+import type { CheckKind, CheckReport } from '@/api/modelChecks'
+import { defineAsyncComponent } from 'vue'
+const ModelCheckDialog = defineAsyncComponent(() => import('./ModelCheckDialog.vue'))
 
 const props = defineProps<{
   rows: MarketRow[]
+  statuses?: Record<string, string>
   coverage: MonitorCoverage
   range: MonitorRange
   mode: HealthDisplayMode
@@ -33,6 +37,20 @@ const { t } = useI18n()
 const page = ref(1)
 const size = 20
 const selected = ref('')
+const check = ref<{ row: MarketRow; kind: CheckKind }>()
+const recent = ref<Record<string, string>>({})
+watch(
+  () => props.statuses,
+  () => {
+    recent.value = {}
+  }
+)
+function noteResult(report: CheckReport) {
+  recent.value[report.group_id + '/' + report.model] = report.status
+}
+function checkStatus(row: MarketRow) {
+  return recent.value[key(row)] ?? props.statuses?.[key(row)] ?? 'untested'
+}
 const key = (row: MarketRow) => row.group_id + '/' + row.model
 const filtered = computed(() => {
   const q = props.search.trim().toLowerCase()
@@ -70,7 +88,11 @@ const times = computed(() => {
     const d = new Date(date)
     return props.range === '90m' || props.range === '24h'
       ? fmt.format(d)
-      : new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', month: '2-digit', day: '2-digit' }).format(d)
+      : new Intl.DateTimeFormat('zh-CN', {
+          timeZone: 'Asia/Shanghai',
+          month: '2-digit',
+          day: '2-digit'
+        }).format(d)
   }
   return [stamp(props.coverage.requested_start), stamp(props.coverage.requested_end || '')]
 })
@@ -79,12 +101,9 @@ function flip(delta: number) {
   page.value += delta
   root.value?.scrollIntoView({ block: 'start' })
 }
-watch(
-  () => [props.search, props.sort],
-  () => {
-    page.value = 1
-  }
-)
+watch([() => props.search, () => props.sort, () => props.rows.map(key).sort().join(',')], () => {
+  page.value = 1
+})
 watch(pages, (count) => {
   page.value = Math.max(1, Math.min(page.value, count))
 })
@@ -103,26 +122,25 @@ watch(current, (value) => {
       <span>{{ t('channelMonitorV2.market.speed') }}</span>
       <span>{{ t('channelMonitorV2.metrics.cacheRate') }}</span>
       <span v-if="showThroughput">{{ t('channelMonitorV2.market.throughput') }}</span>
+      <span class="text-center">{{ t('channelMonitorV2.checks.title') }}</span>
     </div>
-    <button
+    <div
       v-for="{ row, slots, state } in entries"
       :key="key(row)"
-      type="button"
       class="line channel"
       :data-group-id="row.group_id"
       :data-model="row.model"
-      aria-haspopup="dialog"
       @click="selected = key(row)"
     >
-      <span class="identity">
+      <button type="button" class="identity text-left" aria-haspopup="dialog">
         <span class="model-logo"><ModelIcon :model="row.model" size="24px" /></span>
         <span class="min-w-0">
-          <b class="block truncate" :title="row.model">{{
-            ['unknown', '__other__'].includes(row.model) ? t('channelMonitorV2.market.unknown') : row.model
-          }}</b>
-          <small class="block truncate" :title="row.group_name">#{{ row.group_id }} · {{ row.group_name }}</small>
+          <b class="block truncate" :title="row.model">{{ row.model }}</b>
+          <small class="block truncate" :title="row.group_name"
+            >#{{ row.group_id }} · {{ row.group_name }}</small
+          >
         </span>
-      </span>
+      </button>
       <span class="status">
         <span class="status-tag" :data-state="state">
           <i />{{
@@ -143,14 +161,18 @@ watch(current, (value) => {
       </span>
       <span class="success measure">
         <small class="mobile">{{ t('channelMonitorV2.metrics.successRate') }}</small>
-        <b>{{ row.has_traffic && row.metrics.success_rate != null ? percent(row.metrics.success_rate) : '—' }}</b>
+        <b>{{
+          row.has_traffic && row.metrics.success_rate != null ? percent(row.metrics.success_rate) : '—'
+        }}</b>
       </span>
       <span class="delay measure">
         <small class="mobile">{{ t('channelMonitorV2.market.speed') }}</small>
         <b class="inline-flex items-center gap-1"
           ><Icon name="clock" size="xs" class="text-sky-500" />{{ ms(row.metrics.ttft.p50_ms) }}</b
         >
-        <small v-if="row.metrics.ttft.avg_ms != null" class="desktop">AVG {{ ms(row.metrics.ttft.avg_ms) }}</small>
+        <small v-if="row.metrics.ttft.avg_ms != null" class="desktop"
+          >AVG {{ ms(row.metrics.ttft.avg_ms) }}</small
+        >
       </span>
       <span class="cache measure">
         <small class="mobile">{{ t('channelMonitorV2.metrics.cacheRate') }}</small>
@@ -164,8 +186,30 @@ watch(current, (value) => {
         <b>{{ row.has_traffic ? tps(row.metrics.tpm) : '—' }}<em class="desktop"> tok/s</em></b>
         <small v-if="row.has_traffic" class="desktop">{{ rate(row.metrics.rpm) }} RPM</small>
       </span>
+      <div class="tests" @click.stop>
+        <button
+          type="button"
+          class="finger"
+          :data-status="checkStatus(row)"
+          aria-haspopup="dialog"
+          @click="check = { row, kind: 'fingerprint' }"
+        >
+          <Icon name="shield" size="xs" />{{ t('channelMonitorV2.checks.fingerprint') }}
+          <span>{{ t('channelMonitorV2.checks.' + checkStatus(row)) }}</span>
+        </button>
+        <button type="button" class="svg-link" aria-haspopup="dialog" @click="check = { row, kind: 'svg' }">
+          <Icon name="eye" size="xs" />{{ t('channelMonitorV2.checks.svg') }}
+        </button>
+      </div>
       <Icon name="chevronRight" size="sm" class="more-arrow" />
-    </button>
+    </div>
+    <ModelCheckDialog
+      v-if="check"
+      :row="check.row"
+      :initial="check.kind"
+      @close="check = undefined"
+      @completed="noteResult"
+    />
     <div v-if="!entries.length" class="flex flex-col items-center gap-3 py-12 text-sm">
       <Icon name="search" size="lg" class="muted" />
       {{ t('channelMonitorV2.market.noResults') }}
@@ -212,22 +256,23 @@ watch(current, (value) => {
 <style scoped>
 .market-list {
   scroll-margin-top: 95px;
-  --cols: minmax(195px, 1.38fr) minmax(81px, 0.54fr) minmax(170px, 1.35fr) minmax(78px, 0.58fr) minmax(87px, 0.67fr)
-    minmax(72px, 0.55fr);
+  --cols: minmax(156px, 1.38fr) minmax(73px, 0.54fr) minmax(116px, 1.25fr) minmax(66px, 0.58fr)
+    minmax(78px, 0.67fr) minmax(58px, 0.55fr);
+  --checks: minmax(139px, 1fr);
 }
 .line {
   display: grid;
-  grid-template-columns: var(--cols) 16px;
+  grid-template-columns: var(--cols) var(--checks) 16px;
   align-items: center;
   padding: 0 var(--pad);
-  gap: 14px;
+  gap: 12px;
   width: 100%;
   text-align: left;
   border-top: 1px solid var(--line);
   font-variant-numeric: tabular-nums;
 }
 .extended .line {
-  grid-template-columns: var(--cols) minmax(82px, 0.6fr) 16px;
+  grid-template-columns: var(--cols) minmax(76px, 0.62fr) var(--checks) 16px;
 }
 .column-head {
   min-height: 40px;
@@ -237,7 +282,8 @@ watch(current, (value) => {
   font-weight: 600;
 }
 .channel {
-  min-height: 80px;
+  cursor: pointer;
+  min-height: 86px;
   font-size: 14px;
   transition: background-color 0.16s;
 }
@@ -342,7 +388,62 @@ watch(current, (value) => {
 .foot button:disabled {
   opacity: 0.45;
 }
+.tests {
+  display: grid;
+  justify-items: center;
+  gap: 3px;
+  cursor: default;
+}
+.tests button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--blue);
+  padding: 4px 6px;
+  border-radius: 8px;
+  transition: background-color 0.16s;
+}
+.tests button:hover {
+  background: var(--glow);
+}
+.tests .finger {
+  color: var(--ink);
+}
+.tests .finger span {
+  font-size: 11px;
+  line-height: 1.55;
+  font-weight: 500;
+  border: 1px solid var(--line);
+  padding: 1px 6px;
+  border-radius: 10px;
+  color: var(--muted);
+  background: var(--wash);
+}
+.tests .finger[data-status='matched'] span {
+  background: #13ba8914;
+  border-color: #10b98150;
+  color: #069c71;
+}
+.tests .finger:is([data-status='limited'], [data-status='different']) span {
+  background: #ef991613;
+  border-color: #ef991647;
+  color: #ca761d;
+}
 @container (max-width:980px) {
+  .tests {
+    grid-column: span 12;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    border-top: 1px dashed var(--line);
+    padding-top: 7px;
+  }
+  .tests button {
+    min-height: 32px;
+  }
   .column-head,
   .line .desktop,
   .meter {

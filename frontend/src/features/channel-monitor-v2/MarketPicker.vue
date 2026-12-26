@@ -3,7 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import ModelIcon from '@/components/common/ModelIcon.vue'
 import Icon from '@/components/icons/Icon.vue'
-import { brands, modelInfo } from './market'
+import { brands, modelInfo, visibleModel } from './market'
 
 const { t } = useI18n()
 const props = defineProps<{ options: string[] }>()
@@ -16,7 +16,7 @@ const brandTrack = ref<HTMLElement>()
 const chipTrack = ref<HTMLElement>()
 const brandLimit = ref(Infinity)
 const chipLimit = ref(Infinity)
-const all = computed(() => props.options.map(modelInfo))
+const all = computed(() => props.options.filter(visibleModel).map(modelInfo))
 const types = computed(() =>
   ['all', 'chat', 'image', 'video', 'audio'].filter(
     (type) => type === 'all' || all.value.some((option) => option.kind === type)
@@ -33,7 +33,9 @@ const tiles = computed(() => {
   return [{ key: '', count: byType.value.length, sample: '' }, ...map.values()]
 })
 const names = computed(() =>
-  byType.value.filter((item) => !activeBrand.value || item.brand === activeBrand.value).map((item) => item.name)
+  byType.value
+    .filter((item) => !activeBrand.value || item.brand === activeBrand.value)
+    .map((item) => item.name)
 )
 const allSelected = computed(
   () =>
@@ -142,11 +144,7 @@ onBeforeUnmount(() => observer?.disconnect())
             <ModelIcon v-if="tile.key" :model="tile.sample" size="25px" />
             <span v-else class="brand-grid"><Icon name="grid" size="md" /></span>
             <span>
-              <b>{{
-                tile.key
-                  ? brands[tile.key] || (tile.key === 'other' ? t('channelMonitorV2.market.other') : tile.key)
-                  : t('channelMonitorV2.market.allBrands')
-              }}</b>
+              <b>{{ tile.key ? brands[tile.key] || tile.key : t('channelMonitorV2.market.allBrands') }}</b>
               <small>{{ t('channelMonitorV2.market.count', { count: tile.count }) }}</small>
             </span>
           </button>
@@ -177,7 +175,7 @@ onBeforeUnmount(() => observer?.disconnect())
             :aria-pressed="!allSelected && selected.includes(name)"
             @click="toggle(name)"
           >
-            {{ name === '__other__' || name === 'unknown' ? t('channelMonitorV2.market.unknown') : name }}
+            {{ name }}
           </button>
         </div>
         <button

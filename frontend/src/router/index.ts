@@ -574,13 +574,13 @@ const routes: RouteRecordRaw[] = [
   {
     path: '/admin/channels/iq',
     name: 'AdminChannelIQ',
-    component: () => import('@/views/admin/ChannelIQView.vue'),
+    component: () => import('@/views/admin/ModelCheckSettingsView.vue'),
     meta: {
       requiresAuth: true,
       requiresAdmin: true,
-      title: 'Channel IQ',
-      titleKey: 'admin.channelIQ.title',
-      descriptionKey: 'admin.channelIQ.description'
+      title: 'Model check settings',
+      titleKey: 'channelMonitorV2.checks.settings',
+      descriptionKey: 'channelMonitorV2.checks.adminIntro'
     }
   },
   {
@@ -597,7 +597,7 @@ const routes: RouteRecordRaw[] = [
   {
     path: '/channel-iq',
     name: 'ChannelIQStatus',
-    component: () => import('@/views/user/ChannelIQStatusView.vue'),
+    redirect: '/monitor',
     meta: {
       requiresAuth: true,
       requiresAdmin: false,
@@ -845,6 +845,7 @@ const router = createRouter({
     if (savedPosition) {
       return savedPosition
     }
+    if (_to.path === '/monitor' && _from.path === _to.path) return false
     // Scroll to top for new routes
     return { top: 0 }
   }
@@ -889,7 +890,7 @@ function isBackendModePublicRouteAllowed(path: string, hasPendingAuthSession: bo
 
 router.beforeEach(async (to, _from, next) => {
   // 开始导航加载状态
-  navigationLoading.startNavigation()
+  if (to.path !== '/monitor' || _from.path !== to.path) navigationLoading.startNavigation()
 
   const authStore = useAuthStore()
   const loginRedirect = { path: '/login', query: { redirect: to.fullPath } }
@@ -1112,6 +1113,7 @@ router.beforeEach(async (to, _from, next) => {
  */
 router.afterEach((to, _from, failure) => {
   // 结束导航加载状态
+  if (to.path === '/monitor' && _from.path === to.path) return
   navigationLoading.endNavigation()
   if (failure || !useAuthStore().isAuthenticated) return
 

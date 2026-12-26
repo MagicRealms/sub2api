@@ -90,8 +90,8 @@ func orderedKeyGroupRoutingWithSupport(engine *gin.Engine, keys *service.APIKeyS
 			return
 		}
 		if pinnedProbe {
-			if key.User == nil || !key.User.IsAdmin() {
-				c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": gin.H{"message": "Administrator-owned monitor key required"}})
+			if !service.CanUsePinnedMonitorRoute(c.Request.Context(), key) {
+				c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": gin.H{"message": "Monitor key ownership required"}})
 				return
 			}
 			var selected []*service.Group

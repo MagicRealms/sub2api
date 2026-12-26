@@ -44,6 +44,7 @@ describe('ccswitchImport utils', () => {
     )
 
     expect(params.get('resource')).toBe('provider')
+    expect(params.get('iconUrl')).toBe('https://codex.magicrealms.top/sunworld-email-avatar.png')
     expect(params.get('app')).toBe('codex')
     expect(params.get('endpoint')).toBe(endpoint)
     expect(params.get('model')).toBe(OPENAI_CC_SWITCH_CODEX_MODEL)

@@ -478,6 +478,7 @@ type ChannelMonitorV2Service struct {
 	settings channelMonitorRuntimeReader
 	now      func() time.Time
 	probe    *ChannelMonitorService
+	checks   *modelChecks
 }
 
 func NewChannelMonitorV2Service(repo ChannelMonitorV2Repository) *ChannelMonitorV2Service {

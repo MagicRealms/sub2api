@@ -18,6 +18,11 @@ export const brands: Record<string, string> = {
   minimax: 'MiniMax'
 }
 
+// The monitor can contain rollup sentinels or unmapped upstream identifiers.
+export function visibleModel(name: string) {
+  return !!name && !['unknown', '__other__', 'other', '未识别模型'].includes(name.trim().toLowerCase()) && !!modelBrand(name)
+}
+
 export function modelInfo(name: string) {
   return { name, brand: modelBrand(name) || 'other', kind: modelKind({ name, pricing: null }) }
 }

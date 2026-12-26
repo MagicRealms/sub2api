@@ -1,5 +1,6 @@
 <template>
   <AppLayout>
+    <slot />
     <div class="space-y-6 pb-12">
       <header class="relative overflow-hidden rounded-3xl bg-gradient-to-br from-indigo-600 via-violet-600 to-fuchsia-600 p-6 text-white shadow-lg sm:p-8">
         <div class="absolute -right-12 -top-16 h-48 w-48 rounded-full bg-white/10 blur-2xl" aria-hidden="true"></div>

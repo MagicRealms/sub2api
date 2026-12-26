@@ -4,7 +4,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { createI18n } from 'vue-i18n'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { getDimensions, getGroupCards, getSnapshot } from '@/api/channelMonitorV2'
-import type { MonitorCoverage, MonitorGroupCardsResponse } from '@/api/channelMonitorV2'
+import type { MonitorCoverage, MonitorGroupCard, MonitorGroupCardsResponse } from '@/api/channelMonitorV2'
 import MarketList from '@/features/channel-monitor-v2/MarketList.vue'
 import zhChannelMonitor from '@/i18n/locales/zh/channelMonitorV2'
 import zhCommon from '@/i18n/locales/zh/common'
@@ -97,4 +97,30 @@ it('automatically refreshes the selected range, without switching the visible da
   await vi.advanceTimersByTimeAsync(300_000)
   expect(getGroupCards).toHaveBeenLastCalledWith({ range: '24h', platforms: [], groupIds: [], models: [] }, false, expect.any(AbortSignal))
   expect(wrapper.getComponent(MarketList).props('coverage').bucket_seconds).toBe(3600)
+})
+
+it('filters recognised models locally without refetching the overview or remounting the list', async () => {
+  const models = ['gpt-6.3-astra', 'gpt-6-luna', 'claude-opus-5-5', 'unknown', 'unlisted-maker']
+  vi.mocked(getDimensions).mockResolvedValueOnce({
+    platforms: [], groups: [],
+    models: models.map(value => ({ value, label: value, request_count: 0 })),
+  })
+  vi.mocked(getGroupCards).mockResolvedValueOnce({
+    ...cards(43200),
+    model_items: models.map(model => ({ group_id: 17, model } as MonitorGroupCard)),
+  })
+  const wrapper = await render('/monitor')
+  await flushPromises()
+  const list = wrapper.getComponent(MarketList)
+  expect(list.props('rows')).toHaveLength(3)
+  expect(wrapper.find('[data-brand="other"]').exists()).toBe(false)
+  expect(wrapper.find('button.chip[title="unknown"]').exists()).toBe(false)
+  await wrapper.get('[data-brand="openai"]').trigger('click')
+  await flushPromises()
+  expect(list.props('rows')).toHaveLength(2)
+  await wrapper.get('button.chip[title="gpt-6.3-astra"]').trigger('click')
+  await flushPromises()
+  expect(wrapper.getComponent(MarketList).vm).toBe(list.vm)
+  expect(list.props('rows').map(row => row.model)).toEqual(['gpt-6.3-astra'])
+  for (const load of [getDimensions, getSnapshot, getGroupCards]) expect(load).toHaveBeenCalledTimes(1)
 })

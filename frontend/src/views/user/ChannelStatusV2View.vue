@@ -21,7 +21,16 @@
             >{{ t('channelMonitorV2.partialCoverage') }}</span
           >
         </div>
-        <div v-if="snapshot" class="summary" :class="{ expanded: showThroughput }">
+        <div
+          v-if="snapshot"
+          :title="
+            locale.startsWith('zh')
+              ? '当前时间、平台及分组的整体数据，筛选品牌或模型仅影响下方列表'
+              : 'Overview for the selected time, platforms and groups. Brand and model filter the list only.'
+          "
+          class="summary"
+          :class="{ expanded: showThroughput }"
+        >
           <section
             v-for="stat in statistics"
             :key="stat.label"
@@ -131,13 +140,22 @@
         </MarketPicker>
       </section>
       <div v-if="failed" class="surface flex items-center gap-3 p-4 text-sm" role="alert">
-        <Icon name="exclamationTriangle" size="sm" class="text-amber-500" /> {{ t('channelMonitorV2.loadFailed') }}
-        <button class="action" type="button" @click="reload()">{{ t('channelMonitorV2.market.retry') }}</button>
+        <Icon name="exclamationTriangle" size="sm" class="text-amber-500" />
+        {{ t('channelMonitorV2.loadFailed') }}
+        <button class="action" type="button" @click="reload()">
+          {{ t('channelMonitorV2.market.retry') }}
+        </button>
       </div>
       <section class="surface results" :aria-busy="refreshing">
         <div class="results-head">
           <div class="views" role="group" :aria-label="t('channelMonitorV2.tabs.aria')">
-            <button v-for="key in views" :key="key" type="button" :aria-pressed="view === key" @click="view = key">
+            <button
+              v-for="key in views"
+              :key="key"
+              type="button"
+              :aria-pressed="view === key"
+              @click="view = key"
+            >
               {{ t('channelMonitorV2.market.' + key) }}
             </button>
           </div>
@@ -167,7 +185,9 @@
           <span v-for="state in states" :key="state"
             ><i :data-state="state" />{{ t('channelMonitorV2.cards.' + state) }}</span
           >
-          <span><i class="probed" data-state="healthy" />{{ t('channelMonitorV2.cards.probeFallback') }}</span>
+          <span
+            ><i class="probed" data-state="healthy" />{{ t('channelMonitorV2.cards.probeFallback') }}</span
+          >
           <span class="ml-auto"
             >{{ t('channelMonitorV2.healthMode.' + healthMode) }} ·
             {{ t('channelMonitorV2.cards.window', { range: rangeLabel }) }}</span
@@ -177,6 +197,7 @@
           <MarketList
             v-if="view === 'models'"
             :rows="rows"
+            :statuses="cards.check_statuses"
             :coverage="cards.coverage"
             :range="filter.range"
             :mode="healthMode"
@@ -188,13 +209,17 @@
             @reset="clearDimensions"
           />
           <MonitorGroupCards
-            v-else
+            v-else-if="displayedGroups"
             class="p-4 sm:p-5"
             :cards="groupCards"
-            :coverage="cards.coverage"
+            :coverage="displayedGroups.coverage"
             :health-mode="healthMode"
             :range-label="rangeLabel"
           />
+          <div v-else class="flex justify-center items-center min-h-40 muted" role="status">
+            <LoadingSpinner v-if="groupPending" size="sm" />
+            <span v-else>{{ t('channelMonitorV2.loadFailed') }}</span>
+          </div>
         </template>
         <div v-else-if="refreshing" class="skeleton" aria-hidden="true">
           <div v-for="i in 6" :key="i" class="animate-pulse" />
@@ -215,7 +240,13 @@ import LoadingSpinner from '@/components/common/LoadingSpinner.vue'
 import FilterMultiSelect from '@/features/channel-monitor-v2/FilterMultiSelect.vue'
 import MarketList from '@/features/channel-monitor-v2/MarketList.vue'
 import MarketPicker from '@/features/channel-monitor-v2/MarketPicker.vue'
-import { marketRows, emptyMetric, emptyHealth, type MarketSort } from '@/features/channel-monitor-v2/market'
+import {
+  marketRows,
+  visibleModel,
+  emptyMetric,
+  emptyHealth,
+  type MarketSort
+} from '@/features/channel-monitor-v2/market'
 import '@/features/channel-monitor-v2/market.css'
 import MonitorGroupCards from '@/features/channel-monitor-v2/MonitorGroupCards.vue'
 import { useAuthStore } from '@/stores/auth'
@@ -279,13 +310,25 @@ const filter = ref<MonitorFilter>({
   range: parseRange(route.query.range),
   platforms: csv(route.query.platform),
   groupIds: csv(route.query.group).map(Number).filter(Boolean),
-  models: csv(route.query.model)
+  models: csv(route.query.model).filter(visibleModel)
 })
 const healthMode = ref<HealthMode>(parseHealthMode(route.query.health_mode))
-const requestKey = computed(() => JSON.stringify([filter.value, isAdmin.value, authStore.user?.id]))
+// Overview and model rows share a base scope. Brand/model clicks only project
+// this scoped dataset. Do not drop the mounted table or restart its poll timer.
+const baseFilter = computed<MonitorFilter>(() => ({
+  range: filter.value.range,
+  platforms: [...filter.value.platforms],
+  groupIds: [...filter.value.groupIds],
+  models: []
+}))
+const requestKey = computed(() => JSON.stringify([baseFilter.value, isAdmin.value, authStore.user?.id]))
 const catalogKey = computed(() => JSON.stringify([filter.value.range, isAdmin.value, authStore.user?.id]))
 const catalog = shallowRef<{ key: string; data: MonitorDimensions } | null>(null)
-const result = shallowRef<{ key: string; snapshot: MonitorSnapshot; cards: MonitorGroupCardsResponse } | null>(null)
+const result = shallowRef<{
+  key: string
+  snapshot: MonitorSnapshot
+  cards: MonitorGroupCardsResponse
+} | null>(null)
 const activeResult = computed(() => (result.value?.key === requestKey.value ? result.value : null))
 const snapshot = computed(() => activeResult.value?.snapshot ?? null)
 const cards = computed(() => activeResult.value?.cards ?? null)
@@ -297,7 +340,55 @@ let controller: AbortController | null = null
 let sequence = 0
 let autoRefreshTimer: number | null = null
 
-const rows = computed(() => (cards.value ? marketRows(cards.value) : []))
+const allRows = computed(() =>
+  cards.value ? marketRows(cards.value).filter((row) => visibleModel(row.model)) : []
+)
+const selectedModels = computed(() => new Set(filter.value.models))
+const rows = computed(() =>
+  selectedModels.value.size
+    ? allRows.value.filter((row) => selectedModels.value.has(row.model))
+    : allRows.value
+)
+
+// Group rates need backend counts (intentionally unavailable to members).
+// Fetch only that panel, and never mix groups from different scopes.
+const groupKey = computed(() =>
+  view.value === 'groups' && filter.value.models.length
+    ? JSON.stringify([requestKey.value, filter.value.models])
+    : ''
+)
+const filteredGroups = shallowRef<{ key: string; data: MonitorGroupCardsResponse } | null>(null)
+const displayedGroups = computed(() =>
+  !groupKey.value
+    ? cards.value
+    : filteredGroups.value?.key === groupKey.value
+      ? filteredGroups.value.data
+      : null
+)
+const groupPending = ref(false)
+let groupRequest: AbortController | undefined
+async function updateGroups() {
+  groupRequest?.abort()
+  const key = groupKey.value
+  groupPending.value = !!key
+  if (!key) return
+  const request = new AbortController()
+  groupRequest = request
+  try {
+    const data = await api.getGroupCards(
+      { ...baseFilter.value, models: [...filter.value.models] },
+      isAdmin.value,
+      request.signal
+    )
+    if (!request.signal.aborted && key === groupKey.value) filteredGroups.value = { key, data }
+  } catch {
+    if (!request.signal.aborted && key === groupKey.value)
+      appStore.showError(t('channelMonitorV2.loadFailed'))
+  } finally {
+    if (request === groupRequest) groupPending.value = false
+  }
+}
+watch(groupKey, () => void updateGroups(), { immediate: true })
 const scopeLabel = computed(() =>
   t('channelMonitorV2.market.scope', {
     models: new Set(rows.value.map((r) => r.model)).size,
@@ -317,7 +408,9 @@ const statistics = computed(() => {
       state: health.error_rate,
       title: t('channelMonitorV2.market.observed'),
       caption: traffic
-        ? t('channelMonitorV2.metrics.errorRateValue', { value: formatPercent(1 - (metrics.success_rate ?? 0)) })
+        ? t('channelMonitorV2.metrics.errorRateValue', {
+            value: formatPercent(1 - (metrics.success_rate ?? 0))
+          })
         : t('channelMonitorV2.cards.noTraffic')
     },
     {
@@ -371,7 +464,8 @@ const selectedPlatforms = computed(() => new Set(filter.value.platforms))
 const groupOptions = computed(() =>
   (dimensions.value.groups || [])
     .filter(
-      (item) => selectedPlatforms.value.size === 0 || !item.platform || selectedPlatforms.value.has(item.platform)
+      (item) =>
+        selectedPlatforms.value.size === 0 || !item.platform || selectedPlatforms.value.has(item.platform)
     )
     .map((item) => ({
       value: String(item.id),
@@ -381,8 +475,10 @@ const groupOptions = computed(() =>
 const modelNames = computed(() => [
   ...new Set(
     dimensions.value.models
+      .filter((item) => visibleModel(item.value))
       .filter(
-        (item) => !selectedPlatforms.value.size || !item.platform || selectedPlatforms.value.has(item.platform)
+        (item) =>
+          !selectedPlatforms.value.size || !item.platform || selectedPlatforms.value.has(item.platform)
       )
       .map((item) => item.value)
   )
@@ -425,10 +521,11 @@ const bootstrapPercent = computed(() => {
 })
 const rangeLabel = computed(() => t(`channelMonitorV2.ranges.${filter.value.range}`))
 const groupCards = computed<MonitorGroupCard[]>(() => {
-  const history = cards.value?.probe_history_by_group || {}
-  const rows = (cards.value?.items || []).map((row) => ({
+  const history = displayedGroups.value?.probe_history_by_group || {}
+  const rows = (displayedGroups.value?.items || []).map((row) => ({
     ...row,
-    probe_history: row.group_id != null ? history[String(row.group_id)] || row.probe_history : row.probe_history
+    probe_history:
+      row.group_id != null ? history[String(row.group_id)] || row.probe_history : row.probe_history
   }))
   const present = new Set(rows.map((row) => row.group_id))
   // The scoped catalog also includes configured groups with no sampled platform.
@@ -453,7 +550,9 @@ const groupCards = computed<MonitorGroupCard[]>(() => {
       health: emptyHealth()
     })
   }
-  return rows.sort((a, b) => Number(b.has_traffic) - Number(a.has_traffic) || (a.group_id || 0) - (b.group_id || 0))
+  return rows.sort(
+    (a, b) => Number(b.has_traffic) - Number(a.has_traffic) || (a.group_id || 0) - (b.group_id || 0)
+  )
 })
 
 function csv(value: unknown) {
@@ -486,7 +585,8 @@ async function reload(refreshCatalog = true) {
   const id = ++sequence
   const key = requestKey.value
   const dimensionsKey = catalogKey.value
-  const selected = { ...filter.value }
+  const selected = baseFilter.value
+  if (refreshCatalog && groupKey.value && !groupPending.value) void updateGroups()
   const admin = isAdmin.value
   const isCurrent = () => id === sequence && key === requestKey.value && !request.signal.aborted
   failed.value = false
@@ -566,7 +666,10 @@ function formatPercent(value: number) {
 function formatMs(value: number | null) {
   return value != null ? formatMonitorMs(value) : '—'
 }
-function ttftCellState(state: HealthState | undefined, metric: { p50_ms: number | null; sample_count?: number }) {
+function ttftCellState(
+  state: HealthState | undefined,
+  metric: { p50_ms: number | null; sample_count?: number }
+) {
   return ttftDisplayState(state, metric)
 }
 function latencyDetail(metric: {
@@ -578,7 +681,11 @@ function latencyDetail(metric: {
   return formatLatencyPrivacy(metric.p50_ms, metric.p90_ms, metric.avg_ms, metric.p95_ms)
 }
 /** KPI secondary: AVG · P90 under the P50 primary value. */
-function latencyKpiSecondary(metric: { p90_ms?: number | null; p95_ms: number | null; avg_ms?: number | null }) {
+function latencyKpiSecondary(metric: {
+  p90_ms?: number | null
+  p95_ms: number | null
+  avg_ms?: number | null
+}) {
   return formatLatencyKpiSecondary(metric.avg_ms, metric.p90_ms, metric.p95_ms)
 }
 function formatTime(value: string) {
@@ -594,10 +701,11 @@ watch(requestKey, () => {
   syncQuery()
   void reload(false)
 })
-watch([healthMode, view, sort], syncQuery)
+watch([healthMode, view, sort, () => filter.value.models], syncQuery)
 onMounted(() => void reload())
 onBeforeUnmount(() => {
   controller?.abort()
+  groupRequest?.abort()
   if (autoRefreshTimer) window.clearInterval(autoRefreshTimer)
 })
 </script>

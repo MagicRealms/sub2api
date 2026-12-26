@@ -128,6 +128,10 @@ export function buildCcSwitchImportDeeplink(input: CcSwitchImportDeeplinkInput):
     ['usageAutoInterval', '30']
   ]
 
+  // CC Switch 4.0.10+ fetches the image itself. Use the public, first-party
+  // PNG, independent of any API endpoint chosen in the connection dialog.
+  entries.push(['iconUrl', 'https://codex.magicrealms.top/sunworld-email-avatar.png'])
+
   if (config.model) {
     entries.splice(2, 0, ['model', config.model])
   }

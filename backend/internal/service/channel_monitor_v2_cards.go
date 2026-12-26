@@ -17,6 +17,7 @@ type ChannelMonitorV2GroupCard struct {
 }
 
 type ChannelMonitorV2GroupCards struct {
+	CheckStatuses       map[string]string                            `json:"check_statuses,omitempty"`
 	ModelItems          []ChannelMonitorV2GroupCard                  `json:"model_items,omitempty"`
 	Coverage            ChannelMonitorV2Coverage                     `json:"coverage"`
 	Items               []ChannelMonitorV2GroupCard                  `json:"items"`
@@ -78,6 +79,9 @@ func (s *ChannelMonitorV2Service) GroupCards(ctx context.Context, filter Channel
 				}
 			}
 		}
+	}
+	if filter.ModelView && s.checks != nil {
+		result.CheckStatuses = s.checks.statuses(ctx, result)
 	}
 	return result, nil
 }

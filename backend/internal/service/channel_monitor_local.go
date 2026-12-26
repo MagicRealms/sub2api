@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"slices"
 	"strings"
@@ -264,6 +265,32 @@ func (s *ChannelMonitorService) validateLocalMonitor(ctx context.Context, m *Cha
 // No URL is dialed here: this invokes the complete, existing gateway in-process.
 // The request still passes API-key auth, group access, quotas and normal billing.
 func (s *ChannelMonitorService) doLocalProbe(req *http.Request, keyID, groupID int64) (*http.Response, error) {
+	return s.localProbeRequest(req, keyID, groupID, nil)
+}
+
+// The only non-admin probe capability is issued after paid confirmation.
+// Never downgrade a failed customer check to administrator probe privileges.
+type paidProbeKey struct{}
+type paidProbe struct {
+	owner      int64
+	credential string
+	ip         string
+}
+
+func CanUsePinnedMonitorRoute(ctx context.Context, key *APIKey) bool {
+	if key == nil || key.User == nil {
+		return false
+	}
+	if _, ok := InternalMonitorProbeGroup(ctx, key.ID); !ok {
+		return false
+	}
+	if owner, ok := ctx.Value(paidProbeKey{}).(int64); ok {
+		return owner > 0 && owner == key.UserID && key.User.ID == owner
+	}
+	return key.User.IsAdmin()
+}
+
+func (s *ChannelMonitorService) localProbeRequest(req *http.Request, keyID, groupID int64, paid *paidProbe) (*http.Response, error) {
 	cfg := s.localConfig.Load()
 	if cfg == nil {
 		return nil, fmt.Errorf("local gateway unavailable")
@@ -274,6 +301,9 @@ func (s *ChannelMonitorService) doLocalProbe(req *http.Request, keyID, groupID i
 		return nil, fmt.Errorf("unsupported local probe path")
 	}
 	ctx := context.WithValue(req.Context(), internalMonitorProbeKey{}, internalMonitorProbe{keyID: keyID, groupID: groupID})
+	if paid != nil {
+		ctx = context.WithValue(ctx, paidProbeKey{}, paid.owner)
+	}
 	req = req.Clone(ctx)
 	req.URL.Scheme = "http"
 	req.URL.Host = "localhost"
@@ -285,6 +315,12 @@ func (s *ChannelMonitorService) doLocalProbe(req *http.Request, keyID, groupID i
 	key, err := cfg.keys.GetByID(ctx, keyID)
 	if err != nil {
 		return nil, err
+	}
+	if paid != nil {
+		if paid.owner <= 0 || key == nil || key.UserID != paid.owner || key.Key != paid.credential || net.ParseIP(paid.ip) == nil {
+			return nil, fmt.Errorf("invalid check context")
+		}
+		req.RemoteAddr = net.JoinHostPort(paid.ip, "0")
 	}
 	req.Header = make(http.Header)
 	req.Header.Set("Content-Type", "application/json")

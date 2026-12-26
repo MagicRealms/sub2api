@@ -566,7 +566,6 @@ const ChevronDownIcon = {
 // which handles the opt-in vs opt-out fallback when settings haven't loaded
 // yet. Admin-only flags (not in public settings) stay inline below.
 const flagChannelMonitor = makeSidebarFlag(FeatureFlags.channelMonitor)
-const flagChannelIQ = makeSidebarFlag(FeatureFlags.channelIQ)
 const flagPayment = makeSidebarFlag(FeatureFlags.payment)
 const flagAvailableChannels = makeSidebarFlag(FeatureFlags.availableChannels)
 const flagModelPlaza = makeSidebarFlag(FeatureFlags.modelPlaza)
@@ -630,7 +629,6 @@ function buildSelfNavItems(withDashboard: boolean): NavItem[] {
     { path: '/affiliate', label: t('nav.affiliate'), icon: UsersIcon, hideInSimpleMode: true, featureFlag: flagAffiliate },
     { path: '/profile', label: t('nav.profile'), icon: UserIcon },
     ...(authStore.isTester ? [{ path: '/tester/monitor', label: t('tester.title'), icon: SignalIcon, hideInSimpleMode: true }] : []),
-    { path: '/channel-iq', label: t('nav.iqStatus'), icon: SparklesIcon, featureFlag: flagChannelIQ },
     { path: '/orders', label: t('nav.myOrders'), icon: OrderListIcon, hideInSimpleMode: true, featureFlag: flagPayment },
     { path: '/settings/mcp', label: t('mcp.title'), icon: MCPIcon, featureFlag: flagMCP },
     ...custom.filter(item => !item.recharge).map(item => item.link),
@@ -684,7 +682,7 @@ const adminNavItems = computed((): NavItem[] => {
       expandOnly: true,
       children: [
         { path: '/admin/channels/pricing', label: t('nav.channelPricing'), icon: PriceTagIcon },
-        { path: '/admin/channels/iq', label: t('nav.channelIQ'), icon: SparklesIcon },
+        { path: '/admin/channels/iq', label: t('channelMonitorV2.checks.settings'), icon: SparklesIcon },
         monitor,
       ],
     },
