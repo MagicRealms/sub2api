@@ -88,6 +88,7 @@ var ProviderSet = wire.NewSet(
 	NewGeminiCachedContentRepository,
 	NewIdempotencyRepository,
 	NewUsageCleanupRepository,
+	NewModelCheckStore,
 	NewDashboardAggregationRepository,
 	NewSettingRepository,
 	NewScopedAdminKeyRepository,

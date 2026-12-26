@@ -17,7 +17,6 @@ import (
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/pagination"
 	"github.com/google/uuid"
-	"github.com/redis/go-redis/v9"
 )
 
 const (
@@ -38,8 +37,16 @@ var (
 	nonChatCheck        = regexp.MustCompile(`(?i)(image|nano-banana|imagen|dall-e|embedding|moderation|whisper|audio|tts-|video|sora-|veo-|realtime|rerank|imagine|cogview|cogvideo|midjourney)`)
 )
 
+type ModelCheckStore interface {
+	GetMany(context.Context, []string) (map[string]string, error)
+	List(context.Context, string, int64, int64) ([]string, error)
+	Put(context.Context, string, string, time.Duration) error
+	Claim(context.Context, string, string, string, int) (int, error)
+	SaveReport(context.Context, string, []byte, string, []byte, string, string, time.Duration) error
+}
+
 type modelChecks struct {
-	store    *redis.Client
+	store    ModelCheckStore
 	settings *SettingService
 	prices   *ModelPricingResolver
 }
@@ -173,15 +180,13 @@ func (m *modelChecks) statuses(ctx context.Context, cards *ChannelMonitorV2Group
 	}
 	ctx, cancel := context.WithTimeout(ctx, 250*time.Millisecond)
 	defer cancel()
-	values, err := m.store.MGet(ctx, keys...).Result()
+	values, err := m.store.GetMany(ctx, keys)
 	if err != nil {
 		return nil
 	}
 	statuses := map[string]string{}
-	for i, v := range values {
-		if text, ok := v.(string); ok {
-			statuses[strings.TrimPrefix(keys[i], checkPrefix+"latest:")] = text
-		}
+	for key, text := range values {
+		statuses[strings.TrimPrefix(key, checkPrefix+"latest:")] = text
 	}
 	return statuses
 }
@@ -265,7 +270,7 @@ func (s *ChannelMonitorV2Service) CheckHistory(ctx context.Context, user int64, 
 		key  string
 		dest *[]ModelCheckReport
 	}{{target.mine(user), &out.Mine}, {target.shared(), &out.Shared}} {
-		records, err := s.checks.store.LRange(ctx, list.key, 0, 5).Result()
+		records, err := s.checks.store.List(ctx, list.key, 0, 5)
 		if err != nil {
 			return nil, errCheckUnavailable
 		}
@@ -362,22 +367,16 @@ func (s *ChannelMonitorV2Service) CheckQuote(ctx context.Context, user int64, in
 	}
 	p.quote.ID = uuid.NewString()
 	p.quote.ExpiresAt = time.Now().Add(2 * time.Minute)
-	if err = s.checks.store.Set(ctx, checkTicket(user, p.quote.ID), p.version(input), 2*time.Minute).Err(); err != nil {
+	if err = s.checks.store.Put(ctx, checkTicket(user, p.quote.ID), p.version(input), 2*time.Minute); err != nil {
 		return nil, errCheckUnavailable
 	}
 	return &p.quote, nil
 }
 
-// One atomic operation consumes a quote exactly once and starts the user's cooldown.
-var consumeCheck = redis.NewScript(`
-if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end
-if redis.call('EXISTS', KEYS[2]) == 1 then return -1 end
-redis.call('DEL',KEYS[1])
-redis.call('SET',KEYS[2],1,'EX',ARGV[2])
-return 1`)
-
+// The store performs this check atomically so duplicate confirmations cannot
+// consume the same quote or bypass the per-user cooldown.
 func (m *modelChecks) claim(ctx context.Context, user int64, id, version string, cooldown int) error {
-	n, err := consumeCheck.Run(ctx, m.store, []string{checkTicket(user, id), fmt.Sprintf("%scooldown:%d", checkPrefix, user)}, version, cooldown).Int()
+	n, err := m.store.Claim(ctx, checkTicket(user, id), fmt.Sprintf("%scooldown:%d", checkPrefix, user), version, cooldown)
 	if err != nil {
 		return errCheckUnavailable
 	}
@@ -413,7 +412,7 @@ func (s *ChannelMonitorV2Service) RunModelCheck(ctx context.Context, user int64,
 	}
 	res, err := s.probe.localProbeRequest(req, input.KeyID, input.GroupID, &paidProbe{user, p.key.Key, ip})
 	if err == nil {
-		defer res.Body.Close()
+		defer func() { _ = res.Body.Close() }()
 		if res.StatusCode >= 200 && res.StatusCode < 300 {
 			report.evaluate(res.Body, p.challenge)
 		}
@@ -430,22 +429,22 @@ func (s *ChannelMonitorV2Service) RunModelCheck(ctx context.Context, user int64,
 }
 
 func (m *modelChecks) save(ctx context.Context, user int64, r ModelCheckReport) error {
-	_, err := m.store.TxPipelined(ctx, func(pipe redis.Pipeliner) error {
-		add := func(key string, data ModelCheckReport) {
-			b, _ := json.Marshal(data)
-			pipe.LPush(ctx, key, b)
-			pipe.LTrim(ctx, key, 0, 5)
-			pipe.Expire(ctx, key, checkTTL)
-		}
-		add(r.mine(user), r)
+	privateData, err := json.Marshal(r)
+	if err != nil {
+		return err
+	}
+	sharedKey, sharedData, latestKey := "", []byte(nil), ""
+	if r.Kind == fingerprintKind && r.Status != "failed" && r.Status != "incomplete" {
+		shared := r
 		// Never share an SVG, raw reply, prompt, API key, account or user identifier.
-		if r.Kind == fingerprintKind && r.Status != "failed" && r.Status != "incomplete" {
-			r.ID = uuid.NewString()
-			r.SVG = ""
-			add(r.shared(), r)
-			pipe.Set(ctx, checkPrefix+"latest:"+checkPair(r.GroupID, r.Model), r.Status, checkTTL)
+		shared.ID = uuid.NewString()
+		shared.SVG = ""
+		sharedData, err = json.Marshal(shared)
+		if err != nil {
+			return err
 		}
-		return nil
-	})
-	return err
+		sharedKey = r.shared()
+		latestKey = checkPrefix + "latest:" + checkPair(r.GroupID, r.Model)
+	}
+	return m.store.SaveReport(ctx, r.mine(user), privateData, sharedKey, sharedData, latestKey, r.Status, checkTTL)
 }

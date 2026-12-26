@@ -1126,11 +1126,11 @@ func ProvideChannelMonitorRunner(
 
 // ProvideChannelMonitorV2Service wires settings for user-facing privacy flags
 // (e.g. hide RPM/TPM throughput).
-func ProvideChannelMonitorV2Service(repo ChannelMonitorV2Repository, settingService *SettingService, monitorService *ChannelMonitorService, settingsCache *redis.Client, prices *ModelPricingResolver) *ChannelMonitorV2Service {
+func ProvideChannelMonitorV2Service(repo ChannelMonitorV2Repository, settingService *SettingService, monitorService *ChannelMonitorService, checkStore ModelCheckStore, prices *ModelPricingResolver) *ChannelMonitorV2Service {
 	svc := NewChannelMonitorV2Service(repo)
 	svc.SetRuntimeReader(settingService)
 	svc.SetProbeService(monitorService)
-	svc.checks = &modelChecks{store: settingsCache, settings: settingService, prices: prices}
+	svc.checks = &modelChecks{store: checkStore, settings: settingService, prices: prices}
 	return svc
 }
 

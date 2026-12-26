@@ -1,0 +1,68 @@
+package repository
+
+import (
+	"context"
+	"strconv"
+	"time"
+
+	"github.com/Wei-Shaw/sub2api/internal/service"
+	"github.com/redis/go-redis/v9"
+)
+
+const modelCheckConsumeScript = `
+if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end
+if redis.call('EXISTS', KEYS[2]) == 1 then return -1 end
+redis.call('DEL', KEYS[1])
+redis.call('SET', KEYS[2], 1, 'EX', ARGV[2])
+return 1`
+
+type modelCheckStore struct {
+	rdb *redis.Client
+}
+
+func NewModelCheckStore(rdb *redis.Client) service.ModelCheckStore {
+	return &modelCheckStore{rdb: rdb}
+}
+
+func (s *modelCheckStore) GetMany(ctx context.Context, keys []string) (map[string]string, error) {
+	values, err := s.rdb.MGet(ctx, keys...).Result()
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]string, len(keys))
+	for i, value := range values {
+		if text, ok := value.(string); ok {
+			out[keys[i]] = text
+		}
+	}
+	return out, nil
+}
+
+func (s *modelCheckStore) List(ctx context.Context, key string, start, stop int64) ([]string, error) {
+	return s.rdb.LRange(ctx, key, start, stop).Result()
+}
+
+func (s *modelCheckStore) Put(ctx context.Context, key, value string, ttl time.Duration) error {
+	return s.rdb.Set(ctx, key, value, ttl).Err()
+}
+
+func (s *modelCheckStore) Claim(ctx context.Context, ticket, cooldownKey, version string, cooldown int) (int, error) {
+	return redis.NewScript(modelCheckConsumeScript).Run(ctx, s.rdb, []string{ticket, cooldownKey}, version, strconv.Itoa(cooldown)).Int()
+}
+
+func (s *modelCheckStore) SaveReport(ctx context.Context, privateKey string, privateData []byte, sharedKey string, sharedData []byte, latestKey, status string, ttl time.Duration) error {
+	_, err := s.rdb.TxPipelined(ctx, func(pipe redis.Pipeliner) error {
+		add := func(key string, data []byte) {
+			pipe.LPush(ctx, key, data)
+			pipe.LTrim(ctx, key, 0, 5)
+			pipe.Expire(ctx, key, ttl)
+		}
+		add(privateKey, privateData)
+		if sharedKey != "" && len(sharedData) > 0 {
+			add(sharedKey, sharedData)
+			pipe.Set(ctx, latestKey, status, ttl)
+		}
+		return nil
+	})
+	return err
+}

@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -17,19 +18,68 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+const modelCheckTestConsumeScript = `
+if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end
+if redis.call('EXISTS', KEYS[2]) == 1 then return -1 end
+redis.call('DEL', KEYS[1])
+redis.call('SET', KEYS[2], 1, 'EX', ARGV[2])
+return 1`
+
+type modelCheckTestStore struct{ rdb *redis.Client }
+
+func (s *modelCheckTestStore) GetMany(ctx context.Context, keys []string) (map[string]string, error) {
+	values, err := s.rdb.MGet(ctx, keys...).Result()
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]string, len(keys))
+	for i, value := range values {
+		if text, ok := value.(string); ok {
+			out[keys[i]] = text
+		}
+	}
+	return out, nil
+}
+func (s *modelCheckTestStore) List(ctx context.Context, key string, start, stop int64) ([]string, error) {
+	return s.rdb.LRange(ctx, key, start, stop).Result()
+}
+func (s *modelCheckTestStore) Put(ctx context.Context, key, value string, ttl time.Duration) error {
+	return s.rdb.Set(ctx, key, value, ttl).Err()
+}
+func (s *modelCheckTestStore) Claim(ctx context.Context, ticket, cooldownKey, version string, cooldown int) (int, error) {
+	return redis.NewScript(modelCheckTestConsumeScript).Run(ctx, s.rdb, []string{ticket, cooldownKey}, version, strconv.Itoa(cooldown)).Int()
+}
+func (s *modelCheckTestStore) SaveReport(ctx context.Context, privateKey string, privateData []byte, sharedKey string, sharedData []byte, latestKey, status string, ttl time.Duration) error {
+	_, err := s.rdb.TxPipelined(ctx, func(pipe redis.Pipeliner) error {
+		add := func(key string, data []byte) {
+			pipe.LPush(ctx, key, data)
+			pipe.LTrim(ctx, key, 0, 5)
+			pipe.Expire(ctx, key, ttl)
+		}
+		add(privateKey, privateData)
+		if sharedKey != "" && len(sharedData) > 0 {
+			add(sharedKey, sharedData)
+			pipe.Set(ctx, latestKey, status, ttl)
+		}
+		return nil
+	})
+	return err
+}
+func testRedisStore(m *modelChecks) *redis.Client { return m.store.(*modelCheckTestStore).rdb }
+
 func checkTestStore(t *testing.T) (*modelChecks, *miniredis.Miniredis) {
 	t.Helper()
 	mr := miniredis.RunT(t)
 	r := redis.NewClient(&redis.Options{Addr: mr.Addr()})
 	t.Cleanup(func() { _ = r.Close() })
-	return &modelChecks{store: r}, mr
+	return &modelChecks{store: &modelCheckTestStore{rdb: r}}, mr
 }
 
 func TestModelCheckSingleUseAndViewerIsolation(t *testing.T) {
 	m, mr := checkTestStore(t)
 	ctx := context.Background()
 	ticket := checkTicket(10, "test")
-	require.NoError(t, m.store.Set(ctx, ticket, "original", time.Minute).Err())
+	require.NoError(t, testRedisStore(m).Set(ctx, ticket, "original", time.Minute).Err())
 	require.ErrorIs(t, m.claim(ctx, 11, "test", "original", 10), errCheckChanged)
 	require.ErrorIs(t, m.claim(ctx, 10, "test", "changed", 10), errCheckChanged)
 	var n atomic.Int32
@@ -45,11 +95,11 @@ func TestModelCheckSingleUseAndViewerIsolation(t *testing.T) {
 	}
 	wg.Wait()
 	require.Equal(t, int32(1), n.Load())
-	require.NoError(t, m.store.Set(ctx, ticket, "next", time.Minute).Err())
+	require.NoError(t, testRedisStore(m).Set(ctx, ticket, "next", time.Minute).Err())
 	require.Error(t, m.claim(ctx, 10, "test", "next", 10))
 	mr.FastForward(11 * time.Second)
 	require.NoError(t, m.claim(ctx, 10, "test", "next", 10))
-	require.NoError(t, m.store.Set(ctx, ticket, "expired", time.Minute).Err())
+	require.NoError(t, testRedisStore(m).Set(ctx, ticket, "expired", time.Minute).Err())
 	mr.FastForward(2 * time.Minute)
 	require.ErrorIs(t, m.claim(ctx, 10, "test", "expired", 10), errCheckChanged)
 }
@@ -82,13 +132,13 @@ func TestModelCheckHistoryAndPrivacy(t *testing.T) {
 	for range 9 {
 		require.NoError(t, m.save(ctx, 7, r))
 	}
-	require.Equal(t, int64(6), m.store.LLen(ctx, r.mine(7)).Val())
-	require.Zero(t, m.store.LLen(ctx, r.mine(6)).Val())
-	require.Zero(t, m.store.LLen(ctx, r.shared()).Val())
+	require.Equal(t, int64(6), testRedisStore(m).LLen(ctx, r.mine(7)).Val())
+	require.Zero(t, testRedisStore(m).LLen(ctx, r.mine(6)).Val())
+	require.Zero(t, testRedisStore(m).LLen(ctx, r.shared()).Val())
 	r.Kind = fingerprintKind
 	r.Status = "matched"
 	require.NoError(t, m.save(ctx, 7, r))
-	summary, err := m.store.LIndex(ctx, r.shared(), 0).Result()
+	summary, err := testRedisStore(m).LIndex(ctx, r.shared(), 0).Result()
 	require.NoError(t, err)
 	require.NotContains(t, summary, "personal-reference")
 	require.NotContains(t, summary, "private drawing")
