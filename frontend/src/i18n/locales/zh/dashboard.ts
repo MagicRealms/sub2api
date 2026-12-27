@@ -841,7 +841,11 @@ export default {
       image: '按图片计费',
       video: '视频计费',
       perRequest: '按次',
-      all: '全部'
+      all: '全部',
+      quickFilters: '快速筛选',
+      quickFiltersHint: '按品牌、分组、倍率和计费类型定位模型',
+      models: '热门模型',
+      modelsHint: '点击标签快速筛选'
     },
     refreshFailed: '目录刷新失败，仍显示上次加载的结果。',
     badges: {

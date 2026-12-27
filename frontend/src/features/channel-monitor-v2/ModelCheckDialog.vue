@@ -156,7 +156,7 @@ function history(next: boolean) {
         <span class="model-logo"><ModelIcon :model="row.model" size="25px" /></span>
         <div class="min-w-0">
           <strong class="block truncate">{{ row.model }}</strong>
-          <span class="muted block truncate">#{{ row.group_id }} · {{ row.group_name }}</span>
+          <span class="muted block truncate">{{ row.group_name }}</span>
         </div>
         <span class="muted note">{{ label('free') }}</span>
       </header>

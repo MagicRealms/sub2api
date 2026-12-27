@@ -546,7 +546,9 @@ export default {
         previous: 'Previous keys',
         next: 'Next keys',
         updatedAt: 'Updated',
-        tokenBreakdown: 'Input {input} · Output {output} · Cache write {creation} · Cache read {read}'
+        tokenBreakdown: 'Input {input} · Output {output} · Cache write {creation} · Cache read {read}',
+        sourceDistribution: 'Usage split for selected day', subscriptionShare: 'Subscription', keyShare: 'Key', quotaTooltip: 'Current balance {quota}',
+        olderWeek: 'View older seven days', newerWeek: 'View newer seven days'
       },
       title: 'User Management',
       description: 'Manage users and their permissions',

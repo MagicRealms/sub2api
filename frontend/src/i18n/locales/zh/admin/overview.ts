@@ -547,7 +547,9 @@ export default {
         previous: '上一页密钥',
         next: '下一页密钥',
         updatedAt: '更新于',
-        tokenBreakdown: '输入 {input} · 输出 {output} · 缓存写入 {creation} · 缓存读取 {read}'
+        tokenBreakdown: '输入 {input} · 输出 {output} · 缓存写入 {creation} · 缓存读取 {read}',
+        sourceDistribution: '所选日期使用分布', subscriptionShare: '订阅', keyShare: 'Key', quotaTooltip: '当前余额 {quota}',
+        olderWeek: '查看更早七天', newerWeek: '查看更新七天'
       },
       description: '管理用户账户和权限',
       createUser: '创建用户',

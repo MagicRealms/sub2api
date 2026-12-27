@@ -17,7 +17,15 @@ func (h *UserHandler) GetUserUsageDetails(c *gin.Context) {
 		return
 	}
 	location := usagestats.DashboardLocation()
-	user, details, err := h.usageService.GetAdminUserUsageDetails(c.Request.Context(), userID, location)
+	offsetDays := 0
+	if raw := c.Query("offset_days"); raw != "" {
+		offsetDays, err = strconv.Atoi(raw)
+		if err != nil || offsetDays < 0 || offsetDays > 3650 {
+			response.BadRequest(c, "Invalid usage page")
+			return
+		}
+	}
+	user, details, err := h.usageService.GetAdminUserUsageDetailsPage(c.Request.Context(), userID, location, offsetDays)
 	if err != nil {
 		response.ErrorFrom(c, err)
 		return

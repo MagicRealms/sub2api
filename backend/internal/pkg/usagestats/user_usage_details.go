@@ -27,6 +27,8 @@ func (m *UserUsageMetrics) Add(other UserUsageMetrics) {
 type UserUsageDay struct {
 	Date string `json:"date"`
 	UserUsageMetrics
+	KeyUsage          UserUsageMetrics `json:"key_usage"`
+	SubscriptionUsage UserUsageMetrics `json:"subscription_usage"`
 }
 
 type UserAPIKeyUsage struct {
@@ -50,4 +52,5 @@ type UserUsageDetails struct {
 	Total       UserUsageMetrics  `json:"total"`
 	Daily       []UserUsageDay    `json:"daily"`
 	APIKeys     []UserAPIKeyUsage `json:"api_keys"`
+	HasEarlier  bool              `json:"has_earlier"`
 }

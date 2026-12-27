@@ -228,12 +228,11 @@
     :end-date="endDate"
     @close="cleanupDialogVisible = false"
   />
-  <!-- Balance history modal triggered from usage table user click -->
-  <UserBalanceHistoryModal
-    :show="showBalanceHistoryModal"
-    :user="balanceHistoryUser"
-    :hide-actions="true"
-    @close="showBalanceHistoryModal = false; balanceHistoryUser = null"
+  <!-- User usage details modal triggered from usage table user click -->
+  <UserUsageDetailsModal
+    :show="showUsageDetailsModal"
+    :user="usageDetailsUser"
+    @close="showUsageDetailsModal = false; usageDetailsUser = null"
   />
 </template>
 
@@ -258,7 +257,7 @@ import UsageTable from '@/components/admin/usage/UsageTable.vue'; import UsageEx
 import UserTokenRanking from '@/components/admin/usage/UserTokenRanking.vue'
 import UsageCleanupDialog from '@/components/admin/usage/UsageCleanupDialog.vue'
 import BaseDialog from '@/components/common/BaseDialog.vue'
-import UserBalanceHistoryModal from '@/components/admin/user/UserBalanceHistoryModal.vue'
+import UserUsageDetailsModal from '@/components/admin/user/UserUsageDetailsModal.vue'
 import OpsErrorLogTable from '@/views/admin/ops/components/OpsErrorLogTable.vue'
 import OpsErrorDetailModal from '@/views/admin/ops/components/OpsErrorDetailModal.vue'
 import { listErrorLogs } from '@/api/admin/ops'
@@ -313,9 +312,9 @@ let pointReqSeq = 0
 let pointAbortController: AbortController | null = null
 const exportProgress = reactive({ show: false, progress: 0, current: 0, total: 0, estimatedTime: '' })
 const cleanupDialogVisible = ref(false)
-// Balance history modal state
-const showBalanceHistoryModal = ref(false)
-const balanceHistoryUser = ref<AdminUser | null>(null)
+// Global records drill down directly into the user usage detail modal.
+const showUsageDetailsModal = ref(false)
+const usageDetailsUser = ref<AdminUser | null>(null)
 
 const breakdownFilters = computed(() => {
   const f: Record<string, any> = { ...rangeParams.value }
@@ -337,8 +336,8 @@ const modelNameOptions = computed(() =>
 const handleUserClick = async (userId: number) => {
   try {
     const user = await adminAPI.users.getById(userId, true)
-    balanceHistoryUser.value = user
-    showBalanceHistoryModal.value = true
+    usageDetailsUser.value = user
+    showUsageDetailsModal.value = true
   } catch {
     appStore.showError(t('admin.usage.failedToLoadUser'))
   }

@@ -15,7 +15,7 @@ type blindCheck struct{ tag, number, order string }
 
 func makeCheckPrompt(kind string, cfg ModelCheckSettings) (string, blindCheck, int) {
 	if kind == svgKind {
-		return cfg.SVGPrompt + "\n仅输出一个完整的 <svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 800 450\"> 文档。只用原生几何图元、路径和组，使用 animate 或 animateTransform 让车轮和脚踏持续转动，repeatCount=\"indefinite\"。直接写填充描边属性。禁止脚本、CSS、链接、外部资源、图片、滤镜、use、HTML，禁止文字说明。", blindCheck{}, cfg.SVGTokens
+		return cfg.SVGPrompt + "\nReturn one complete SVG document only. Use a self-contained 400x300 viewBox. Animate the wheels, pedals and the pelican's legs with native SVG animation. Do not use scripts, event handlers, external resources, links, images, web fonts, HTML, foreignObject or use. Do not add an explanation or a code fence.", blindCheck{}, cfg.SVGTokens
 	}
 	a, b, c := 11+rand.IntN(89), 11+rand.IntN(89), 11+rand.IntN(89)
 	code := fmt.Sprintf("%06d", rand.IntN(1000000))
@@ -24,7 +24,7 @@ func makeCheckPrompt(kind string, cfg ModelCheckSettings) (string, blindCheck, i
 		rev[i], rev[j] = rev[j], rev[i]
 	}
 	tag := fmt.Sprintf("X%04d", rand.IntN(10000))
-	return cfg.FingerprintPrompt + fmt.Sprintf("\n只返回一个 JSON 对象，恰好三个字段，值都必须为字符串。tag 原样写 %s，calc 填 %d × %d + %d 的十进制结果，reverse 将 %s 这六个字符倒序排列，保留所有零。不加代码围栏或其他文字。", tag, a, b, c, code),
+	return cfg.FingerprintPrompt + fmt.Sprintf("\nReturn one JSON object with exactly three string fields and no code fence. tag must be %s. calc must be the decimal result of %d × %d + %d. reverse must reverse all six characters of %s, preserving zeroes. Do not add any other text.", tag, a, b, c, code),
 		blindCheck{tag, strconv.Itoa(a*b + c), string(rev)}, cfg.FingerprintTokens
 }
 
@@ -45,18 +45,47 @@ func checkFamily(name string) string {
 // only. Neither a high score nor a name mismatch authenticates a provider.
 func (r *ModelCheckReport) evaluate(body io.Reader, challenge blindCheck) {
 	var reply struct {
-		Model   string `json:"model"`
+		Model      string `json:"model"`
+		OutputText string `json:"output_text"`
+		Output     []struct {
+			Content []struct {
+				Text string `json:"text"`
+			} `json:"content"`
+		} `json:"output"`
 		Choices []struct {
 			Message struct {
 				Content string `json:"content"`
 			} `json:"message"`
 		} `json:"choices"`
+		Content []struct {
+			Text string `json:"text"`
+		} `json:"content"`
 	}
 	r.Status = "incomplete"
 	if json.NewDecoder(body).Decode(&reply) != nil || len(reply.Choices) == 0 {
-		return
+		// Responses and Anthropic Messages have different envelopes. They are
+		// parsed below after the Chat Completions shape has been checked.
 	}
-	text := strings.TrimSpace(reply.Choices[0].Message.Content)
+	text := strings.TrimSpace(reply.OutputText)
+	if text == "" {
+		for _, item := range reply.Output {
+			for _, part := range item.Content {
+				if strings.TrimSpace(part.Text) != "" {
+					text = strings.TrimSpace(part.Text)
+					break
+				}
+			}
+			if text != "" {
+				break
+			}
+		}
+	}
+	if text == "" && len(reply.Choices) > 0 {
+		text = strings.TrimSpace(reply.Choices[0].Message.Content)
+	}
+	if text == "" && len(reply.Content) > 0 {
+		text = strings.TrimSpace(reply.Content[0].Text)
+	}
 	if text == "" {
 		return
 	}
@@ -82,11 +111,15 @@ func (r *ModelCheckReport) evaluate(body io.Reader, challenge blindCheck) {
 		r.Evidence = append(r.Evidence, CheckEvidence{dimension, verdict})
 	}
 	expected, observed := checkFamily(r.Model), checkFamily(reply.Model)
+	// Keep the five dimensions used by the A6 model-detection dialog. The
+	// first two observe the returned identity, the third combines the blind
+	// answer set, and the last two retain the concrete response signals.
 	add("identity", reply.Model != "", strings.EqualFold(r.Model, reply.Model))
 	add("family", expected != "" && observed != "", observed == expected)
-	add("instructions", true, parsed && len(answers) == 3 && answers["tag"] == challenge.tag)
-	add("calculation", parsed, answers["calc"] == challenge.number)
-	add("sequence", parsed, answers["reverse"] == challenge.order)
+	blindOK := parsed && len(answers) == 3 && answers["tag"] == challenge.tag && answers["calc"] == challenge.number && answers["reverse"] == challenge.order
+	add("blind", parsed, blindOK)
+	add("echo", reply.Model != "", strings.EqualFold(r.Model, reply.Model))
+	add("feature", parsed, len(answers) == 3 && answers["tag"] == challenge.tag)
 	switch {
 	case passed == 5:
 		r.Status = "matched"

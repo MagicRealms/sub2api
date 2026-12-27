@@ -1,6 +1,18 @@
 export default {
   usageGuide: {
     nav: '使用教程',
+    cc: {
+      title: '用 CC Switch 一步接入本站',
+      intro: '安装官方 CC Switch，回到本站密钥管理点击导入，按密钥对应的协议自动完成配置。{site} 不再要求客户手动拼接复杂文件。',
+      download: '下载 CC Switch', openKeys: '打开密钥管理', desktop: '桌面端配置助手',
+      stepsTitle: '三步开始使用', stepsHint: '安装、导入、选择模型',
+      step1Title: '安装 CC Switch', step1Text: '从官方 GitHub Releases 下载与你的系统匹配的安装包并完成安装。',
+      step2Title: '从密钥管理导入', step2Text: '在本站密钥管理找到要使用的密钥，点击导入 CC Switch，确认协议和站点信息。',
+      step3Title: '启用并选择模型', step3Text: '在 CC Switch 中启用刚导入的配置，按密钥所属分组选择模型，然后发送一条简单消息验证。',
+      protocolTitle: '按密钥类型选择协议', responsesTitle: 'Responses / Codex', responsesText: '适用于 OpenAI Responses、Codex 等分组。导入时选择 Responses 或 Codex 配置。', chatTitle: 'Chat Completions', chatText: '适用于 OpenAI 兼容的文本分组，例如 DeepSeek、智谱、千问等。', messagesTitle: 'Anthropic Messages', messagesText: '适用于 Claude 或 Anthropic Messages 分组，导入时选择 Claude Code 配置。', copyUrl: '复制地址',
+      importHint: '密钥决定可用分组和模型。导入后请使用密钥管理中显示的完整模型名称，不要自行改写模型 ID。', verifyTitle: '验证与排错', verifyStepTitle: '先发送短消息', verifyStepText: '先发送“你好，请用一句话介绍自己”。如果提示模型不存在，回到模型广场核对该密钥可用的模型名称。',
+      faqTitle: '常见问题', faqKeyQ: '导入后提示未授权怎么办？', faqKeyA: '确认 CC Switch 使用的是刚导入的密钥，并检查密钥仍处于启用状态。密钥停用后需要重新启用或更换密钥。', faqModelQ: '不同密钥可以使用同一个模型吗？', faqModelA: '可以，但实际可用模型取决于每把密钥绑定的分组。请以模型广场和密钥配置显示的模型为准。', faqErrorQ: '为什么不建议手动填写一堆配置？', faqErrorA: '协议、端点和模型字段需要保持一致。使用本站导入入口可以减少重复配置和参数写错，遇到问题也更容易定位。'
+    },
     eyebrow: '新手指南 · 从这里开始',
     title: '第一次使用中转站？',
     titleAccent: '跟着做，就能用。',

@@ -69,6 +69,26 @@
         @update:mode="selectedMode = $event"
       />
 
+      <div v-if="popularModels.length" class="plaza-model-strip" data-test="plaza-model-strip">
+        <div class="plaza-model-strip-head">
+          <span class="plaza-model-strip-title"><Icon name="grid" size="sm" />{{ t('modelPlaza.filters.models') }}</span>
+          <span class="plaza-model-strip-hint">{{ t('modelPlaza.filters.modelsHint') }}</span>
+        </div>
+        <div class="plaza-model-chips">
+          <button
+            v-for="model in popularModels"
+            :key="model"
+            type="button"
+            class="plaza-model-chip"
+            :class="{ 'is-active': searchQuery.trim().toLowerCase() === model.toLowerCase() }"
+            @click="searchQuery = searchQuery.trim().toLowerCase() === model.toLowerCase() ? '' : model"
+          >
+            <span>{{ model }}</span>
+            <small>{{ modelCounts[model] }}</small>
+          </button>
+        </div>
+      </div>
+
       <p v-if="modelEntries.length" class="text-xs text-gray-500 dark:text-dark-400" data-test="plaza-result-count">
         {{ t('modelPlaza.cards.showingModels', { count: modelEntries.length }) }}
       </p>
@@ -138,6 +158,14 @@ const detailGroup = computed(() => {
   return group && model ? { ...group, models: [model] } : null
 })
 const uniqueModelCount = computed(() => new Set((props.response?.groups ?? []).flatMap(g => g.models.map(m => `${m.platform}:${m.name}`))).size)
+const modelCounts = computed<Record<string, number>>(() => {
+  const counts: Record<string, number> = {}
+  for (const group of props.response?.groups ?? []) {
+    for (const model of group.models) counts[model.name] = (counts[model.name] || 0) + 1
+  }
+  return counts
+})
+const popularModels = computed(() => Object.keys(modelCounts.value).sort((a, b) => modelCounts.value[b] - modelCounts.value[a] || a.localeCompare(b, undefined, { numeric: true })).slice(0, 10))
 
 const searchActive = computed(() => searchQuery.value.trim() !== '')
 
@@ -249,6 +277,51 @@ const modelEntries = computed(() => {
   line-height: 1.7;
   overflow-wrap: anywhere;
 }
+
+.plaza-model-strip {
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  border-radius: 18px;
+  padding: 14px 16px;
+  background: color-mix(in srgb, var(--sw-solid, #fff) 88%, #eef7ff);
+}
+.plaza-model-strip-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-bottom: 10px;
+}
+.plaza-model-strip-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--sw-ink, #16243b);
+  font-size: 13px;
+  font-weight: 700;
+}
+.plaza-model-strip-title svg { color: #0b91d2; }
+.plaza-model-strip-hint { color: #8190a6; font-size: 11px; }
+.plaza-model-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.plaza-model-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  max-width: 220px;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  border-radius: 999px;
+  padding: 7px 10px;
+  color: #34445e;
+  background: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  transition: border-color .16s, background-color .16s, transform .16s;
+}
+.plaza-model-chip:hover { border-color: #1597d2; background: #f0faff; transform: translateY(-1px); }
+.plaza-model-chip.is-active { border-color: #1597d2; color: #0676ad; background: #e8f7ff; }
+.plaza-model-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.plaza-model-chip small { color: #8190a6; font-size: 10px; font-variant-numeric: tabular-nums; }
+.dark .plaza-model-strip { background: rgba(15, 23, 42, .52); border-color: rgba(71, 85, 105, .5); }
+.dark .plaza-model-chip { color: #d6e1ef; background: rgba(15, 23, 42, .55); border-color: rgba(71, 85, 105, .65); }
 
 .plaza-description :deep(h1),
 .plaza-description :deep(h2),

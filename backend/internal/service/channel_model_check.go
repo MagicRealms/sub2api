@@ -60,16 +60,19 @@ type ModelCheckSettings struct {
 	FingerprintTokens  int    `json:"fingerprint_tokens"`
 	SVGTokens          int    `json:"svg_tokens"`
 	Cooldown           int    `json:"cooldown"`
+	ReasoningEffort    string `json:"reasoning_effort"`
 }
 
 func DefaultModelCheckSettings() ModelCheckSettings {
 	return ModelCheckSettings{
-		Enabled: true, FingerprintEnabled: true, SVGEnabled: true, Cooldown: 20, FingerprintTokens: 512, SVGTokens: 4096,
-		FingerprintPrompt: "独立完成下面的随机盲测。严格遵守格式，不调用工具，不输出解释或思考过程。",
-		SVGPrompt:         "请绘制一只鹈鹕在海边向右骑自行车的循环动画。侧视，长嘴和橙色喉囊清晰可辨。两个等大车轮有轮辐，围绕各自轴心匀速旋转，车架连接前后轮，脚蹼随两侧踏板相反运动。远景与路面向左移动，首尾无缝。采用简洁明快的矢量插画风格。"}
+		Enabled: true, FingerprintEnabled: true, SVGEnabled: true, Cooldown: 20, FingerprintTokens: 2048, SVGTokens: 16384,
+		ReasoningEffort:   "max",
+		FingerprintPrompt: "Perform a model fingerprint check. Reply with one JSON object only. Do not call tools, add explanations, or change the requested fields.",
+		SVGPrompt:         "Generate an SVG of a pelican riding a bicycle. Reply with the SVG code only."}
 }
 func (cfg ModelCheckSettings) valid() bool {
-	return cfg.Cooldown >= 5 && cfg.Cooldown <= 3600 && cfg.FingerprintTokens >= 128 && cfg.FingerprintTokens <= 2048 && cfg.SVGTokens >= 1024 && cfg.SVGTokens <= 8192 && strings.TrimSpace(cfg.FingerprintPrompt) != "" && strings.TrimSpace(cfg.SVGPrompt) != "" && len([]rune(cfg.FingerprintPrompt)) <= 1500 && len([]rune(cfg.SVGPrompt)) <= 3000
+	effort := NormalizeMaxReasoningEffort(cfg.ReasoningEffort)
+	return cfg.Cooldown >= 5 && cfg.Cooldown <= 3600 && cfg.FingerprintTokens >= 128 && cfg.FingerprintTokens <= 2048 && cfg.SVGTokens >= 1024 && cfg.SVGTokens <= 16384 && strings.TrimSpace(cfg.FingerprintPrompt) != "" && strings.TrimSpace(cfg.SVGPrompt) != "" && len([]rune(cfg.FingerprintPrompt)) <= 1500 && len([]rune(cfg.SVGPrompt)) <= 3000 && effort != ""
 }
 func (cfg ModelCheckSettings) permits(kind string) bool {
 	return cfg.Enabled && ((kind == fingerprintKind && cfg.FingerprintEnabled) || (kind == svgKind && cfg.SVGEnabled))
@@ -84,7 +87,27 @@ func (s *ChannelMonitorV2Service) CheckSettings(ctx context.Context) (ModelCheck
 	if err != nil {
 		return cfg, errCheckUnavailable
 	}
-	if v := m[modelCheckSetting]; v != "" && (json.Unmarshal([]byte(v), &cfg) != nil || !cfg.valid()) {
+	// Upgrade the settings written by the previous one-shot checker in memory.
+	// Explicit administrator customizations remain intact, while the old built-in
+	// Chinese prompts are replaced by the public A6-compatible defaults.
+	legacy := DefaultModelCheckSettings()
+	if v := m[modelCheckSetting]; v != "" {
+		if json.Unmarshal([]byte(v), &cfg) != nil {
+			return cfg, errCheckUnavailable
+		}
+	}
+	if strings.Contains(cfg.SVGPrompt, "请绘制一只鹈鹕") {
+		cfg.SVGPrompt = legacy.SVGPrompt
+		cfg.SVGTokens = legacy.SVGTokens
+	}
+	if strings.Contains(cfg.FingerprintPrompt, "独立完成下面的随机盲测") {
+		cfg.FingerprintPrompt = legacy.FingerprintPrompt
+		cfg.FingerprintTokens = legacy.FingerprintTokens
+	}
+	if NormalizeMaxReasoningEffort(cfg.ReasoningEffort) == "" {
+		cfg.ReasoningEffort = legacy.ReasoningEffort
+	}
+	if !cfg.valid() {
 		return cfg, errCheckUnavailable
 	}
 	return cfg, nil
@@ -123,6 +146,8 @@ type ModelCheckReport struct {
 	Duration int64           `json:"duration_ms"`
 	Evidence []CheckEvidence `json:"evidence,omitempty"`
 	SVG      string          `json:"svg,omitempty"`
+	KeyID    int64           `json:"-"`
+	Attempts int             `json:"attempts,omitempty"`
 }
 type CheckKeyOption struct {
 	ID   int64  `json:"id"`
@@ -287,9 +312,11 @@ func (s *ChannelMonitorV2Service) CheckHistory(ctx context.Context, user int64, 
 type checkPlan struct {
 	config    ModelCheckSettings
 	key       *APIKey
+	group     *Group
 	quote     ModelCheckQuote
 	prompt    string
 	challenge blindCheck
+	requests  int
 }
 
 func (p *checkPlan) version(input ModelCheckInput) string {
@@ -329,10 +356,16 @@ func (s *ChannelMonitorV2Service) planCheck(ctx context.Context, user int64, inp
 	if v, ok := rates[group.ID]; ok {
 		rate = v
 	}
-	plan := &checkPlan{key: key, config: cfg}
+	plan := &checkPlan{key: key, group: group, config: cfg, requests: 1}
 	plan.prompt, plan.challenge, plan.quote.OutputTokens = makeCheckPrompt(input.Kind, cfg)
+	if input.Kind == fingerprintKind {
+		// A6 performs three valid fingerprint answers for the standard tier. The
+		// quote therefore covers the same three bounded calls.
+		plan.requests = 3
+		plan.quote.OutputTokens *= plan.requests
+	}
 	// Conservative input allowance. A quote is an estimate, never a second debit.
-	plan.quote.InputTokens = 64 + ((len(plan.prompt)+127)/128)*128
+	plan.quote.InputTokens = (64 + ((len(plan.prompt)+127)/128)*128) * plan.requests
 	plan.quote.Balance = key.User.Balance
 	resolver := s.checks.prices
 	if resolver == nil || resolver.billingService == nil {
@@ -343,7 +376,7 @@ func (s *ChannelMonitorV2Service) planCheck(ctx context.Context, user int64, inp
 	if resolved == nil || (resolved.Mode != "" && resolved.Mode != BillingModeToken && resolved.Mode != BillingModePerRequest) {
 		return nil, errCheckPrice
 	}
-	cost, err := resolver.billingService.CalculateCostUnified(CostInput{Ctx: ctx, Group: group, GroupID: &group.ID, Model: input.Model, PricingAt: now, RateMultiplier: rate, RequestCount: 1, Resolver: resolver, Resolved: resolved, Tokens: UsageTokens{InputTokens: plan.quote.InputTokens, OutputTokens: plan.quote.OutputTokens}})
+	cost, err := resolver.billingService.CalculateCostUnified(CostInput{Ctx: ctx, Group: group, GroupID: &group.ID, Model: input.Model, PricingAt: now, RateMultiplier: rate, RequestCount: plan.requests, Resolver: resolver, Resolved: resolved, Tokens: UsageTokens{InputTokens: plan.quote.InputTokens, OutputTokens: plan.quote.OutputTokens}})
 	if err != nil || cost == nil || cost.ActualCost <= 0 || math.IsNaN(cost.ActualCost) || math.IsInf(cost.ActualCost, 0) {
 		return nil, errCheckPrice
 	}
@@ -400,21 +433,65 @@ func (s *ChannelMonitorV2Service) RunModelCheck(ctx context.Context, user int64,
 	if err = s.checks.claim(ctx, user, input.QuoteID, p.version(input), p.config.Cooldown); err != nil {
 		return nil, err
 	}
-	// The gateway is the sole billing authority. Never retry a submitted check.
-	run, cancel := context.WithTimeout(context.WithoutCancel(ctx), 155*time.Second)
+	// The gateway is the sole billing authority. The three fingerprint calls are
+	// the bounded A6-style flow. SVG gets the longer five-minute window because
+	// animation generation is materially slower than text checks.
+	timeout := 155 * time.Second
+	if input.Kind == svgKind {
+		timeout = 5 * time.Minute
+	}
+	run, cancel := context.WithTimeout(context.WithoutCancel(ctx), timeout)
 	defer cancel()
 	started := time.Now()
-	report := &ModelCheckReport{ID: uuid.NewString(), ModelCheckTarget: input.ModelCheckTarget, Status: "failed"}
-	body, _ := json.Marshal(map[string]any{"model": input.Model, "max_tokens": p.quote.OutputTokens, "stream": false, "messages": []map[string]string{{"role": "user", "content": p.prompt}}})
-	req, err := http.NewRequestWithContext(run, http.MethodPost, "http://localhost/v1/chat/completions", bytes.NewReader(body))
-	if err != nil {
-		return nil, errCheckUnavailable
-	}
-	res, err := s.probe.localProbeRequest(req, input.KeyID, input.GroupID, &paidProbe{user, p.key.Key, ip})
-	if err == nil {
-		defer func() { _ = res.Body.Close() }()
+	report := &ModelCheckReport{ID: uuid.NewString(), ModelCheckTarget: input.ModelCheckTarget, Status: "failed", KeyID: input.KeyID, Attempts: p.requests}
+	var evidence [][]CheckEvidence
+	for attempt := 0; attempt < p.requests; attempt++ {
+		body, path := modelCheckRequest(p, input)
+		req, requestErr := http.NewRequestWithContext(run, http.MethodPost, "http://localhost"+path, bytes.NewReader(body))
+		if requestErr != nil {
+			return nil, errCheckUnavailable
+		}
+		res, requestErr := s.probe.localProbeRequest(req, input.KeyID, input.GroupID, &paidProbe{user, p.key.Key, ip})
+		if requestErr != nil || res == nil {
+			continue
+		}
 		if res.StatusCode >= 200 && res.StatusCode < 300 {
-			report.evaluate(res.Body, p.challenge)
+			attemptReport := &ModelCheckReport{ModelCheckTarget: input.ModelCheckTarget, Status: "failed"}
+			attemptReport.evaluate(res.Body, p.challenge)
+			_ = res.Body.Close()
+			if len(attemptReport.Evidence) > 0 {
+				evidence = append(evidence, attemptReport.Evidence)
+			}
+			if attemptReport.SVG != "" && report.SVG == "" {
+				report.SVG = attemptReport.SVG
+			}
+		} else {
+			_ = res.Body.Close()
+		}
+	}
+	if input.Kind == svgKind {
+		if report.SVG != "" {
+			report.Status = "ready"
+		} else {
+			report.Status = "incomplete"
+		}
+	} else {
+		report.Evidence = mergeCheckEvidence(evidence)
+		valid := len(evidence)
+		allPass := len(report.Evidence) == 5
+		for _, item := range report.Evidence {
+			if item.Verdict != "pass" {
+				allPass = false
+				break
+			}
+		}
+		switch {
+		case valid < p.requests || len(report.Evidence) != 5:
+			report.Status = "limited"
+		case allPass:
+			report.Status = "matched"
+		default:
+			report.Status = "different"
 		}
 	}
 	report.At = time.Now().UTC()
@@ -426,6 +503,76 @@ func (s *ChannelMonitorV2Service) RunModelCheck(ctx context.Context, user int64,
 		report.ID = ""
 	}
 	return report, nil
+}
+
+func modelCheckRequest(p *checkPlan, input ModelCheckInput) ([]byte, string) {
+	perRequestTokens := p.quote.OutputTokens
+	if p.requests > 1 {
+		perRequestTokens /= p.requests
+	}
+	effort := NormalizeMaxReasoningEffort(p.config.ReasoningEffort)
+	if effort == "" {
+		effort = "max"
+	}
+	if p.group != nil && (p.group.Platform == PlatformOpenAI || p.group.Platform == PlatformComposite) {
+		body, _ := json.Marshal(map[string]any{
+			"model": input.Model, "input": p.prompt, "max_output_tokens": perRequestTokens, "stream": false,
+			"reasoning": map[string]string{"effort": effort},
+		})
+		return body, "/v1/responses"
+	}
+	if p.group != nil && p.group.Platform == PlatformAnthropic {
+		body, _ := json.Marshal(map[string]any{
+			"model": input.Model, "max_tokens": perRequestTokens,
+			"messages":         []map[string]string{{"role": "user", "content": p.prompt}},
+			"reasoning_effort": effort,
+		})
+		return body, "/v1/messages"
+	}
+	body, _ := json.Marshal(map[string]any{
+		"model": input.Model, "max_tokens": perRequestTokens, "stream": false,
+		"reasoning_effort": effort,
+		"messages":         []map[string]string{{"role": "user", "content": p.prompt}},
+	})
+	return body, "/v1/chat/completions"
+}
+
+func mergeCheckEvidence(attempts [][]CheckEvidence) []CheckEvidence {
+	if len(attempts) == 0 {
+		return nil
+	}
+	counts := make([]map[string]int, 5)
+	dimensions := make([]string, 5)
+	for i := range counts {
+		counts[i] = map[string]int{}
+	}
+	for _, evidence := range attempts {
+		for i, item := range evidence {
+			if i >= len(counts) {
+				break
+			}
+			if dimensions[i] == "" {
+				dimensions[i] = item.Dimension
+			}
+			counts[i][item.Verdict]++
+		}
+	}
+	result := make([]CheckEvidence, 0, 5)
+	for i, values := range counts {
+		if dimensions[i] == "" {
+			continue
+		}
+		verdict := "unknown"
+		best := 0
+		for _, candidate := range []string{"pass", "miss", "unknown"} {
+			if values[candidate] > best {
+				best = values[candidate]
+				verdict = candidate
+			}
+		}
+		result = append(result, CheckEvidence{Dimension: dimensions[i], Verdict: verdict})
+	}
+	return result
 }
 
 func (m *modelChecks) save(ctx context.Context, user int64, r ModelCheckReport) error {

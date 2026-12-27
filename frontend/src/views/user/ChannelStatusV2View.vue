@@ -285,7 +285,7 @@ const isAdmin = computed(() => authStore.isAdmin)
 const views = ['models', 'groups'] as const
 const view = ref<(typeof views)[number]>(route.query.view === 'groups' ? 'groups' : 'models')
 const sorts: MarketSort[] = ['success', 'ttft', 'cache', 'name']
-const sort = ref<MarketSort>(sorts.find((s) => s === route.query.sort) || 'success')
+const sort = ref<MarketSort>(sorts.find((s) => s === route.query.sort) || 'cache')
 const search = ref('')
 const advanced = ref(false)
 const pickerKey = ref(0)
@@ -574,7 +574,7 @@ function syncQuery() {
       model: filter.value.models.join(',') || undefined,
       health_mode: healthMode.value,
       view: view.value === 'groups' ? view.value : undefined,
-      sort: sort.value === 'success' ? undefined : sort.value
+      sort: sort.value === 'cache' ? undefined : sort.value
     }
   })
 }
@@ -621,7 +621,7 @@ function setRange(value: MonitorRange) {
 function clearDimensions() {
   search.value = ''
   pickerKey.value++
-  sort.value = 'success'
+  sort.value = 'cache'
   healthMode.value = 'overall'
   filter.value = {
     ...filter.value,

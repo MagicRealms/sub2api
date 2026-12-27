@@ -270,7 +270,7 @@ const authStore = useAuthStore()
 const subscriptionStore = useSubscriptionStore()
 const onboardingStore = useOnboardingStore()
 const adminSettingsStore = useAdminSettingsStore()
-const { canUseBatchImage, refreshBatchImageAccess } = useBatchImageAccess()
+const { refreshBatchImageAccess } = useBatchImageAccess()
 
 const sidebarCollapsed = computed(() => !isMobile.value && appStore.sidebarCollapsed)
 const mobileOpen = computed(() => appStore.mobileOpen)
@@ -304,8 +304,6 @@ const KeyIcon = { render: () => h(WorkspaceIcon, { name: 'key' }) }
 
 const GuideIcon = { render: () => h(WorkspaceIcon, { name: 'guide' }) }
 const ModelPlazaIcon = { render: () => h(WorkspaceIcon, { name: 'models' }) }
-
-const BatchImageIcon = { render: () => h(WorkspaceIcon, { name: 'image' }) }
 
 const TestCenterIcon = { render: () => h(WorkspaceIcon, { name: 'bot' }) }
 
@@ -588,7 +586,6 @@ const flagPluginManagement = makeSidebarFlag(FeatureFlags.pluginManagement)
 const flagMCP = makeSidebarFlag(FeatureFlags.mcp)
 const flagOpsMonitoring = () => adminSettingsStore.opsMonitoringEnabled
 const flagAdminPayment = () => adminSettingsStore.paymentEnabled
-const flagBatchImageAccess = () => canUseBatchImage.value
 
 // 简易模式不显示管理员的个人区，两种布局仍使用相同的渠道入口和开关。
 function channelNavItems(): NavItem[] {
@@ -620,12 +617,11 @@ function buildSelfNavItems(withDashboard: boolean): NavItem[] {
     ...channelNavItems(),
     { path: '/guide', label: t('usageGuide.nav'), icon: GuideIcon },
     { path: '/test-center', label: t('nav.testCenter'), icon: TestCenterIcon },
-    { path: '/batch-image', label: t('nav.batchImage'), icon: BatchImageIcon, hideInSimpleMode: true, featureFlag: flagBatchImageAccess },
     { path: '/usage', label: t('nav.usage'), icon: { render: () => h(WorkspaceIcon, { name: 'analysis' }) }, hideInSimpleMode: true },
     ...(subscriptionStore.hasActiveSubscriptions ? [{ path: '/subscriptions', label: t('nav.mySubscriptions'), icon: CreditCardIcon, hideInSimpleMode: true, featureFlag: flagSubscription }] : []),
     ...custom.filter(item => item.recharge).map(item => item.link),
-    { path: '/purchase', label: purchaseNavLabel.value, icon: RechargeSubscriptionIcon, hideInSimpleMode: true, featureFlag: flagPayment },
     { path: '/redeem', label: t('nav.redeem'), icon: GiftIcon, hideInSimpleMode: true },
+    { path: '/purchase', label: purchaseNavLabel.value, icon: RechargeSubscriptionIcon, hideInSimpleMode: true, featureFlag: flagPayment },
     { path: '/affiliate', label: t('nav.affiliate'), icon: UsersIcon, hideInSimpleMode: true, featureFlag: flagAffiliate },
     { path: '/profile', label: t('nav.profile'), icon: UserIcon },
     ...(authStore.isTester ? [{ path: '/tester/monitor', label: t('tester.title'), icon: SignalIcon, hideInSimpleMode: true }] : []),

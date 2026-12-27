@@ -836,7 +836,11 @@ export default {
       image: 'Image',
       video: 'Video',
       perRequest: 'Per request',
-      all: 'All'
+      all: 'All',
+      quickFilters: 'Quick filters',
+      quickFiltersHint: 'Filter by brand, group, rate and billing type',
+      models: 'Popular models',
+      modelsHint: 'Click a tag to filter quickly'
     },
     refreshFailed: 'The catalog could not be refreshed. Showing the last loaded version.',
     badges: {

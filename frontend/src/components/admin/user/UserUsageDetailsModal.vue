@@ -4,6 +4,14 @@
       <div v-if="displayUser" class="sw-user-identity">
         <div class="sw-user-avatar">{{ (displayUser.username || displayUser.email || '?').slice(0,1).toUpperCase() }}</div>
         <div class="sw-user-identity-main"><strong :title="displayUser.email">{{ displayUser.email }}</strong><small>#{{ displayUser.id }} · {{ displayUser.username || '—' }} · {{ t(`admin.users.usageDetails.${displayUser.status === 'active' ? 'active' : 'disabled'}`) }}</small></div>
+        <div v-if="details" class="sw-source-mini" data-test="usage-source-distribution">
+          <span class="sw-source-mini-title">{{ t('admin.users.usageDetails.sourceDistribution') }}</span>
+          <div class="sw-source-mini-bars" aria-hidden="true"><i :style="{ width: `${sourceDistribution.subscription.percent}%` }"></i><i :style="{ width: `${sourceDistribution.key.percent}%` }"></i></div>
+          <div class="sw-source-mini-legend">
+            <span :title="sourceTitle('subscription')"><i class="subscription"></i>{{ t('admin.users.usageDetails.subscriptionShare') }} {{ sourceDistribution.subscription.percent.toFixed(1) }}%</span>
+            <span :title="sourceTitle('key')"><i class="key"></i>{{ t('admin.users.usageDetails.keyShare') }} {{ sourceDistribution.key.percent.toFixed(1) }}%</span>
+          </div>
+        </div>
         <div class="sw-user-balance"><span>{{ t('admin.users.usageDetails.balance') }}</span><strong>{{ money(displayUser.balance) }}</strong></div>
       </div>
       <div v-if="loading" role="status" class="flex justify-center py-12"><LoadingSpinner /></div>
@@ -14,12 +22,16 @@
         <div class="sw-user-usage-overview">
         <section class="min-w-0">
           <div class="sw-section-head"><h3><WorkspaceIcon name="analysis" />{{ t('admin.users.usageDetails.sevenDays') }}</h3><button class="sw-section-link" @click="loadDetails">{{ t('admin.users.usageDetails.refresh') }}</button></div>
+          <div class="sw-day-pager">
+            <button class="sw-day-nav" type="button" :disabled="!details.has_earlier" :aria-label="t('admin.users.usageDetails.olderWeek')" @click="changeWeek(1)">‹</button>
           <div class="sw-day-strip" role="group" :aria-label="t('admin.users.usageDetails.selectDay')">
             <button v-for="day in daysNewestFirst" :key="day.date" :data-test="`usage-day-${day.date}`" :title="`${day.date} · ${number(day.requests)}`" :aria-label="day.date" :aria-pressed="selectedDate === day.date" class="sw-day" :class="{ 'is-selected': selectedDate === day.date }" @click="selectedDate = day.date; page = 1">
               <span class="sw-day-date">{{ day.date === details.end_date ? t('admin.users.usageDetails.today') : day.date.slice(5) }}</span>
               <span class="sw-day-meter" aria-hidden="true"><i :style="{ height: `${Math.max(8, day.requests / maxDayRequests * 100)}%` }"></i></span>
               <span class="sw-day-count">{{ number(day.requests) }}</span>
             </button>
+          </div>
+            <button class="sw-day-nav" type="button" :disabled="weekOffset === 0" :aria-label="t('admin.users.usageDetails.newerWeek')" @click="changeWeek(-1)">›</button>
           </div>
           <p class="sw-section-meta mt-2">{{ details.timezone }} · {{ selectedDate }}</p>
         </section>
@@ -83,7 +95,7 @@ import { DASHBOARD_TIMEZONE } from '@/utils/dashboardTime'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { adminAPI } from '@/api/admin'
-import type { UserAPIKeyUsage, UserUsageDetails, UserUsageMetrics } from '@/api/admin/users'
+import type { UserAPIKeyUsage, UserUsageDay, UserUsageDetails, UserUsageMetrics } from '@/api/admin/users'
 import type { AdminUser, ModelStat } from '@/types'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import MetricCard from '@/components/workspace/MetricCard.vue'
@@ -99,6 +111,7 @@ const details = ref<UserUsageDetails | null>(null)
 const loading = ref(false)
 const error = ref(false)
 const selectedDate = ref('')
+const weekOffset = ref(0)
 const search = ref('')
 const page = ref(1)
 const pageSize = 8
@@ -115,7 +128,19 @@ const zero: UserUsageMetrics = { requests: 0, input_tokens: 0, output_tokens: 0,
 const displayUser = computed(() => details.value?.user ?? props.user)
 const daysNewestFirst = computed(() => [...(details.value?.daily ?? [])].reverse())
 const maxDayRequests = computed(() => Math.max(1, ...(details.value?.daily ?? []).map(d => d.requests)))
-const selectedUsage = computed(() => details.value?.daily.find(day => day.date === selectedDate.value) ?? zero)
+const selectedDay = computed<UserUsageDay | null>(() => details.value?.daily.find(day => day.date === selectedDate.value) ?? null)
+const selectedUsage = computed<UserUsageMetrics>(() => selectedDay.value ?? zero)
+const formatLocale = () => locale?.value || 'en-US'
+const sourceDistribution = computed(() => {
+  const subscription = selectedDay.value?.subscription_usage ?? zero
+  const key = selectedDay.value?.key_usage ?? zero
+  const total = subscription.actual_cost + key.actual_cost
+  const percent = (value: number) => total > 0 ? value / total * 100 : 0
+  return {
+    subscription: { ...subscription, percent: percent(subscription.actual_cost) },
+    key: { ...key, percent: percent(key.actual_cost) }
+  }
+})
 const filteredKeys = computed(() => {
   const term = search.value.trim().toLocaleLowerCase()
   return (details.value?.api_keys ?? [])
@@ -124,9 +149,9 @@ const filteredKeys = computed(() => {
 })
 const pageCount = computed(() => Math.max(1, Math.ceil(filteredKeys.value.length / pageSize)))
 const pagedKeys = computed(() => filteredKeys.value.slice((page.value - 1) * pageSize, page.value * pageSize))
-const number = (value: number) => new Intl.NumberFormat(locale.value).format(value)
-const money = (value: number) => new Intl.NumberFormat(locale.value, { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value)
-const distributionMoney = (value: number) => new Intl.NumberFormat(locale.value, { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 6 }).format(value)
+const number = (value: number) => new Intl.NumberFormat(formatLocale()).format(value)
+const money = (value: number) => new Intl.NumberFormat(formatLocale(), { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value)
+const distributionMoney = (value: number) => new Intl.NumberFormat(formatLocale(), { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 6 }).format(value)
 const modelDistribution = computed(() => {
   const sorted = modelStats.value
     .filter(row => Number.isFinite(row.actual_cost) && row.actual_cost > 0)
@@ -153,6 +178,17 @@ const tokenBreakdown = (usage: UserUsageMetrics) => t('admin.users.usageDetails.
   input: number(usage.input_tokens), output: number(usage.output_tokens),
   creation: number(usage.cache_creation_tokens), read: number(usage.cache_read_tokens)
 })
+const sourceTitle = (source: 'subscription' | 'key') => {
+  const usage = sourceDistribution.value[source]
+  return `${number(usage.total_tokens)} Token · ${money(usage.actual_cost)} · ${t('admin.users.usageDetails.quotaTooltip', { quota: money(displayUser.value?.balance ?? 0) })}`
+}
+function changeWeek(delta: number) {
+  const next = weekOffset.value + delta
+  if (next < 0 || (delta > 0 && details.value && !details.value.has_earlier)) return
+  weekOffset.value = next
+  selectedDate.value = ''
+  page.value = 1
+}
 
 async function loadDetails() {
   controller?.abort()
@@ -172,6 +208,7 @@ async function loadDetails() {
   try {
     const result = await adminAPI.users.getUserUsageDetails(userID, {
       timezone: DASHBOARD_TIMEZONE,
+      offsetDays: weekOffset.value * 7,
       signal: controller.signal
     })
     if (version !== requestVersion) return
@@ -220,7 +257,11 @@ async function loadModels(force = false) {
 
 watch(() => [props.show, props.user?.id, selectedDate.value, detailsGeneration.value] as const, () => { void loadModels() })
 
-watch(() => [props.show, props.user?.id] as const, () => {
+watch(() => props.user?.id, () => {
+  weekOffset.value = 0
+})
+
+watch(() => [props.show, props.user?.id, weekOffset.value] as const, () => {
   details.value = null
   selectedDate.value = ''
   search.value = ''
@@ -232,6 +273,21 @@ onBeforeUnmount(() => { ++requestVersion; controller?.abort(); ++modelRequestVer
 
 <style scoped>
 .sw-user-usage-overview { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 20px; }
+.sw-source-mini { min-width: 170px; max-width: 300px; align-self: center; }
+.sw-source-mini-title { display: block; margin-bottom: 6px; color: var(--sw-muted); font-size: 10px; }
+.sw-source-mini-bars { display: flex; height: 7px; overflow: hidden; border-radius: 99px; background: var(--sw-line); }
+.sw-source-mini-bars i { display: block; min-width: 0; }
+.sw-source-mini-bars i:first-child { background: #8b5cf6; }
+.sw-source-mini-bars i:last-child { background: #0ea5a5; }
+.sw-source-mini-legend { display: flex; flex-wrap: wrap; gap: 5px 10px; margin-top: 5px; color: var(--sw-muted); font-size: 9px; }
+.sw-source-mini-legend span { cursor: help; }
+.sw-source-mini-legend i { display: inline-block; height: 5px; width: 5px; margin-right: 4px; border-radius: 50%; background: #0ea5a5; }
+.sw-source-mini-legend i.subscription { background: #8b5cf6; }
+.sw-day-pager { display: flex; align-items: center; gap: 6px; }
+.sw-day-pager .sw-day-strip { flex: 1; min-width: 0; }
+.sw-day-nav { display: inline-flex; height: 28px; width: 24px; align-items: center; justify-content: center; border: 1px solid var(--sw-line); border-radius: 8px; color: var(--sw-muted); font-size: 20px; }
+.sw-day-nav:hover:not(:disabled) { color: var(--sw-blue); border-color: var(--sw-blue); background: var(--sw-soft); }
+.sw-day-nav:disabled { opacity: .35; cursor: not-allowed; }
 .sw-user-model-consumption { min-width: 0; border-left: 1px solid var(--sw-line); padding-left: 20px; }
 .sw-user-model-consumption .sw-section-head { gap: 8px; margin-bottom: 12px; }
 .sw-user-model-consumption .sw-section-head h3 { font-size: 12px; }
@@ -253,5 +309,6 @@ onBeforeUnmount(() => { ++requestVersion; controller?.abort(); ++modelRequestVer
   .sw-user-model-name { flex-basis: 100%; }
   .sw-user-model-cost { font-size: 9px; }
   .sw-model-empty { min-height: 24px; }
+  .sw-source-mini { display: none; }
 }
 </style>

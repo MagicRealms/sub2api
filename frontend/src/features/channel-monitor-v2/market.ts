@@ -27,14 +27,19 @@ export function modelInfo(name: string) {
   return { name, brand: modelBrand(name) || 'other', kind: modelKind({ name, pricing: null }) }
 }
 
-export type MarketRow = MonitorGroupCard & { group_id: number; model: string }
+export type MarketRow = MonitorGroupCard & { group_id: number; model: string; kind: ReturnType<typeof modelKind> }
 export type MarketSort = 'success' | 'ttft' | 'cache' | 'name'
 
 export function marketRows(data: MonitorGroupCardsResponse): MarketRow[] {
   const rows = new Map<string, MarketRow>()
   for (const card of data.model_items || []) {
     if (!card.group_id || !card.model) continue
-    rows.set(card.group_id + '/' + card.model, { ...card, group_id: card.group_id, model: card.model })
+    rows.set(card.group_id + '/' + card.model, {
+      ...card,
+      group_id: card.group_id,
+      model: card.model,
+      kind: modelKind({ name: card.model, pricing: null })
+    })
   }
   // Probes are scoped to a specific model. They cannot fill in another model's
   // gaps or supply its first-token and cache measurements.
@@ -52,6 +57,7 @@ export function marketRows(data: MonitorGroupCardsResponse): MarketRow[] {
           group_name: group.group_name,
           platform: group.platform,
           model: probe.model,
+          kind: modelKind({ name: probe.model, pricing: null }),
           buckets: [],
           probe_history: [probe],
           has_traffic: false,
@@ -95,6 +101,19 @@ export function emptyHealth() {
 
 export function sortRows(rows: MarketRow[], sort: MarketSort) {
   const name = (a: MarketRow, b: MarketRow) => a.model.localeCompare(b.model) || a.group_id - b.group_id
+  const healthRank = (row: MarketRow) => {
+    if (!row.has_traffic && row.health.overall === 'unknown') return 3
+    switch (row.health.overall) {
+      case 'healthy':
+        return 0
+      case 'warning':
+        return 1
+      case 'critical':
+        return 2
+      default:
+        return 3
+    }
+  }
   const value = (row: MarketRow) => {
     if (!row.has_traffic) return -Infinity
     if (sort === 'ttft') return -(row.metrics.ttft.p50_ms ?? Infinity)
@@ -103,6 +122,8 @@ export function sortRows(rows: MarketRow[], sort: MarketSort) {
   }
   return [...rows].sort((a, b) => {
     if (sort === 'name') return name(a, b)
+    const health = healthRank(a) - healthRank(b)
+    if (health) return health
     const order = value(b) - value(a)
     return order || Number(!!a.health.sample_limited) - Number(!!b.health.sample_limited) || name(a, b)
   })

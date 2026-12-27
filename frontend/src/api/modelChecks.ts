@@ -39,6 +39,7 @@ export interface CheckSettings {
   fingerprint_tokens: number
   svg_tokens: number
   cooldown: number
+  reasoning_effort?: string
 }
 const checks = '/channel-monitor-v2/checks'
 const settings = '/admin/channel-iq/checks'
@@ -51,7 +52,7 @@ export const modelChecks = {
   },
   async run(target: CheckTarget, key: number, quote: string) {
     const data = { ...target, key_id: key, quote_id: quote, confirm: true }
-    return (await apiClient.post<CheckReport>(checks + '/run', data, { timeout: 165000 })).data
+    return (await apiClient.post<CheckReport>(checks + '/run', data, { timeout: 310000 })).data
   },
   async settings() {
     return (await apiClient.get<{ settings: CheckSettings; defaults: CheckSettings }>(settings)).data

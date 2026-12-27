@@ -74,6 +74,11 @@ onMounted(load)
             :disabled="busy"
           />
         </label>
+        <div class="flex flex-wrap items-center gap-3 text-sm">
+          <span>{{ label('reasoning') }}</span>
+          <strong class="rounded-lg bg-sky-50 px-3 py-1.5 font-mono text-sky-700 dark:bg-sky-950/40 dark:text-sky-300">{{ form.reasoning_effort || 'max' }}</strong>
+          <span class="text-xs text-gray-500 dark:text-dark-400">{{ label('reasoningHint') }}</span>
+        </div>
       </section>
       <div class="settings-grid">
         <section v-for="kind in types" :key="kind" class="card">
@@ -104,7 +109,7 @@ onMounted(load)
               class="input max-w-28"
               type="number"
               :min="kind === 'svg' ? 1024 : 128"
-              :max="kind === 'svg' ? 8192 : 2048"
+              :max="kind === 'svg' ? 16384 : 2048"
               required
               :disabled="busy"
             />

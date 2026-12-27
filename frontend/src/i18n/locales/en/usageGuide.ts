@@ -1,6 +1,18 @@
 export default {
   usageGuide: {
     nav: 'Getting started',
+    cc: {
+      title: 'Connect with CC Switch in one step',
+      intro: 'Install the official CC Switch app, return to API Keys and import your key. {site} keeps protocol and endpoint setup short and clear.',
+      download: 'Download CC Switch', openKeys: 'Open API Keys', desktop: 'Desktop setup assistant',
+      stepsTitle: 'Start in three steps', stepsHint: 'Install, import, choose a model',
+      step1Title: 'Install CC Switch', step1Text: 'Download the package for your system from the official GitHub Releases page and install it.',
+      step2Title: 'Import from API Keys', step2Text: 'Find the key in API Keys, click Import to CC Switch, and confirm the protocol and site details.',
+      step3Title: 'Enable and choose a model', step3Text: 'Enable the imported profile in CC Switch, choose a model available to the key group, and send a short test message.',
+      protocolTitle: 'Choose the protocol for your key', responsesTitle: 'Responses / Codex', responsesText: 'Use for OpenAI Responses and Codex groups. Select the Responses or Codex profile during import.', chatTitle: 'Chat Completions', chatText: 'Use for OpenAI-compatible text groups such as DeepSeek, Zhipu and Qwen.', messagesTitle: 'Anthropic Messages', messagesText: 'Use for Claude or Anthropic Messages groups and import the Claude Code profile.', copyUrl: 'Copy address',
+      importHint: 'Your key determines available groups and models. Use the exact model name shown in API Keys after import.', verifyTitle: 'Verify and troubleshoot', verifyStepTitle: 'Send a short message first', verifyStepText: 'Start with “Hello, introduce yourself in one sentence.” If the model is missing, check the key’s available models in Model Plaza.',
+      faqTitle: 'Frequently asked questions', faqKeyQ: 'What if import says unauthorized?', faqKeyA: 'Check that CC Switch is using the imported key and that the key is still enabled. A disabled key must be enabled or replaced.', faqModelQ: 'Can different keys use the same model?', faqModelA: 'Yes, when that model is available in each key’s groups. Use the model shown by Model Plaza and the key configuration.', faqErrorQ: 'Why avoid a long manual configuration?', faqErrorA: 'Protocol, endpoint and model fields must agree. The import flow reduces typos and makes troubleshooting easier.'
+    },
     eyebrow: 'QUICK START · YOUR FIRST REQUEST',
     title: 'New to our API gateway?',
     titleAccent: 'Let’s get you connected.',

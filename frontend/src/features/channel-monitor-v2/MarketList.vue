@@ -116,6 +116,7 @@ watch(current, (value) => {
   <div ref="root" class="market-list" :class="{ extended: showThroughput }" data-testid="market-list">
     <div class="line column-head">
       <span>{{ t('channelMonitorV2.market.identity') }}</span>
+      <span>{{ t('channelMonitorV2.market.group') }}</span>
       <span>{{ t('channelMonitorV2.market.state') }}</span>
       <span>{{ t('channelMonitorV2.market.history') }} · {{ range }}</span>
       <span>{{ t('channelMonitorV2.metrics.successRate') }}</span>
@@ -136,11 +137,11 @@ watch(current, (value) => {
         <span class="model-logo"><ModelIcon :model="row.model" size="24px" /></span>
         <span class="min-w-0">
           <b class="block truncate" :title="row.model">{{ row.model }}</b>
-          <small class="block truncate" :title="row.group_name"
-            >#{{ row.group_id }} · {{ row.group_name }}</small
-          >
         </span>
       </button>
+      <span class="group-cell">
+        <span class="group-pill" :title="row.group_name">{{ row.group_name }}</span>
+      </span>
       <span class="status">
         <span class="status-tag" :data-state="state">
           <i />{{
@@ -165,13 +166,13 @@ watch(current, (value) => {
           row.has_traffic && row.metrics.success_rate != null ? percent(row.metrics.success_rate) : '—'
         }}</b>
       </span>
-      <span class="delay measure">
+      <span class="delay measure" :class="{ 'image-delay': row.kind === 'image' }">
         <small class="mobile">{{ t('channelMonitorV2.market.speed') }}</small>
-        <b class="inline-flex items-center gap-1"
-          ><Icon name="clock" size="xs" class="text-sky-500" />{{ ms(row.metrics.ttft.p50_ms) }}</b
+        <b class="inline-flex items-center gap-1" :title="row.kind === 'image' ? t('channelMonitorV2.market.imageLatencyHint') : undefined"
+          ><Icon name="clock" size="xs" />{{ ms(row.kind === 'image' ? row.metrics.duration.p50_ms : row.metrics.ttft.p50_ms) }}</b
         >
-        <small v-if="row.metrics.ttft.avg_ms != null" class="desktop"
-          >AVG {{ ms(row.metrics.ttft.avg_ms) }}</small
+        <small v-if="(row.kind === 'image' ? row.metrics.duration.avg_ms : row.metrics.ttft.avg_ms) != null" class="desktop"
+          >{{ row.kind === 'image' ? t('channelMonitorV2.market.imageLatency') : 'AVG' }} {{ ms(row.kind === 'image' ? row.metrics.duration.avg_ms : row.metrics.ttft.avg_ms) }}</small
         >
       </span>
       <span class="cache measure">
@@ -256,7 +257,7 @@ watch(current, (value) => {
 <style scoped>
 .market-list {
   scroll-margin-top: 95px;
-  --cols: minmax(156px, 1.38fr) minmax(73px, 0.54fr) minmax(116px, 1.25fr) minmax(66px, 0.58fr)
+  --cols: minmax(156px, 1.32fr) minmax(108px, 0.85fr) minmax(73px, 0.54fr) minmax(116px, 1.25fr) minmax(66px, 0.58fr)
     minmax(78px, 0.67fr) minmax(58px, 0.55fr);
   --checks: minmax(139px, 1fr);
 }
@@ -301,6 +302,34 @@ watch(current, (value) => {
 .identity b {
   font-size: 14px;
   letter-spacing: -0.2px;
+}
+.group-cell {
+  min-width: 0;
+}
+.group-pill {
+  display: inline-flex;
+  max-width: 100%;
+  align-items: center;
+  border: 1px solid color-mix(in srgb, var(--blue) 20%, var(--line));
+  border-radius: 999px;
+  padding: 5px 9px;
+  color: var(--ink);
+  background: color-mix(in srgb, var(--blue) 6%, transparent);
+  font-size: 11px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.image-delay {
+  color: #6d4bd8;
+}
+.image-delay b,
+.image-delay small {
+  color: #6d4bd8;
+}
+.image-delay svg {
+  color: #8b5cf6;
 }
 .line small {
   display: block;
@@ -459,6 +488,10 @@ watch(current, (value) => {
   .identity {
     grid-column: span 9;
     gap: 8px;
+  }
+  .group-cell {
+    grid-column: span 12;
+    margin-top: -4px;
   }
   .status {
     grid-column: span 3;

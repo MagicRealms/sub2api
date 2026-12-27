@@ -1,5 +1,12 @@
 <template>
   <div class="plaza-filter-bar sunworld-catalog-filter space-y-3 p-3.5 sm:p-4">
+    <div class="plaza-filter-heading">
+      <span class="plaza-filter-heading-icon"><Icon name="filter" size="sm" /></span>
+      <div>
+        <strong>{{ t('modelPlaza.filters.quickFilters') }}</strong>
+        <small>{{ t('modelPlaza.filters.quickFiltersHint') }}</small>
+      </div>
+    </div>
     <div class="plaza-filter-grid">
       <div class="plaza-search relative min-w-0">
         <Icon name="search" size="sm" class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 dark:text-dark-500" />
@@ -179,6 +186,35 @@ function chipClass(active: boolean): string {
 <style scoped>
 .plaza-filter-bar {
   container-type: inline-size;
+}
+
+.plaza-filter-heading {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--sw-ink, #16243b);
+}
+.plaza-filter-heading-icon {
+  display: inline-flex;
+  height: 30px;
+  width: 30px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9px;
+  color: #087fca;
+  background: #e8f6ff;
+}
+.plaza-filter-heading strong,
+.plaza-filter-heading small {
+  display: block;
+}
+.plaza-filter-heading strong {
+  font-size: 13px;
+}
+.plaza-filter-heading small {
+  margin-top: 2px;
+  color: #8190a6;
+  font-size: 11px;
 }
 
 .plaza-filter-grid {

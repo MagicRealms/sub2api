@@ -68,6 +68,8 @@ export interface UserUsageMetrics {
 
 export interface UserUsageDay extends UserUsageMetrics {
   date: string
+  key_usage?: UserUsageMetrics
+  subscription_usage?: UserUsageMetrics
 }
 
 export interface UserAPIKeyUsage {
@@ -92,14 +94,15 @@ export interface UserUsageDetails {
   total: UserUsageMetrics
   daily: UserUsageDay[]
   api_keys: UserAPIKeyUsage[]
+  has_earlier?: boolean
 }
 
 export async function getUserUsageDetails(
   id: number,
-  options?: { timezone?: string; signal?: AbortSignal }
+  options?: { timezone?: string; offsetDays?: number; signal?: AbortSignal }
 ): Promise<UserUsageDetails> {
   const { data } = await apiClient.get<UserUsageDetails>(`/admin/users/${id}/usage-details`, {
-    params: { timezone: options?.timezone },
+    params: { timezone: options?.timezone, offset_days: options?.offsetDays },
     signal: options?.signal
   })
   return data

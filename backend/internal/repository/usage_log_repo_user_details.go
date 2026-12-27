@@ -113,5 +113,61 @@ func (r *usageLogRepository) GetUserUsageDetails(ctx context.Context, userID int
 	for date, metrics := range daily {
 		details.Daily = append(details.Daily, usagestats.UserUsageDay{Date: date, UserUsageMetrics: metrics})
 	}
+	// Split each calendar day into subscription and API-key usage. This powers
+	// the admin detail distribution without exposing raw usage rows.
+	sourceQuery := `SELECT TO_CHAR(ul.created_at AT TIME ZONE $3, 'YYYY-MM-DD') AS day,
+		CASE WHEN ul.subscription_id IS NULL THEN 'key' ELSE 'subscription' END AS source,
+		COUNT(*) AS requests,
+		COALESCE(SUM(ul.input_tokens), 0), COALESCE(SUM(ul.output_tokens), 0),
+		COALESCE(SUM(ul.cache_creation_tokens), 0), COALESCE(SUM(ul.cache_read_tokens), 0),
+		COALESCE(SUM(ul.actual_cost), 0)
+		FROM usage_logs ul
+		WHERE ul.user_id = $1 AND ul.created_at >= $2 AND ul.created_at < $4 AND ` + usageLogSuccessFilterUL + `
+		GROUP BY day, source`
+	sourceRows, err := r.sql.QueryContext(ctx, sourceQuery, userID, start, timezone, end)
+	if err != nil {
+		return nil, fmt.Errorf("query user usage source split: %w", err)
+	}
+	defer sourceRows.Close()
+	byDate := make(map[string]*usagestats.UserUsageDay)
+	for i := range details.Daily {
+		byDate[details.Daily[i].Date] = &details.Daily[i]
+	}
+	for sourceRows.Next() {
+		var day, source string
+		var metrics usagestats.UserUsageMetrics
+		if err := sourceRows.Scan(&day, &source, &metrics.Requests, &metrics.InputTokens, &metrics.OutputTokens,
+			&metrics.CacheCreationTokens, &metrics.CacheReadTokens, &metrics.ActualCost); err != nil {
+			return nil, fmt.Errorf("scan user usage source split: %w", err)
+		}
+		metrics.TotalTokens = metrics.InputTokens + metrics.OutputTokens + metrics.CacheCreationTokens + metrics.CacheReadTokens
+		item := byDate[day]
+		if item == nil {
+			value := usagestats.UserUsageDay{Date: day}
+			details.Daily = append(details.Daily, value)
+			item = &details.Daily[len(details.Daily)-1]
+			byDate[day] = item
+		}
+		if source == "subscription" {
+			item.SubscriptionUsage.Add(metrics)
+		} else {
+			item.KeyUsage.Add(metrics)
+		}
+	}
+	if err := sourceRows.Err(); err != nil {
+		return nil, fmt.Errorf("read user usage source split: %w", err)
+	}
 	return details, nil
+}
+
+func (r *usageLogRepository) HasUserUsageBefore(ctx context.Context, userID int64, before time.Time) (bool, error) {
+	var exists bool
+	err := scanSingleRow(ctx, r.sql, `SELECT EXISTS(
+		SELECT 1 FROM usage_logs ul
+		WHERE ul.user_id = $1 AND ul.created_at < $2 AND `+usageLogSuccessFilterUL+`
+	)`, []any{userID, before}, &exists)
+	if err != nil {
+		return false, fmt.Errorf("check earlier user usage: %w", err)
+	}
+	return exists, nil
 }
