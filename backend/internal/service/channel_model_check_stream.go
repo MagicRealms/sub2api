@@ -78,7 +78,7 @@ func (a *checkSVGStream) appendText(dst *strings.Builder, text string) {
 		a.sample.Reason = "tooLarge"
 		return
 	}
-	dst.WriteString(text)
+	_, _ = dst.WriteString(text)
 }
 
 func (a *checkSVGStream) dispatch() {
