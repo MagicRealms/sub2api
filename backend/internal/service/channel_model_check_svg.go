@@ -132,3 +132,57 @@ func safeSVGPresentation(value string) bool {
 	}
 	return true
 }
+
+// Public replays only need drawing and motion. Drop comments, text and
+// accessibility metadata that a model may have embedded in the document.
+// Private originals and receipts are kept under the owner's history key.
+func publicAnimation(src string) string {
+	art, ok := checkAnimation(src)
+	if !ok {
+		return ""
+	}
+	d := xml.NewDecoder(strings.NewReader(art))
+	var b strings.Builder
+	enc := xml.NewEncoder(&b)
+	for {
+		token, err := d.Token()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return ""
+		}
+		switch elem := token.(type) {
+		case xml.StartElement:
+			if elem.Name.Local == "title" || elem.Name.Local == "desc" {
+				if d.Skip() != nil {
+					return ""
+				}
+				continue
+			}
+			// checkAnimation enforces one SVG namespace. Retain its default
+			// declaration without emitting a separate namespace on each child.
+			elem.Name.Space = ""
+			attrs := elem.Attr[:0]
+			for _, a := range elem.Attr {
+				if a.Name.Space == "" && a.Name.Local != "aria-label" && a.Name.Local != "class" {
+					attrs = append(attrs, a)
+				}
+			}
+			elem.Attr = attrs
+			if enc.EncodeToken(elem) != nil {
+				return ""
+			}
+		case xml.EndElement:
+			elem.Name.Space = ""
+			if enc.EncodeToken(elem) != nil {
+				return ""
+			}
+		}
+	}
+	if enc.Close() != nil {
+		return ""
+	}
+	replay, _ := checkAnimation(b.String())
+	return replay
+}

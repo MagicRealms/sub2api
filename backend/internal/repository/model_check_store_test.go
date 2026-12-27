@@ -46,3 +46,20 @@ func TestModelCheckRedisExclusiveLeaseAndTerminalHistory(t *testing.T) {
 	mock.FastForward(2 * time.Hour)
 	require.Empty(t, mock.Keys())
 }
+
+func TestModelCheckSharedArtworkKeepsFingerprintStatus(t *testing.T) {
+	mock := miniredis.RunT(t)
+	rdb := redis.NewClient(&redis.Options{Addr: mock.Addr()})
+	t.Cleanup(func() { _ = rdb.Close() })
+	s := NewModelCheckStore(rdb)
+	ctx := context.Background()
+	require.NoError(t, s.Put(ctx, "latest", "limited", time.Hour))
+	require.NoError(t, s.SaveReport(ctx, "mine", []byte("receipt"), "animations", []byte("drawing"), "", "ready", time.Hour, "", ""))
+	items, err := s.List(ctx, "animations", 0, 5)
+	require.NoError(t, err)
+	require.Equal(t, []string{"drawing"}, items)
+	require.Equal(t, "limited", rdb.Get(ctx, "latest").Val())
+	require.False(t, mock.Exists(""))
+	mock.FastForward(2 * time.Hour)
+	require.Empty(t, mock.Keys())
+}

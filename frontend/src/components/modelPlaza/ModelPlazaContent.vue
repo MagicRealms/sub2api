@@ -1,33 +1,50 @@
 <template>
-  <div class="space-y-5">
-    <div class="sunworld-catalog-hero relative overflow-hidden px-5 py-6 sm:px-7">
-      <div class="relative flex flex-wrap items-center justify-between gap-6">
-        <div>
-          <div class="sunworld-catalog-eyebrow"><span class="sunworld-catalog-eyebrow-icon"><Icon name="grid" size="sm" /></span>MODEL CATALOG</div>
-          <h1 v-if="!embedded" class="mt-3 text-2xl font-semibold tracking-tight text-white sm:text-3xl">{{ t('modelPlaza.title') }}</h1>
-          <p :class="!embedded ? 'mt-2' : ''" class="max-w-2xl text-sm leading-6 text-white/70">{{ t('modelPlaza.cards.intro') }}</p>
+  <div class="market-theme catalog">
+    <section class="catalog-surface">
+      <header class="catalog-header">
+        <div class="catalog-title">
+          <span class="title-icon"><Icon name="grid" size="md" /></span>
+          <component :is="embedded ? 'h2' : 'h1'">{{ t('modelPlaza.title') }}</component>
         </div>
-        <div class="flex flex-wrap items-center gap-4">
-          <dl v-if="response && !loading" class="sunworld-catalog-summary" data-test="plaza-summary">
-            <div><dt>{{ t('modelPlaza.cards.groups') }}</dt><dd>{{ response.groups.length }}</dd></div>
-            <div><dt>{{ t('modelPlaza.cards.uniqueModels') }}</dt><dd>{{ uniqueModelCount }}</dd></div>
-          </dl>
-          <button type="button" class="btn btn-secondary" :disabled="refreshing || loading" :aria-label="t('modelPlaza.cards.refresh')" @click="$emit('refresh')">
-            <Icon name="refresh" size="sm" :class="refreshing ? 'animate-spin' : ''" />
-            <span>{{ t(refreshing ? 'modelPlaza.cards.refreshing' : 'modelPlaza.cards.refresh') }}</span>
+        <dl v-if="response && !loading" class="catalog-totals" data-test="plaza-summary">
+          <div><dt>{{ t('modelPlaza.cards.groups') }}</dt><dd>{{ response.groups.length }}</dd></div>
+          <div><dt>{{ t('modelPlaza.cards.uniqueModels') }}</dt><dd>{{ uniqueModelCount }}</dd></div>
+        </dl>
+        <button v-if="descriptionHtml" type="button" class="catalog-control" :aria-expanded="notesOpen" @click="notesOpen = !notesOpen">
+          <Icon name="infoCircle" size="sm" />
+          {{ t('modelPlaza.cards.usageNotes') }}
+          <Icon :name="notesOpen ? 'chevronUp' : 'chevronDown'" size="xs" />
+        </button>
+        <button type="button" class="catalog-control refresh" :disabled="refreshing || loading"
+          :aria-label="t('modelPlaza.cards.refresh')" :title="t(refreshing ? 'modelPlaza.cards.refreshing' : 'modelPlaza.cards.refresh')" @click="$emit('refresh')">
+          <Icon name="refresh" size="sm" :class="{ 'animate-spin': refreshing }" />
+        </button>
+      </header>
+      <div v-if="descriptionHtml" v-show="notesOpen" class="plaza-description" v-html="descriptionHtml"></div>
+      <PlazaFilterBar
+        v-if="!loading && !error && response"
+        v-model:platform="selectedPlatform"
+        v-model:group-id="selectedGroupId"
+        v-model:rate="selectedRate"
+        v-model:mode="selectedMode"
+        v-model:search="searchQuery"
+        v-model:model="pickedModel"
+        :tiles="tiles"
+        :model-counts="modelCounts"
+        :groups="groupOptions"
+        :rates="rates"
+        @reset="resetFilters"
+      >
+        <div class="catalog-kinds" role="group" :aria-label="t('modelPlaza.filters.capability')">
+          <button v-for="kind in modelKinds" :key="kind.value" type="button" :aria-pressed="selectedKind === kind.value"
+            :data-kind="kind.value" :aria-label="kind.label" @click="selectedKind = kind.value">
+            <span class="kind-label">{{ kind.label }}</span>
+            <span class="kind-short">{{ t('channelMonitorV2.market.' + kind.value) }}</span>
+            <span class="kind-count">{{ kind.count }}</span>
           </button>
         </div>
-      </div>
-    </div>
-
-    <!-- 全局价格说明(管理员配置,Markdown) -->
-    <details
-      v-if="descriptionHtml"
-      class="rounded-2xl border border-gray-200/70 bg-white/60 text-sm dark:border-dark-700/70 dark:bg-dark-800/40"
-    >
-      <summary class="cursor-pointer px-5 py-3 text-xs font-medium text-gray-600 focus-visible:outline-primary-500 dark:text-dark-300">{{ t('modelPlaza.cards.usageNotes') }}</summary>
-      <div class="plaza-description border-t border-gray-100 px-5 py-4 dark:border-dark-700/60" v-html="descriptionHtml"></div>
-    </details>
+      </PlazaFilterBar>
+    </section>
 
     <!-- 未登录提示 -->
     <p
@@ -52,50 +69,13 @@
       {{ t('modelPlaza.loadFailed') }}
     </div>
     <template v-else>
-      <!-- 筛选区:平台 → 分组 → 倍率 -->
-      <PlazaFilterBar
-        :platforms="platforms"
-        :groups="groupOptions"
-        :rates="rates"
-        :platform="selectedPlatform"
-        :group-id="selectedGroupId"
-        :rate="selectedRate"
-        :search="searchQuery"
-        :mode="selectedMode"
-        @update:platform="selectedPlatform = $event"
-        @update:group-id="selectedGroupId = $event"
-        @update:rate="selectedRate = $event"
-        @update:search="searchQuery = $event"
-        @update:mode="selectedMode = $event"
-      />
-
-      <div v-if="popularModels.length" class="plaza-model-strip" data-test="plaza-model-strip">
-        <div class="plaza-model-strip-head">
-          <span class="plaza-model-strip-title"><Icon name="grid" size="sm" />{{ t('modelPlaza.filters.models') }}</span>
-          <span class="plaza-model-strip-hint">{{ t('modelPlaza.filters.modelsHint') }}</span>
-        </div>
-        <div class="plaza-model-chips">
-          <button
-            v-for="model in popularModels"
-            :key="model"
-            type="button"
-            class="plaza-model-chip"
-            :class="{ 'is-active': searchQuery.trim().toLowerCase() === model.toLowerCase() }"
-            @click="searchQuery = searchQuery.trim().toLowerCase() === model.toLowerCase() ? '' : model"
-          >
-            <span>{{ model }}</span>
-            <small>{{ modelCounts[model] }}</small>
-          </button>
-        </div>
+      <div class="catalog-results" aria-live="polite">
+        <strong data-test="plaza-result-count">{{ t('modelPlaza.cards.showingModels', { count: modelEntries.length }) }}</strong>
+        <button v-if="pickedModel" type="button" class="picked-name" @click="pickedModel = ''">
+          {{ pickedModel }} <Icon name="x" size="xs" />
+        </button>
       </div>
-
-      <p v-if="modelEntries.length" class="text-xs text-gray-500 dark:text-dark-400" data-test="plaza-result-count">
-        {{ t('modelPlaza.cards.showingModels', { count: modelEntries.length }) }}
-      </p>
-      <div class="sw-model-kinds" role="group" :aria-label="t('modelPlaza.filters.capability')">
-        <button v-for="kind in modelKinds" :key="kind.value" type="button" :class="{ 'is-active': selectedKind === kind.value }" :aria-pressed="selectedKind === kind.value" :data-kind="kind.value" @click="selectedKind = kind.value">{{ kind.label }}<span>{{ kind.count }}</span></button>
-      </div>
-      <div v-if="modelEntries.length > 0" class="sunworld-model-grid grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
+      <div v-if="modelEntries.length > 0" class="catalog-grid">
         <PlazaModelCard v-for="entry in modelEntries" :key="entry.key" :entry="entry" @open="detail = $event" />
       </div>
       <div
@@ -121,7 +101,7 @@ import BaseDialog from '@/components/common/BaseDialog.vue'
 import PlazaFilterBar from './PlazaFilterBar.vue'
 import PlazaModelCard from './PlazaModelCard.vue'
 import PlazaGroupSection from './PlazaGroupSection.vue'
-import { modelKind, modelRate, type PlazaModelEntry, type PlazaModelVariant } from './modelCards'
+import { modelKind, modelPlazaPlatformLabel, modelRate, type PlazaModelEntry, type PlazaModelVariant } from './modelCards'
 import type { ModelPlazaGroup, ModelPlazaResponse } from '@/api/modelPlaza'
 import { useAuthStore } from '@/stores/auth'
 
@@ -131,7 +111,7 @@ const props = defineProps<{
   error?: boolean
   refreshing?: boolean
   refreshError?: boolean
-  /** 后台内嵌形态(AppLayout 内):隐藏页头。 */
+  /** 后台内嵌时页面已有一级标题。 */
   embedded?: boolean
 }>()
 defineEmits<{ refresh: [] }>()
@@ -150,6 +130,22 @@ const modelKinds = computed(() => (['all', 'chat', 'image', 'audio', 'video'] as
   count: new Set(filteredGroups.value.flatMap(g => g.models.filter(m => value === 'all' || modelKind(m) === value).map(m => `${m.platform}:${m.name}`))).size,
 })))
 const searchQuery = ref('')
+const pickedModel = ref('')
+const notesOpen = ref(false)
+
+function resetFilters() {
+  selectedKind.value = 'all'
+  selectedPlatform.value = 'all'
+  selectedGroupId.value = 'all'
+  selectedRate.value = 'all'
+  selectedMode.value = 'all'
+  searchQuery.value = ''
+  pickedModel.value = ''
+}
+
+watch([selectedKind, selectedPlatform, selectedGroupId, selectedRate, selectedMode, searchQuery], () => {
+  pickedModel.value = ''
+})
 const detail = ref<PlazaModelVariant | null>(null)
 const detailGroup = computed(() => {
   if (!detail.value) return null
@@ -158,16 +154,9 @@ const detailGroup = computed(() => {
   return group && model ? { ...group, models: [model] } : null
 })
 const uniqueModelCount = computed(() => new Set((props.response?.groups ?? []).flatMap(g => g.models.map(m => `${m.platform}:${m.name}`))).size)
-const modelCounts = computed<Record<string, number>>(() => {
-  const counts: Record<string, number> = {}
-  for (const group of props.response?.groups ?? []) {
-    for (const model of group.models) counts[model.name] = (counts[model.name] || 0) + 1
-  }
-  return counts
-})
-const popularModels = computed(() => Object.keys(modelCounts.value).sort((a, b) => modelCounts.value[b] - modelCounts.value[a] || a.localeCompare(b, undefined, { numeric: true })).slice(0, 10))
-
-const searchActive = computed(() => searchQuery.value.trim() !== '')
+const searchActive = computed(() => selectedKind.value !== 'all' || selectedPlatform.value !== 'all' ||
+  selectedGroupId.value !== 'all' || selectedRate.value !== 'all' || selectedMode.value !== 'all' ||
+  searchQuery.value.trim() !== '')
 
 const descriptionHtml = computed(() => {
   const md = props.response?.description?.trim()
@@ -180,9 +169,15 @@ function effectiveRate(g: ModelPlazaGroup): number {
   return g.user_rate_multiplier ?? g.rate_multiplier
 }
 
-const platforms = computed(() =>
-  [...new Set((props.response?.groups ?? []).flatMap(g => g.models.map(m => m.platform)).filter(Boolean))].sort()
-)
+const platformSamples = computed(() => {
+  const samples = new Map<string, string>()
+  for (const group of props.response?.groups ?? []) {
+    for (const model of group.models) {
+      if (model.platform && !samples.has(model.platform)) samples.set(model.platform, model.name)
+    }
+  }
+  return samples
+})
 
 const groupOptions = computed(() =>
   (props.response?.groups ?? []).map((g) => ({
@@ -207,14 +202,11 @@ watch(rates, (list) => {
 })
 watch(() => props.response, () => {
   if (selectedGroupId.value !== 'all' && !props.response?.groups.some(g => g.id === selectedGroupId.value)) selectedGroupId.value = 'all'
-  if (selectedPlatform.value !== 'all' && !platforms.value.includes(selectedPlatform.value)) selectedPlatform.value = 'all'
+  if (selectedPlatform.value !== 'all' && !platformSamples.value.has(selectedPlatform.value)) selectedPlatform.value = 'all'
 })
 
-const filteredGroups = computed(() => {
+const matchingGroups = computed(() => {
   let groups = props.response?.groups ?? []
-  if (selectedPlatform.value !== 'all') {
-    groups = groups.map(g => ({ ...g, models: g.models.filter(m => m.platform === selectedPlatform.value) })).filter(g => g.models.length > 0)
-  }
   if (selectedGroupId.value !== 'all') {
     groups = groups.filter((g) => g.id === selectedGroupId.value)
   }
@@ -249,8 +241,34 @@ const filteredGroups = computed(() => {
   )
 })
 
+// Brand counts exclude the brand itself so users can compare the other choices.
+const tiles = computed(() => {
+  const names = new Map<string, Set<string>>()
+  for (const group of matchingGroups.value) {
+    for (const model of group.models) {
+      if (selectedKind.value !== 'all' && modelKind(model) !== selectedKind.value) continue
+      const set = names.get(model.platform) ?? new Set<string>()
+      set.add(model.name)
+      names.set(model.platform, set)
+    }
+  }
+  const brands = Array.from(platformSamples.value, ([key, sample]) => {
+    const count = names.get(key)?.size ?? 0
+    return { key, label: modelPlazaPlatformLabel(key), count, sample, disabled: count === 0 && key !== selectedPlatform.value }
+  }).sort((a, b) => b.count - a.count || a.label.localeCompare(b.label))
+  return [{ key: '', count: brands.reduce((sum, brand) => sum + brand.count, 0), sample: '', label: '' }, ...brands]
+})
+
+const filteredGroups = computed(() => {
+  let groups = matchingGroups.value
+  if (selectedPlatform.value !== 'all') {
+    groups = groups.map(g => ({ ...g, models: g.models.filter(m => m.platform === selectedPlatform.value) })).filter(g => g.models.length > 0)
+  }
+  return groups
+})
+
 /** Each model appears once; only groups returned by the server become selectable. */
-const modelEntries = computed(() => {
+const availableEntries = computed(() => {
   const entries = new Map<string, PlazaModelEntry>()
   for (const group of filteredGroups.value) {
     for (const model of group.models) {
@@ -270,59 +288,114 @@ const modelEntries = computed(() => {
   const isImage = (entry: PlazaModelEntry) => entry.variants[0]?.model.pricing?.billing_mode === 'image' || /image|dall-e/i.test(entry.name)
   return [...entries.values()].sort((a, b) => a.platform.localeCompare(b.platform) || Number(isImage(a)) - Number(isImage(b)) || b.name.localeCompare(a.name, undefined, { numeric: true }))
 })
+const modelCounts = computed(() => {
+  const counts = new Map<string, number>()
+  for (const entry of availableEntries.value) {
+    counts.set(entry.name, (counts.get(entry.name) ?? 0) + entry.variants.length)
+  }
+  return new Map([...counts].sort(([a, x], [b, y]) => y - x || a.localeCompare(b, undefined, { numeric: true })))
+})
+watch(modelCounts, counts => {
+  if (!counts.has(pickedModel.value)) pickedModel.value = ''
+})
+const modelEntries = computed(() => pickedModel.value
+  ? availableEntries.value.filter(entry => entry.name === pickedModel.value)
+  : availableEntries.value)
 </script>
 
 <style scoped>
+
+.catalog {
+  container-type: inline-size;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  --pad: clamp(12px, 2vw, 22px);
+}
+.catalog-surface {
+  border: 1px solid var(--line);
+  background: var(--surface);
+  border-radius: 18px;
+  box-shadow: 0 4px 18px #24476a06;
+}
+.catalog-header, .catalog-title, .catalog-control, .catalog-totals, .catalog-totals div, .catalog-kinds, .catalog-kinds button, .catalog-results, .picked-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.catalog-header {
+  padding: 16px var(--pad);
+  flex-wrap: wrap;
+  border-bottom: 1px solid var(--line);
+}
+.catalog-title { margin-right: auto; gap: 11px; font-size: 19px; font-weight: 700; letter-spacing: -.025em; }
+.title-icon { display: grid; place-items: center; background: var(--soft); color: var(--blue); width: 38px; height: 38px; border-radius: 12px; }
+.catalog-totals { margin-inline: 8px 14px; gap: 20px; font-size: 12px; color: var(--muted); }
+.catalog-totals dd { font-size: 18px; font-weight: 650; color: var(--ink); font-variant-numeric: tabular-nums; }
+.catalog-control, .picked-name {
+  border: 1px solid var(--line);
+  padding: 0 11px;
+  height: 34px;
+  color: var(--muted);
+  border-radius: 10px;
+  font-size: 12px;
+}
+.catalog-control.refresh { padding-inline: 8px; }
+.catalog-control:hover, .catalog-control[aria-expanded='true'], .picked-name { background: var(--soft); color: var(--blue); border-color: var(--brand-line); }
+.catalog-kinds {
+  flex-wrap: wrap;
+  gap: 3px;
+  border: 1px solid var(--line);
+  border-radius: 22px;
+  padding: 3px;
+}
+.catalog-kinds button {
+  color: var(--muted);
+  padding: 6px 11px;
+  border-radius: 18px;
+  font-size: 12px;
+  font-weight: 550;
+  transition: color .16s, background .16s;
+}
+.catalog-kinds button:hover { background: var(--soft); color: var(--blue); }
+.catalog-kinds button[aria-pressed='true'] { color: white; background: #047abc; }
+.kind-short { display: none; }
+.kind-count { font-size: 11px; font-variant-numeric: tabular-nums; opacity: .9; }
+.catalog-results { padding: 1px 4px; font-size: 13px; color: var(--muted); }
+.catalog-results strong { font-weight: 550; }
+.picked-name { height: 26px; overflow-wrap: anywhere; }
+.catalog-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(326px, 100%), 1fr));
+  gap: 14px;
+}
 .plaza-description {
+  background: var(--wash);
+  border-bottom: 1px solid var(--line);
+  padding: 14px var(--pad);
   line-height: 1.7;
+  font-size: 13px;
   overflow-wrap: anywhere;
 }
-
-.plaza-model-strip {
-  border: 1px solid rgba(148, 163, 184, 0.22);
-  border-radius: 18px;
-  padding: 14px 16px;
-  background: color-mix(in srgb, var(--sw-solid, #fff) 88%, #eef7ff);
+@container (max-width: 850px) {
+  .catalog-kinds { padding: 0; border: none; gap: 5px; }
+  .catalog-kinds button { padding: 6px 9px; background: var(--wash); gap: 5px; }
 }
-.plaza-model-strip-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 12px;
-  margin-bottom: 10px;
+@container (max-width: 630px) {
+  .catalog-header { padding-block: 12px; }
+  .catalog-title { font-size: 16px; gap: 6px; }
+  .title-icon { height: 28px; width: 28px; }
+  .catalog-totals { order: 2; flex-basis: 100%; margin: 0; }
+  .catalog-totals dd { font-size: 14px; }
+  .catalog-control { gap: 4px; padding-inline: 7px; }
+  .catalog-kinds { gap: 4px; }
+  .catalog-kinds button { flex: auto; justify-content: center; padding-inline: 6px; }
+  .kind-label { display: none; }
+  .kind-short { display: inline; }
 }
-.plaza-model-strip-title {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  color: var(--sw-ink, #16243b);
-  font-size: 13px;
-  font-weight: 700;
+@container (max-width: 365px) {
+  .kind-count { display: none; }
 }
-.plaza-model-strip-title svg { color: #0b91d2; }
-.plaza-model-strip-hint { color: #8190a6; font-size: 11px; }
-.plaza-model-chips { display: flex; flex-wrap: wrap; gap: 8px; }
-.plaza-model-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  max-width: 220px;
-  border: 1px solid rgba(148, 163, 184, 0.28);
-  border-radius: 999px;
-  padding: 7px 10px;
-  color: #34445e;
-  background: #fff;
-  font-size: 12px;
-  font-weight: 600;
-  transition: border-color .16s, background-color .16s, transform .16s;
-}
-.plaza-model-chip:hover { border-color: #1597d2; background: #f0faff; transform: translateY(-1px); }
-.plaza-model-chip.is-active { border-color: #1597d2; color: #0676ad; background: #e8f7ff; }
-.plaza-model-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.plaza-model-chip small { color: #8190a6; font-size: 10px; font-variant-numeric: tabular-nums; }
-.dark .plaza-model-strip { background: rgba(15, 23, 42, .52); border-color: rgba(71, 85, 105, .5); }
-.dark .plaza-model-chip { color: #d6e1ef; background: rgba(15, 23, 42, .55); border-color: rgba(71, 85, 105, .65); }
-
 .plaza-description :deep(h1),
 .plaza-description :deep(h2),
 .plaza-description :deep(h3) {

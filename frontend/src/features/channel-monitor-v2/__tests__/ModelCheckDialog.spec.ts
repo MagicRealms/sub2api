@@ -52,6 +52,48 @@ describe('Model check dialog', () => {
     vi.useRealTimers()
   })
 
+  it('opens public animations by default and replays locally even without a billing key', async () => {
+    api.history.mockResolvedValue({
+      ...data,
+      enabled: false,
+      keys: [],
+      mine: [{ ...job, status: 'incomplete', reason: 'tooLarge' }],
+      shared: [{ ...job, id: 'public', status: 'ready', svg: '<svg/>' }]
+    })
+    const dialog = render()
+    await flushPromises()
+    expect(dialog.get('.history [aria-pressed="true"]').text()).toBe('公开作品')
+    await dialog.get('[data-testid="check-replay"]').trigger('click')
+    expect(dialog.get('img.art').attributes('src')).toContain('data:image/svg+xml')
+    expect(dialog.find('.receipt').exists()).toBe(false)
+    await dialog.get('.history button').trigger('click')
+    expect(dialog.find('img.art').exists()).toBe(false)
+    expect(api.history).toHaveBeenCalledTimes(1)
+    expect(api.quote).not.toHaveBeenCalled()
+    expect(api.run).not.toHaveBeenCalled()
+    dialog.unmount()
+  })
+
+  it('invalidates the quote when changing keys through the shared selector', async () => {
+    api.history.mockResolvedValue({ ...data, keys: [...data.keys, { id: 8, name: 'QA2' }] })
+    api.quote.mockResolvedValue({ id: 'ticket', estimate: 0.1, balance: 3 })
+    const dialog = render()
+    await flushPromises()
+    await dialog.get('[data-testid="check-estimate"]').trigger('click')
+    await flushPromises()
+    expect(dialog.find('[data-testid="check-confirm"]').exists()).toBe(true)
+    await dialog.get('.select-trigger').trigger('click')
+    await flushPromises()
+    const option = document.querySelectorAll<HTMLElement>('.select-dropdown-portal [role="option"]')[1]
+    option.click()
+    await flushPromises()
+    expect(dialog.find('[data-testid="check-confirm"]').exists()).toBe(false)
+    await dialog.get('[data-testid="check-estimate"]').trigger('click')
+    expect(api.quote).toHaveBeenLastCalledWith(expect.any(Object), 8)
+    expect(api.run).not.toHaveBeenCalled()
+    dialog.unmount()
+  })
+
   it('confirms once, restores an ongoing check and never resubmits on poll, reconnect or replay', async () => {
     api.quote.mockResolvedValue({
       id: 'ticket',

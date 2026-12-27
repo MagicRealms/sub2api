@@ -481,19 +481,29 @@ func (m *modelChecks) save(ctx context.Context, user int64, r ModelCheckReport) 
 		return err
 	}
 	sharedKey, sharedData, latestKey := "", []byte(nil), ""
-	if r.Kind == fingerprintKind && r.Valid > 0 && (r.Status == "matched" || r.Status == "limited" || r.Status == "different") {
-		shared := ModelCheckReport{ModelCheckTarget: r.ModelCheckTarget, Status: r.Status, At: r.At, Duration: r.Duration, Evidence: r.Evidence, Attempts: r.Attempts, Valid: r.Valid, Candidates: r.Candidates}
+	// Only newly completed reports are published. Never promote historical
+	// private artwork, request references, receipts or a user's job ID.
+	shared := ModelCheckReport{ModelCheckTarget: r.ModelCheckTarget, Status: r.Status, At: r.At, Duration: r.Duration, Valid: r.Valid}
+	switch {
+	case r.Kind == fingerprintKind && r.Valid > 0 && (r.Status == "matched" || r.Status == "limited" || r.Status == "different"):
+		shared.Evidence, shared.Attempts, shared.Candidates = r.Evidence, r.Attempts, r.Candidates
 		for _, sample := range r.Samples {
 			shared.Samples = append(shared.Samples, CheckSample{Valid: sample.Valid, Echo: sample.Echo, Family: sample.Family, Blind: sample.Blind, Format: sample.Format, Protocol: sample.Protocol})
 		}
-		// Never share an SVG, raw reply, prompt, API key, account or user identifier.
+		sharedKey = r.shared()
+		latestKey = checkPrefix + "latest:" + checkPair(r.GroupID, r.Model)
+	case r.Kind == svgKind && r.Status == "ready" && r.Valid == 1:
+		if art := publicAnimation(r.SVG); art != "" {
+			shared.SVG = art
+			sharedKey = r.shared()
+		}
+	}
+	if sharedKey != "" {
 		shared.ID = uuid.NewString()
 		sharedData, err = json.Marshal(shared)
 		if err != nil {
 			return err
 		}
-		sharedKey = r.shared()
-		latestKey = checkPrefix + "latest:" + checkPair(r.GroupID, r.Model)
 	}
 	return m.store.SaveReport(ctx, r.mine(user), privateData, sharedKey, sharedData, latestKey, r.Status, checkTTL, r.active(user), r.runningData)
 }

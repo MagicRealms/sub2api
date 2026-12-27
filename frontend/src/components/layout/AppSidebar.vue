@@ -62,7 +62,7 @@
                 type="button"
                 class="sidebar-link mb-1 w-full"
                 :class="{
-                  'sidebar-link-active': isGroupActive(item) && !isGroupExpanded(item),
+                  'sidebar-link-active': isGroupActive(item) && (sidebarCollapsed || !isGroupExpanded(item)),
                   'sidebar-link-collapsed': sidebarCollapsed
                 }"
                 :title="sidebarCollapsed ? item.label : undefined"
@@ -980,10 +980,11 @@ onBeforeUnmount(() => {
   white-space: nowrap;
 }
 
-.sidebar-link-collapsed {
-  gap: 0;
-  padding-left: 0.875rem;
-  padding-right: 0.875rem;
+.sidebar.sw-sidebar-collapsed .sidebar-link.sidebar-link-collapsed {
+  justify-content: center;
+  gap: 0 !important;
+  padding-inline: 0;
+  transform: none;
 }
 
 .sidebar-section-title {
@@ -1053,6 +1054,7 @@ onBeforeUnmount(() => {
 }
 
 .sidebar-label-collapsed {
+  position: absolute;
   max-width: 0;
   opacity: 0;
   transform: translateX(-4px);

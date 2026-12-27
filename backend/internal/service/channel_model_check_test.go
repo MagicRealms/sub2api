@@ -66,7 +66,10 @@ func (s *modelCheckTestStore) SaveReport(ctx context.Context, privateKey string,
 		}
 		if sharedKey != "" && len(sharedData) > 0 {
 			add(sharedKey, sharedData)
-			pipe.Set(ctx, latestKey, status, ttl)
+			// Only fingerprint checks own the channel's status badge.
+			if latestKey != "" {
+				pipe.Set(ctx, latestKey, status, ttl)
+			}
 		}
 		return nil
 	})
@@ -216,4 +219,44 @@ func TestModelCheckUserProbeOwnership(t *testing.T) {
 	require.False(t, CanUsePinnedMonitorRoute(context.WithValue(ctx, paidProbeKey{}, int64(8)), key))
 	key.ID++
 	require.False(t, CanUsePinnedMonitorRoute(paid, key))
+}
+
+func TestModelCheckPublicAnimation(t *testing.T) {
+	m, mr := checkTestStore(t)
+	ctx := context.Background()
+	target := ModelCheckTarget{GroupID: 42, Model: "gpt-test", Kind: svgKind}
+	const source = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300"><!-- secret --><title>secret</title><desc>secret</desc><circle aria-label="secret" r="2"><animate attributeName="cx" dur="1s" values="10;20;10"/></circle></svg>`
+	r := ModelCheckReport{ID: "owner-job", ModelCheckTarget: target, Status: "ready", Valid: 1, At: time.Now(), SVG: source, KeyID: 64, Reference: "secret", RequestedEffort: "max", Samples: []CheckSample{{Valid: true, Charges: []CheckCharge{{Cost: 1, RequestID: "private-request"}}}}}
+	client := testRedisStore(m)
+	badge := checkPrefix + "latest:" + checkPair(target.GroupID, target.Model)
+	require.NoError(t, m.store.Put(ctx, badge, "matched", checkTTL))
+	for range 7 {
+		require.NoError(t, m.save(ctx, 7, r))
+	}
+	require.Equal(t, int64(6), client.LLen(ctx, target.shared()).Val())
+	require.Equal(t, "matched", client.Get(ctx, badge).Val())
+	require.False(t, mr.Exists(""))
+	require.Zero(t, client.LLen(ctx, target.mine(8)).Val())
+	require.Contains(t, client.LIndex(ctx, target.mine(7), 0).Val(), "private-request")
+	public, err := client.LIndex(ctx, target.shared(), 0).Result()
+	require.NoError(t, err)
+	for _, field := range []string{"owner-job", "secret", "private-request", "charges", "samples", "reference", "key_id", "requested_effort"} {
+		require.NotContains(t, public, field)
+	}
+	var result ModelCheckReport
+	require.NoError(t, json.Unmarshal([]byte(public), &result))
+	require.NotEmpty(t, result.ID)
+	require.Equal(t, target, result.ModelCheckTarget)
+	require.Contains(t, result.SVG, "animate")
+	_, ok := checkAnimation(result.SVG)
+	require.True(t, ok)
+	r.GroupID++
+	require.Zero(t, client.LLen(ctx, r.shared()).Val())
+	r.SVG = strings.Replace(source, "<circle", "<script/><circle", 1)
+	require.NoError(t, m.save(ctx, 7, r))
+	r.Status, r.SVG = "incomplete", source
+	require.NoError(t, m.save(ctx, 7, r))
+	require.Zero(t, client.LLen(ctx, r.shared()).Val())
+	mr.FastForward(checkTTL + time.Second)
+	require.Empty(t, mr.Keys())
 }

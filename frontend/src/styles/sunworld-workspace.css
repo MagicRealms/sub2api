@@ -12,11 +12,6 @@ body{background:var(--sw-bg)!important;color:var(--sw-ink)}
 .sw-key-search{flex:1;min-width:160px;max-width:360px}
 .sw-key-filter{width:156px;flex-shrink:0}
 .sw-key-toolbar-actions{display:flex;align-items:center;gap:8px;margin-left:auto;flex-shrink:0}
-.sw-model-kinds{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 16px}
-.sw-model-kinds button{display:flex;align-items:center;gap:9px;padding:9px 13px;font-size:12px;border:1px solid var(--sw-line);border-radius:11px;color:var(--sw-muted);background:var(--sw-solid);transition:background .2s,color .2s,border-color .2s}
-.sw-model-kinds button.is-active{color:var(--sw-ink);border-color:#649cf055;background:#649cf00c}
-.sw-model-kinds button span{font-size:10px;padding:1px 6px;border-radius:5px;background:#649cf00d;font-variant-numeric:tabular-nums}
-.sw-model-kind-badge{padding:3px 7px;border-radius:5px;color:var(--sw-muted);background:#649cf00b;border:1px solid var(--sw-line)}
 .sw-trend-overview{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:4px 0 20px}
 .sw-trend-overview button{text-align:left;min-width:0;padding:12px 15px;border:1px solid var(--sw-line);border-radius:12px;background:#649cf006;transition:background .2s,border-color .2s}
 .sw-trend-overview button:hover,.sw-trend-overview button.is-active{background:#649cf00e;border-color:#649cf04a}
@@ -173,8 +168,6 @@ body:has([data-overlay-dialog]){overflow:hidden}
 .sw-account-extra{border:1px solid var(--sw-line);border-radius:12px;overflow:hidden;font-size:10px;color:var(--sw-muted)}.sw-account-extra summary{padding:11px 14px;cursor:pointer;font-weight:500;user-select:none}.sw-account-extra dl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;padding:0 14px 14px}.sw-account-extra dt{font-size:9px}.sw-account-extra dd{margin-top:4px;color:var(--sw-ink)}
 .sw-key-usage-list{display:flex;flex-direction:column;gap:8px}.sw-key-usage-item{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1fr);align-items:center;gap:12px;border:1px solid var(--sw-line);border-radius:12px;padding:13px 15px;background:var(--sw-surface)}.sw-key-usage-item strong{display:block;font-size:11px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.sw-key-usage-item small{display:block;color:var(--sw-muted);font-size:9px;margin-top:5px}.sw-key-metric{text-align:right;font-size:11px;font-variant-numeric:tabular-nums}.sw-key-metric span{display:block;color:var(--sw-muted);font-size:9px;margin-bottom:5px}.sw-key-metric b{font-weight:600}.sw-key-metric em{font-style:normal;font-size:9px;color:var(--sw-muted);display:block;margin-top:4px}
 .sw-workbench{padding:20px;overflow:hidden}.sw-platform-tabs{display:flex;gap:6px;flex-wrap:wrap}.sw-platform-chip{display:flex;align-items:center;gap:7px;font-size:10px;padding:7px 10px;border:1px solid var(--sw-line);border-radius:9px;background:var(--sw-surface);color:var(--sw-muted)}.sw-platform-chip b{font-weight:600;color:var(--sw-ink)}
-.sunworld-catalog-hero{background:linear-gradient(115deg,var(--sw-surface),#e6effcbb,#f7eacdbb)!important;color:var(--sw-ink)!important;border-color:var(--sw-line)!important;box-shadow:var(--sw-shadow)!important;border-radius:24px}.dark .sunworld-catalog-hero{background:linear-gradient(115deg,var(--sw-surface),#22314bbb,#40372c77)!important}.sunworld-catalog-hero h1{color:var(--sw-ink)!important}.sunworld-catalog-hero p,.sunworld-catalog-eyebrow,.sunworld-catalog-summary dt{color:var(--sw-muted)!important}.sunworld-catalog-summary dd{color:var(--sw-ink)!important}.sunworld-catalog-hero:after{opacity:.3}.sunworld-catalog-eyebrow-icon{background:#f7d99424;border:0;color:var(--sw-sun)}
-.sunworld-catalog-filter,.plaza-model-card{border-color:var(--sw-line)!important;background:var(--sw-surface)!important;box-shadow:var(--sw-shadow)!important}.plaza-model-card{border-radius:20px!important;transition:transform .25s,box-shadow .25s!important}.plaza-model-card:hover{transform:translateY(-4px);box-shadow:0 16px 35px #47679116!important}.plaza-price-panel{border-color:var(--sw-line)!important;background:#649cf006!important}
 .btn{border-radius:10px!important;font-weight:500!important;font-size:11px!important;min-height:34px;transition:background .2s,transform .2s,box-shadow .2s!important}.btn-primary{background:#6399cf!important;border-color:#6399cf!important;box-shadow:0 3px 8px #6399cf20!important}.btn-primary:hover{background:#538ac2!important;transform:translateY(-1px)}.btn-secondary{background:var(--sw-surface)!important;border-color:var(--sw-line)!important;color:var(--sw-ink)!important;box-shadow:none!important}.input{border-color:var(--sw-line)!important;background:var(--sw-surface)!important;border-radius:10px!important;font-size:11px!important}.input:focus{border-color:#649cf077!important;box-shadow:0 0 0 3px #649cf00c!important}
 .sw-page .text-gray-500,.sw-page .text-gray-400{color:var(--sw-muted)}
 @media(min-width:1024px){.sidebar{top:16px!important;left:16px!important;bottom:16px!important;height:calc(100dvh - 32px)!important;border-radius:24px;width:224px!important}.sidebar.sw-sidebar-collapsed{width:72px!important}.sunworld-main{padding-left:26px!important;padding-right:26px!important}.sunworld-header>div{padding-left:28px!important;padding-right:28px!important}}
@@ -228,7 +221,7 @@ body:has([data-overlay-dialog]){overflow:hidden}
 .sidebar-link:hover,.sunworld-action-row:hover,.sunworld-usage-row:hover{background:var(--sw-hover)!important}
 .sw-group-selector>div>label:hover{background:var(--sw-hover);border-color:var(--sw-control-line)}
 .sw-group-selector>div>label:has(input:checked){background:var(--sw-selected);border-color:var(--sw-control-line)}
-.sw-day.is-selected,.sw-model-kinds button.is-active{background:var(--sw-selected)!important;border-color:var(--sw-control-line)!important;color:var(--sw-ink)!important}
+.sw-day.is-selected{background:var(--sw-selected)!important;border-color:var(--sw-control-line)!important;color:var(--sw-ink)!important}
 [role="option"][aria-selected="true"]{background:var(--sw-selected)!important;color:var(--sw-ink)!important}
 [role="option"]:hover:not([aria-disabled="true"]){background:var(--sw-hover)!important}
 .btn:disabled,.btn[aria-disabled="true"]{box-shadow:none!important;cursor:not-allowed}
@@ -237,4 +230,4 @@ body:has([data-overlay-dialog]){overflow:hidden}
 /* Filter controls may wrap as a group on narrow screens. */
 .sw-filterbar .sw-filter-end{min-width:0;max-width:100%;flex-wrap:wrap}
 /* Decorative hero rings must never cover controls or capture their pointer. */
-.sunworld-hero::before,.sunworld-hero::after,.sunworld-catalog-hero::before,.sunworld-catalog-hero::after{pointer-events:none}
+.sunworld-hero::before,.sunworld-hero::after{pointer-events:none}

@@ -12,6 +12,7 @@
       :aria-describedby="ariaDescribedby"
       :class="[
         'select-trigger',
+        compact && 'select-compact',
         isOpen && 'select-trigger-open',
         error && 'select-trigger-error',
         disabled && 'select-trigger-disabled'
@@ -52,7 +53,7 @@
           v-if="isOpen"
           ref="dropdownRef"
           class="select-dropdown-portal flex flex-col"
-          :class="[instanceId, matchTriggerWidth && 'select-dropdown-matched']"
+          :class="[instanceId, compact && 'select-compact', matchTriggerWidth && 'select-dropdown-matched']"
           :style="dropdownStyle"
           role="listbox"
           tabindex="-1"
@@ -156,6 +157,7 @@ interface Props {
   id?: string
   ariaLabel?: string
   ariaDescribedby?: string
+  compact?: boolean
   matchTriggerWidth?: boolean
   /** 远程搜索模式：输入不在本地过滤 options，而是防抖后 emit('search', query)，由父组件请求数据更新 options */
   remote?: boolean
@@ -490,6 +492,7 @@ const onDropdownKeyDown = (e: KeyboardEvent) => {
       break
     case 'Escape':
       e.preventDefault()
+      e.stopPropagation()
       isOpen.value = false
       triggerRef.value?.focus()
       break
@@ -556,6 +559,12 @@ onUnmounted(() => {
   @apply cursor-pointer;
 }
 
+.select-trigger.select-compact {
+  @apply px-3 py-2 text-[13px];
+  min-height: 38px;
+  border-radius: 10px;
+}
+
 .select-trigger-open {
   @apply border-primary-500 ring-2 ring-primary-500/30;
 }
@@ -592,6 +601,18 @@ onUnmounted(() => {
   @apply shadow-lg shadow-black/10 dark:shadow-black/30;
   @apply overflow-hidden;
   pointer-events: auto !important;
+}
+
+.select-dropdown-portal.select-compact {
+  border-radius: 10px;
+}
+
+.select-compact .select-options {
+  @apply p-1;
+}
+
+.select-dropdown-portal.select-compact .select-option {
+  @apply rounded-md px-2.5 py-2 text-[13px];
 }
 
 .select-dropdown-portal .select-search {

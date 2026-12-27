@@ -1,0 +1,26 @@
+.market-theme {
+  --ink: #172a44;
+  --muted: #657891;
+  --line: #e1e9f2;
+  --surface: #fff;
+  --wash: #f7f9fc;
+  --soft: #ebf6ff;
+  --glow: #dbecff;
+  --blue: #057ac2;
+  --brand-line: #80bff3;
+  --highlight: #1398e5;
+  --pad: 22px;
+  color: var(--ink);
+}
+.dark .market-theme {
+  --ink: #e4edf8;
+  --muted: #a1b3cc;
+  --line: #334459;
+  --surface: #162236;
+  --wash: #1d2d43;
+  --soft: #173855;
+  --glow: #154063;
+  --blue: #79caff;
+  --brand-line: #3283bc;
+  --highlight: #45abf5;
+}

@@ -67,7 +67,10 @@ func (s *modelCheckStore) SaveReport(ctx context.Context, privateKey string, pri
 		}
 		if sharedKey != "" && len(sharedData) > 0 {
 			add(sharedKey, sharedData)
-			pipe.Set(ctx, latestKey, status, ttl)
+			// Only fingerprint checks own the channel's status badge.
+			if latestKey != "" {
+				pipe.Set(ctx, latestKey, status, ttl)
+			}
 		}
 		return nil
 	})

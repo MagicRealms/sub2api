@@ -95,6 +95,19 @@ describe('Model Plaza cards and filters', () => {
     }
   })
 
+  it('filters exact model chips locally and restores all choices without a fetch', async () => {
+    const wrapper = render([group(1, { models: [model('gpt-6'), model('gpt-6-luna')] }), group(2, { models: [model('gpt-6')] })])
+    const chip = wrapper.get('button[title="gpt-6"]')
+    expect(chip.get('small').text()).toBe('2')
+    await chip.trigger('click')
+    expect(wrapper.findAll('[data-test="plaza-model-card"]').map(c => c.attributes('data-model'))).toEqual(['gpt-6'])
+    await wrapper.get('.plaza-search input').setValue('luna')
+    expect(wrapper.get('[data-test="plaza-model-card"]').attributes('data-model')).toBe('gpt-6-luna')
+    await wrapper.get('[data-test="plaza-reset"]').trigger('click')
+    expect(wrapper.findAll('[data-test="plaza-model-card"]')).toHaveLength(2)
+    expect(wrapper.emitted('refresh')).toBeUndefined()
+  })
+
   it('labels the private route as 路由中转 in the plaza', () => {
     const wrapper = render([group(1, { models: [{ ...model('aggregate-model'), platform: 'route_relay' }] })])
     expect(wrapper.text()).toContain('路由中转')
@@ -103,9 +116,7 @@ describe('Model Plaza cards and filters', () => {
 
   it('filters concrete models inside composite groups and resets a removed group', async () => {
     const wrapper = render([group(1, { platform: 'composite', models: [model('gpt-6.1-sol'), { ...model('claude-opus-5-5'), platform: 'anthropic' }] })])
-    const anthropic = wrapper.findAll('button').find(b => b.text() === 'Claude') ?? wrapper.findAll('button').find(b => b.text() === 'Anthropic')
-    expect(anthropic).toBeDefined()
-    await anthropic!.trigger('click')
+    await wrapper.get('[data-brand="anthropic"]').trigger('click')
     expect(wrapper.findAll('[data-test="plaza-model-card"]')).toHaveLength(1)
     expect(wrapper.find('[data-test="plaza-model-card"]').attributes('data-model')).toBe('claude-opus-5-5')
     expect(wrapper.get('[data-model="claude-opus-5-5"] svg.model-icon path').attributes('d')).toMatch(/^M4\.709 15\.955/)

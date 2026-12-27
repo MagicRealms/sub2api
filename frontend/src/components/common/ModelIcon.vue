@@ -11,6 +11,7 @@
   >
     <path v-for="(p, idx) in iconInfo.paths" :key="idx" :d="p" :fill="iconInfo.color" />
   </svg>
+  <img v-else-if="fallbackLogo && !hideFallback" :src="fallbackLogo" :width="size" :height="size" class="object-contain" alt="" />
   <span v-else-if="!hideFallback" class="model-icon-fallback" :style="{ width: size, height: size, fontSize: `calc(${size} * 0.5)` }">
     {{ fallbackText }}
   </span>
@@ -19,11 +20,13 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { modelBrand } from '@/utils/modelBrand'
+import { getPlatformLogo } from '@/utils/platformLogos'
 
 const props = withDefaults(defineProps<{
   model: string
   size?: string
   hideFallback?: boolean
+  fallbackPlatform?: string
 }>(), {
   size: '18px'
 })
@@ -159,6 +162,7 @@ const iconData: Record<string, IconData> = {
   }
 }
 
+const fallbackLogo = computed(() => getPlatformLogo(props.fallbackPlatform))
 const fallbackText = computed(() => props.model.charAt(0).toUpperCase())
 
 const iconKey = computed(() => modelBrand(props.model))

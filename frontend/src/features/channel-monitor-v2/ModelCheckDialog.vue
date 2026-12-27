@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import BaseDialog from '@/components/common/BaseDialog.vue'
+import Select from '@/components/common/Select.vue'
 import Icon from '@/components/icons/Icon.vue'
 import ModelIcon from '@/components/common/ModelIcon.vue'
 import {
@@ -26,6 +27,10 @@ const tab = ref(props.initial)
 const target = computed(() => ({ model: props.row.model, group_id: props.row.group_id, kind: tab.value }))
 const data = ref<CheckHistory>()
 const keyId = ref<number>()
+const keyField = useId()
+const keyOptions = computed(() =>
+  (data.value?.keys ?? []).map(({ id, name }) => ({ value: id, label: `${name} · #${id}` }))
+)
 const quote = ref<CheckQuote>()
 const report = ref<CheckReport>()
 const shared = ref(false)
@@ -90,8 +95,9 @@ function complete(result: CheckReport) {
   report.value = result
   shared.value = false
   data.value.mine = [result, ...data.value.mine.filter((r) => r.id !== result.id)].slice(0, 6)
-  if (result.kind === 'fingerprint' && result.evidence && result.valid !== 0) {
-    emit('completed', result)
+  const fingerprint = result.kind === 'fingerprint' && result.evidence && result.valid !== 0
+  if (fingerprint) emit('completed', result)
+  if (fingerprint || (result.kind === 'svg' && result.status === 'ready')) {
     // Only the server can project a private report to a public summary.
     const active = reader
     if (active)
@@ -155,7 +161,9 @@ async function read() {
     if (active.signal.aborted) return
     data.value = next
     if (!next.keys.some((k) => k.id === keyId.value)) keyId.value = next.keys[0]?.id
-    shared.value = tab.value === 'fingerprint' && !next.mine.length && next.shared.length > 0
+    shared.value = tab.value === 'svg'
+      ? next.shared.length > 0 || !next.mine.length
+      : next.shared.length > 0 && !next.mine.length
     report.value = records.value[0]
     if (next.pending && !next.mine.some((r) => r.id === next.pending?.id)) track(next.pending)
   } catch {
@@ -333,18 +341,19 @@ function history(next: boolean) {
         </section>
         <div class="check-side">
           <section class="pane">
-            <label v-if="data?.enabled" class="font-semibold text-xs"
-              >{{ label('keyTitle') }}
-              <select
-                v-model.number="keyId"
-                class="input mt-2 w-full"
+            <div v-if="data?.enabled">
+              <label :for="keyField" class="font-semibold text-xs">{{ label('keyTitle') }}</label>
+              <Select
+                :id="keyField"
+                v-model="keyId"
+                class="mt-2"
+                :aria-label="label('keyTitle')"
+                :options="keyOptions"
                 :disabled="running || quoting || loading"
-              >
-                <option v-for="item in data.keys" :key="item.id" :value="item.id">
-                  {{ item.name }} · #{{ item.id }}
-                </option>
-              </select>
-            </label>
+                compact
+                match-trigger-width
+              />
+            </div>
             <div v-if="data && !data.enabled" class="muted">
               {{ label(data.reason || 'disabled') }}
               <router-link v-if="data.reason === 'key'" class="text-sky-600" to="/keys"
@@ -354,7 +363,7 @@ function history(next: boolean) {
             <template v-if="data?.enabled">
               <div class="caution">
                 {{ label('cost') }}
-                <div class="mt-1">{{ label(tab === 'svg' ? 'private' : 'anonymous') }}</div>
+                <div class="mt-1">{{ label(tab === 'svg' ? 'animationSharing' : 'anonymous') }}</div>
               </div>
               <template v-if="quote">
                 <div class="price" data-testid="check-quote">
@@ -416,13 +425,12 @@ function history(next: boolean) {
                 {{ label('mine') }}
               </button>
               <button
-                v-if="tab === 'fingerprint'"
                 type="button"
                 :aria-pressed="shared"
                 :disabled="running"
                 @click="history(true)"
               >
-                {{ label('shared') }}
+                {{ label(tab === 'svg' ? 'publicAnimations' : 'shared') }}
               </button>
             </div>
             <div class="muted">{{ label('history') }}</div>
