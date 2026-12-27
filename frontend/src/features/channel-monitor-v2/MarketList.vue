@@ -54,6 +54,7 @@ function checkStatus(row: MarketRow) {
 function checkHint(row: MarketRow) {
   const status = checkStatus(row)
   if (status === 'corePassed') return t('channelMonitorV2.checks.coreHint')
+  if (status === 'samplePassed') return t('channelMonitorV2.checks.sampleHint')
   if (status === 'consistencyPassed') return t('channelMonitorV2.checks.consistencyHint')
 }
 const key = (row: MarketRow) => row.group_id + '/' + row.model
@@ -457,10 +458,16 @@ watch(current, (value) => {
   color: var(--muted);
   background: var(--wash);
 }
-.tests .finger:is([data-status='matched'], [data-status='consistencyPassed']) span {
-  background: #13ba8914;
-  border-color: #10b98150;
-  color: #069c71;
+.tests .finger:is([data-status='matched'], [data-status='consistencyPassed'], [data-status='samplePassed']) span {
+  background: #dcfce7;
+  border-color: #86efac;
+  color: #15803d;
+  font-weight: 600;
+}
+.dark .tests .finger:is([data-status='matched'], [data-status='consistencyPassed'], [data-status='samplePassed']) span {
+  color: #86efac;
+  border-color: #22c55e66;
+  background: #16a34a30;
 }
 .tests .finger[data-status='corePassed'] span {
   color: var(--blue);

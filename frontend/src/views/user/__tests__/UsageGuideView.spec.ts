@@ -48,7 +48,13 @@ beforeEach(() => {
 describe('UsageGuideView', () => {
   it('matches key management and offers the official installer and OS-specific suffixes', async () => {
     const page = render()
-    expect(page.get('a.primary').attributes('href')).toBe('https://github.com/farion1231/cc-switch/releases/latest')
+    expect(page.get('a.primary').attributes('href')).toBe('https://ccswitch.io/zh/')
+    expect(page.get('a.backup').attributes('href')).toBe('https://github.com/farion1231/cc-switch/releases/latest')
+    expect(page.get('.download-links').text()).toContain('GitHub 备用下载')
+    for (const link of page.findAll('.download-links a')) {
+      expect(link.attributes('target')).toBe('_blank')
+      expect(link.attributes('rel')).toContain('noreferrer')
+    }
     expect(page.get('.steps').text()).toContain('Codex CLI (HTTP)')
     expect(page.get('.steps').text()).toContain(dashboard.keys.importToCcSwitch)
     expect(page.findAllComponents(RouterLinkStub).map(link => link.props('to'))).toContain('/keys')

@@ -487,3 +487,72 @@ func TestModelCheckAdvisoryBlindAnswers(t *testing.T) {
 	require.Equal(t, "matched", r.Status)
 	require.Equal(t, "miss", r.Evidence[2].Verdict)
 }
+
+func TestModelCheckTwoValidSamples(t *testing.T) {
+	const model = "claude-opus-5-5"
+	trial := func() ModelCheckReport {
+		r := ModelCheckReport{ID: uuid.NewString(), At: time.Now(),
+			ModelCheckTarget: ModelCheckTarget{GroupID: 7, Model: model, Kind: fingerprintKind}, Attempts: 3, Valid: 2}
+		r.Samples = []CheckSample{{Echo: model, Family: "claude", Protocol: "Messages", Reason: "truncated"}}
+		for range 2 {
+			r.Samples = append(r.Samples, CheckSample{Echo: model, Family: "claude", Protocol: "Messages", Format: true,
+				Valid: true, shape: "json", picks: "AAAAAAAAAAAA", Blind: []string{"pass", "pass", "pass", "pass"}})
+		}
+		r.summarize(nil, true)
+		return r
+	}
+	cfg := DefaultModelCheckSettings()
+	r := trial()
+	r.assessBehavior(cfg, true)
+	require.Equal(t, samplePassed, r.Status)
+	require.Equal(t, "unknown", r.Evidence[0].Verdict)
+	require.Equal(t, "pass", r.Evidence[1].Verdict)
+	require.Equal(t, "pass", r.Evidence[3].Verdict)
+	require.Equal(t, "unknown", r.Evidence[4].Verdict)
+	require.False(t, r.CanEnroll)
+	require.Equal(t, "truncated", r.Samples[0].Reason)
+	require.Equal(t, 2, r.Behavior.Samples)
+	require.Zero(t, r.Behavior.Pairs)
+	m, _ := checkTestStore(t)
+	ctx := context.Background()
+	require.NoError(t, m.save(ctx, 8, r))
+	public, err := m.store.List(ctx, r.shared(), 0, 0)
+	require.NoError(t, err)
+	require.Len(t, public, 1)
+	require.Contains(t, public[0], samplePassed)
+	require.NotContains(t, public[0], "truncated")
+
+	legacy := func() ModelCheckReport {
+		old := trial()
+		old.Behavior = r.Behavior
+		return old
+	}
+	old := legacy()
+	require.NoError(t, m.save(ctx, 8, old))
+	cards := &ChannelMonitorV2GroupCards{ModelItems: []ChannelMonitorV2GroupCard{{ChannelMonitorV2MatrixRow: ChannelMonitorV2MatrixRow{GroupID: &old.GroupID, Model: model}}}}
+	require.Equal(t, samplePassed, m.statuses(ctx, cards)[checkPair(old.GroupID, model)])
+	svc := &ChannelMonitorV2Service{checks: m}
+	got, err := svc.CheckJob(ctx, 8, old.ModelCheckTarget, old.ID)
+	require.NoError(t, err)
+	require.Equal(t, samplePassed, got.Status)
+	require.Equal(t, "truncated", got.Samples[0].Reason)
+	for name, edit := range map[string]func(*ModelCheckReport){
+		"incomplete echo differs": func(r *ModelCheckReport) { r.Samples[0].Echo = "claude-other" },
+		"missing echo":            func(r *ModelCheckReport) { r.Samples[0].Echo = "" },
+		"different family":        func(r *ModelCheckReport) { r.Samples[1].Family = "gpt" },
+		"protocol":                func(r *ModelCheckReport) { r.Samples[1].Protocol = "Chat" },
+		"one reply":               func(r *ModelCheckReport) { r.Samples[2].Valid = false },
+		"different shape":         func(r *ModelCheckReport) { r.Identity.ShapeAgreement = 1 },
+		"native conflict":         func(r *ModelCheckReport) { r.Identity.NativeSamples, r.Identity.NativeAgreement = 2, 1 },
+		"other baseline":          func(r *ModelCheckReport) { r.Candidates = []CheckCandidate{{Model: "claude-other", Hits: 2}} },
+		"no answers":              func(r *ModelCheckReport) { r.Behavior = nil },
+		"incomplete behavior":     func(r *ModelCheckReport) { r.Samples[2].Blind = nil },
+	} {
+		t.Run(name, func(t *testing.T) {
+			test := legacy()
+			edit(&test)
+			test.projectFingerprint()
+			require.Equal(t, "limited", test.Status)
+		})
+	}
+}

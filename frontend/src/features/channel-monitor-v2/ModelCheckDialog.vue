@@ -685,12 +685,21 @@ button[aria-pressed='true'],
   white-space: nowrap;
   color: var(--muted);
 }
-.tag:is([data-result='pass'], [data-result='ready'], [data-result='matched'], [data-result='consistencyPassed']) {
+.tag:is([data-result='pass'], [data-result='ready']) {
   background: #11bd861c;
   color: #047d59;
 }
-.dark .tag:is([data-result='pass'], [data-result='ready'], [data-result='matched'], [data-result='consistencyPassed']) {
+.dark .tag:is([data-result='pass'], [data-result='ready']) {
   color: #59e1ba;
+}
+.tag:is([data-result='matched'], [data-result='consistencyPassed'], [data-result='samplePassed']) {
+  background: #dcfce7;
+  color: #15803d;
+  font-weight: 600;
+}
+.dark .tag:is([data-result='matched'], [data-result='consistencyPassed'], [data-result='samplePassed']) {
+  color: #86efac;
+  background: #16a34a30;
 }
 .tag[data-result='corePassed'] {
   color: var(--blue);

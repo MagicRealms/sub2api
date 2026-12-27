@@ -14,6 +14,7 @@ function responseLabel(sample: CheckSample) {
 const behavior = computed(() => props.report.behavior)
 const summaryHint = computed(() => {
   if (props.report.status === 'corePassed') return 'coreHint'
+  if (props.report.status === 'samplePassed') return 'sampleHint'
   if (props.report.status === 'consistencyPassed') return 'consistencyHint'
   return ''
 })
@@ -41,6 +42,7 @@ async function enroll() {
 }
 function verdictName(dimension: string, verdict: string) {
   if (dimension === 'blind') return 'referenceOnly'
+  if (dimension === 'feature' && props.report.status === 'samplePassed') return 'partialResponse'
   if (dimension !== 'identity') return verdict
   if (verdict === 'pass' && !props.report.candidates?.length && behavior.value?.status === 'behaviorClosest') {
     return 'similarBehavior'
@@ -82,9 +84,8 @@ const families = computed(() => [
   ...new Set(samples.value.map((s) => s.family?.toUpperCase()).filter(Boolean))
 ])
 const protocols = computed(() => [...new Set(samples.value.map((s) => s.protocol).filter(Boolean))])
-const correct = computed(() =>
-  samples.value.reduce((count, s) => count + (s.blind?.filter((v) => v === 'pass').length ?? 0), 0)
-)
+const answers = computed(() => samples.value.flatMap(s => s.blind ?? []).filter(v => v === 'pass' || v === 'miss'))
+const correct = computed(() => answers.value.filter(v => v === 'pass').length)
 </script>
 
 <template>
@@ -135,7 +136,7 @@ const correct = computed(() =>
                 · {{ label('behaviorCollected') }}
               </span>
             </p>
-            <p v-if="(!behavior.family || behavior.status !== 'behaviorCollected') && report.status !== 'corePassed'" class="sub">
+            <p v-if="(!behavior.family || behavior.status !== 'behaviorCollected') && !['corePassed', 'samplePassed'].includes(report.status)" class="sub">
               {{ label(behavior.status) }}
             </p>
             <template v-if="candidates.length">
@@ -204,7 +205,10 @@ const correct = computed(() =>
           {{ label('observed') }} <strong>{{ families.join(' / ') || '—' }}</strong>
         </div>
         <template v-else-if="signal.dimension === 'blind'">
-          <div class="sub">{{ label('passed') }} {{ correct }} / 12</div>
+          <div class="sub">
+            {{ label('passed') }} {{ answers.length ? correct + ' / ' + answers.length : '—' }}
+            <span v-if="answers.length < 12"> · {{ t('channelMonitorV2.checks.unanswered', { count: 12 - answers.length }) }}</span>
+          </div>
           <div class="questions">
             <div v-for="(question, q) in questions" :key="question">
               <b>{{ label(question) }}</b>

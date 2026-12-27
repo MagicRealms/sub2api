@@ -140,6 +140,63 @@ func validBehaviorModel(model string) bool {
 const minStablePairs = 24
 const consistencyPassed = "consistencyPassed"
 const corePassed = "corePassed"
+const samplePassed = "samplePassed"
+
+// Two complete replies can agree even if the third ended early. Use only
+// evidence retained in both histories. Never synthesize missing answers,
+// claim a three-way behavior match or enroll a partial run.
+func (r *ModelCheckReport) assessPartialSamples() {
+	if r.Kind != fingerprintKind || r.Status != "limited" || r.Reason != "" ||
+		r.Attempts != 3 || len(r.Samples) != 3 || r.Valid != 2 || len(r.Evidence) != 5 {
+		return
+	}
+	for i, name := range []string{"identity", "family", "blind", "echo", "feature"} {
+		if r.Evidence[i] != (CheckEvidence{name, "unknown"}) {
+			return
+		}
+	}
+	family := checkFamily(r.Model)
+	b, id := r.Behavior, r.Identity
+	if family == "" || b == nil || b.Family != family || b.Status != "behaviorIncomplete" ||
+		b.Samples != 2 || len(b.Candidates) != 0 || id == nil || id.Reason != "insufficientSamples" ||
+		id.ShapeAgreement != 2 || id.NativeAgreement != id.NativeSamples ||
+		(id.NativeSamples != 0 && id.NativeSamples != 2) {
+		return
+	}
+	if len(r.Candidates) > 0 && (len(r.Candidates) != 1 || r.Candidates[0].Hits != 2 ||
+		!strings.EqualFold(r.Candidates[0].Model, r.Model)) {
+		return
+	}
+	valid := 0
+	blind := "pass"
+	for _, s := range r.Samples {
+		// Even the unfinished response must explicitly echo the same model.
+		if s.Family != family || !strings.EqualFold(s.Echo, r.Model) ||
+			s.Protocol == "" || s.Protocol != r.Samples[0].Protocol {
+			return
+		}
+		if !s.Valid {
+			continue
+		}
+		if !s.Format || len(s.Blind) != 4 {
+			return
+		}
+		valid++
+		for _, answer := range s.Blind {
+			if answer == "miss" {
+				blind = "miss"
+			} else if answer != "pass" {
+				return
+			}
+		}
+	}
+	if valid == 2 {
+		r.Evidence[1].Verdict = "pass"
+		r.Evidence[2].Verdict = blind
+		r.Evidence[3].Verdict = "pass"
+		r.Status = samplePassed
+	}
+}
 
 func (c BehaviorCandidate) strongOverlap() bool {
 	return c.Hits >= max(27, c.Stability-3)
@@ -240,6 +297,7 @@ func (r *ModelCheckReport) assessBehavior(cfg ModelCheckSettings, admin bool) {
 		}
 	}
 	if !pattern.valid() || r.Valid != 3 || len(r.Samples) != 3 {
+		r.assessPartialSamples()
 		return
 	}
 	result.Pairs = pattern.stability()
@@ -330,6 +388,7 @@ func (r *ModelCheckReport) projectFingerprint() {
 	if r.Kind != fingerprintKind {
 		return
 	}
+	r.assessPartialSamples()
 	// Old reports stopped before ranking when a blind answer was wrong.
 	// Only use the saved aggregate. Never reconstruct a comparison against
 	// today's library, promote a baseline or rewrite a user's stored answers.

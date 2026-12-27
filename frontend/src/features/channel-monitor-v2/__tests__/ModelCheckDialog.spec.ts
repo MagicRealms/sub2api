@@ -273,6 +273,33 @@ describe('Model check dialog', () => {
     dialog.unmount()
   })
 
+  it('shows two consistent samples without claiming a third reply or an identity match', async () => {
+    const record: CheckReport = {
+      ...job, kind: 'fingerprint', status: 'samplePassed', attempts: 3, valid: 2,
+      behavior: { family: 'claude', samples: 2, pairs: 0, total: 36, unanimous: 0, status: 'behaviorIncomplete' },
+      identity: { native_samples: 0, native_agreement: 0, shape_agreement: 2, reason: 'insufficientSamples' },
+      evidence: ['identity', 'family', 'blind', 'echo', 'feature'].map(dimension => ({
+        dimension, verdict: ['identity', 'feature'].includes(dimension) ? 'unknown' : 'pass'
+      })),
+      samples: Array.from({ length: 3 }, (_, i) => ({
+        valid: i !== 0, echo: row.model, family: 'claude', protocol: 'Messages', format: i !== 0,
+        ...(i === 0 ? { reason: 'truncated' } : { blind: ['pass', 'pass', 'pass', 'pass'] })
+      }))
+    }
+    api.history.mockResolvedValue({ ...data, mine: [record] })
+    const view = render('fingerprint')
+    await flushPromises()
+    expect(view.get('[data-result="samplePassed"]').text()).toBe('特征一致')
+    expect(view.get('.summary').text()).toContain('2 / 3')
+    expect(view.get('.run-summary').text()).toContain('尚未独立核验型号身份')
+    expect(view.get('[data-verdict="reference"]').text()).toContain('8 / 8')
+    expect(view.get('[data-verdict="reference"]').text()).toContain('4 题未作答')
+    expect(view.get('.response-lines').text()).toContain('模型输出提前结束')
+    expect(view.find('.pair-score').exists()).toBe(false)
+    expect(api.run).not.toHaveBeenCalled()
+    view.unmount()
+  })
+
   it('distinguishes stable answers from verified identity in a saved report without rerunning it', async () => {
     const record: CheckReport = {
       ...job, kind: 'fingerprint', status: 'consistencyPassed', attempts: 3, valid: 3,

@@ -1,4 +1,5 @@
 import type { GroupPlatform } from '@/types'
+import { getPlatformSpec } from '@/constants/platformCatalog'
 import { buildCodexApiKeyAuthConfig } from '@/utils/codexAuthConfig'
 
 export const OPENAI_CC_SWITCH_CODEX_MODEL = 'gpt-6.1-sol'
@@ -115,10 +116,20 @@ export function resolveCcSwitchImportConfig(
 
 export function buildCcSwitchImportDeeplink(input: CcSwitchImportDeeplinkInput): string {
   const config = resolveCcSwitchImportConfig(input.platform, input.clientType, input.baseUrl)
+  // Composite keys follow the selected client. Never include the key's
+  // private label, group name or credentials in a provider's display name.
+  const clientBrand = config.app === 'codex' ? 'OpenAI' : config.app === 'gemini' ? 'Gemini' : 'Anthropic'
+  const brand = input.platform === 'composite'
+    ? clientBrand
+    : getPlatformSpec(input.platform)?.display_name || clientBrand
+  const site = input.providerName.trim()
+  const name = site && !/^sub2api$/i.test(site) && site.toLowerCase() !== brand.toLowerCase()
+    ? `${site} · ${brand}`
+    : brand
   const entries: [string, string][] = [
     ['resource', 'provider'],
     ['app', config.app],
-    ['name', input.providerName],
+    ['name', name],
     ['homepage', input.baseUrl],
     ['endpoint', config.endpoint],
     ['apiKey', input.apiKey],
@@ -142,12 +153,13 @@ export function buildCcSwitchImportDeeplink(input: CcSwitchImportDeeplinkInput):
     const transport = input.clientType === 'codex-http' || input.clientType === 'codex-websocket'
       ? `supports_websockets = ${input.clientType === 'codex-websocket'}\n`
       : ''
-    const codexConfig = `model_provider = "sub2api"
+    // Keep a distinct ID for the relay so it cannot shadow the built-in OpenAI provider.
+    const codexConfig = `model_provider = "openai_relay"
 model = ${JSON.stringify(config.model)}
 web_search = "live"
 
-[model_providers.sub2api]
-name = "Sub2API"
+[model_providers.openai_relay]
+name = ${JSON.stringify(brand)}
 base_url = ${JSON.stringify(config.endpoint)}
 wire_api = "responses"
 ${transport}${buildCodexApiKeyAuthConfig(input.apiKey)}

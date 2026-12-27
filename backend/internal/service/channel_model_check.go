@@ -560,7 +560,7 @@ func (m *modelChecks) save(ctx context.Context, user int64, r ModelCheckReport) 
 	// private artwork, request references, receipts or a user's job ID.
 	shared := ModelCheckReport{ModelCheckTarget: r.ModelCheckTarget, Status: r.Status, At: r.At, Duration: r.Duration, Valid: r.Valid}
 	switch {
-	case r.Kind == fingerprintKind && r.Valid > 0 && (r.Status == "matched" || r.Status == consistencyPassed || r.Status == corePassed || r.Status == "limited" || r.Status == "different"):
+	case r.Kind == fingerprintKind && r.Valid > 0 && (r.Status == "matched" || r.Status == consistencyPassed || r.Status == corePassed || r.Status == samplePassed || r.Status == "limited" || r.Status == "different"):
 		shared.Evidence, shared.Attempts, shared.Candidates = r.Evidence, r.Attempts, r.Candidates
 		shared.Identity = r.Identity
 		shared.Behavior = r.Behavior

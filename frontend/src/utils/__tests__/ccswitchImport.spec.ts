@@ -29,6 +29,36 @@ describe('ccswitchImport utils', () => {
   }
 
   it.each([
+    ['openai', 'codex-http', 'OpenAI'],
+    ['anthropic', 'claude', 'Anthropic'],
+    ['gemini', 'gemini', 'Gemini'],
+    ['grok', 'claude', 'Grok'],
+    ['deepseek', 'claude', 'DeepSeek'],
+    ['kimi', 'claude', 'Kimi'],
+    ['minimax', 'claude', 'MiniMax'],
+    ['mimo', 'claude', 'MiMo'],
+    ['zhipu', 'claude', 'Zhipu GLM'],
+    ['composite', 'codex-websocket', 'OpenAI'],
+    ['composite', 'claude', 'Anthropic'],
+    ['composite', 'gemini', 'Gemini'],
+    ['antigravity', 'gemini', 'Antigravity'],
+    ['route_relay', 'claude', '路由中转']
+  ] as const)('uses the public brand for %s with %s', (platform, clientType, brand) => {
+    const params = paramsFromDeeplink(buildCcSwitchImportDeeplink({
+      ...baseInput, platform, clientType, providerName: '  太阳新世界  '
+    }))
+    expect(params.get('name')).toBe('太阳新世界 · ' + brand)
+    expect(params.get('homepage')).toBe(baseInput.baseUrl)
+    expect(params.get('iconUrl')).toMatch(/sunworld-email-avatar\.png$/)
+    if (params.get('app') === 'codex') {
+      const { config } = JSON.parse(atob(params.get('config')!))
+      expect(config).toContain('model_provider = "openai_relay"')
+      expect(config).toContain('[model_providers.openai_relay]\nname = "OpenAI"')
+      expect(config).not.toMatch(/sub2api/i)
+    }
+  })
+
+  it.each([
     ['https://api.example.com', 'https://api.example.com'],
     ['https://api.example.com/', 'https://api.example.com'],
     ['https://api.example.com/v1', 'https://api.example.com/v1'],
@@ -44,6 +74,7 @@ describe('ccswitchImport utils', () => {
     )
 
     expect(params.get('resource')).toBe('provider')
+    expect(params.get('name')).toBe('OpenAI')
     expect(params.get('iconUrl')).toBe('https://codex.magicrealms.top/sunworld-email-avatar.png')
     expect(params.get('app')).toBe('codex')
     expect(params.get('endpoint')).toBe(endpoint)

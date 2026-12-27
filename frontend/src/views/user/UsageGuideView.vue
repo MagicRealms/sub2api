@@ -55,9 +55,14 @@
                   <button v-for="(_, os) in packages" :key="os" type="button"
                     :aria-pressed="system === os" @click="system = os">{{ os }}</button>
                 </div>
-                <a class="control primary" href="https://github.com/farion1231/cc-switch/releases/latest" target="_blank" rel="noopener noreferrer">
-                  <Icon name="download" size="sm" />{{ t('usageGuide.cc.download') }}<Icon name="externalLink" size="xs" />
-                </a>
+                <div class="download-links">
+                  <a class="control primary" href="https://ccswitch.io/zh/" target="_blank" rel="noopener noreferrer">
+                    <Icon name="download" size="sm" />{{ t('usageGuide.cc.download') }}
+                  </a>
+                  <a class="control backup" href="https://github.com/farion1231/cc-switch/releases/latest" target="_blank" rel="noopener noreferrer">
+                    {{ t('usageGuide.cc.backup') }}<Icon name="externalLink" size="xs" />
+                  </a>
+                </div>
               </div>
               <p class="package" aria-live="polite">{{ t('usageGuide.cc.file') }} <code>{{ packages[system] }}</code></p>
             </li>
@@ -304,6 +309,8 @@ p { color: var(--muted); font-size: 13px; line-height: 1.7; }
 .steps p { margin-top: 4px; }
 .actions, .keys, .sample { margin-top: 11px; }
 .actions { flex-wrap: wrap; gap: 12px; }
+.download-links { display: flex; flex-wrap: wrap; gap: 8px; }
+.download-links .control { white-space: nowrap; }
 .systems { gap: 2px; border: 1px solid var(--line); background: var(--wash); padding: 3px; border-radius: 10px; }
 .systems button { padding: 5px 11px; color: var(--muted); font-size: 12px; border-radius: 7px; }
 .systems [aria-pressed="true"] { background: var(--surface); box-shadow: 0 1px 5px #203e6921; color: var(--blue); font-weight: 650; }
@@ -432,6 +439,8 @@ details p { padding-bottom: 15px; }
   .steps li:not(:last-child)::after { left: 12px; }
   .actions { gap: 8px; }
   .systems, .steps .control { width: 100%; }
+  .download-links { width: 100%; }
+  .download-links .control { width: auto; flex: 1 0 auto; }
   .systems button { flex: 1; padding-inline: 4px; }
   .sample { flex-wrap: wrap; }
   .questions { grid-template-columns: minmax(0, 1fr); }
