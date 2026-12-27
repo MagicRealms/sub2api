@@ -164,7 +164,7 @@ func (s *ChannelMonitorV2Service) executeCheck(user int64, ip string, p *checkPl
 			r.SVG = art
 			r.Reason = sample.Reason
 			r.Status = "incomplete"
-			if art != "" {
+			if sample.Valid && art != "" {
 				r.Status = "ready"
 			}
 			return

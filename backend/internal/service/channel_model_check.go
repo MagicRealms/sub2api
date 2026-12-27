@@ -36,6 +36,7 @@ var (
 )
 
 type ModelCheckStore interface {
+	RemoveReport(ctx context.Context, privateKey, sharedKey, latestKey string, selectRows ModelCheckSelector) (bool, error)
 	GetMany(context.Context, []string) (map[string]string, error)
 	ListHeads(context.Context, []string) (map[string]string, error)
 	List(context.Context, string, int64, int64) ([]string, error)
@@ -520,10 +521,7 @@ func modelCheckRequest(p *checkPlan, input ModelCheckInput) ([]byte, string) {
 }
 
 func (m *modelChecks) save(ctx context.Context, user int64, r ModelCheckReport) error {
-	privateData, err := json.Marshal(storedCheckReport{ModelCheckReport: r, Capture: r.capture})
-	if err != nil {
-		return err
-	}
+	var err error
 	sharedKey, sharedData, latestKey := "", []byte(nil), ""
 	// Only newly completed reports are published. Never promote historical
 	// private artwork, request references, receipts or a user's job ID.
@@ -550,6 +548,10 @@ func (m *modelChecks) save(ctx context.Context, user int64, r ModelCheckReport) 
 		if err != nil {
 			return err
 		}
+	}
+	privateData, err := json.Marshal(storedCheckReport{ModelCheckReport: r, Capture: r.capture, SharedID: shared.ID})
+	if err != nil {
+		return err
 	}
 	return m.store.SaveReport(ctx, r.mine(user), privateData, sharedKey, sharedData, latestKey, r.Status, checkTTL, r.active(user), r.runningData)
 }

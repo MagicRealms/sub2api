@@ -14,7 +14,7 @@ const svgNS = "http://www.w3.org/2000/svg"
 var (
 	checkSVGTags     = regexp.MustCompile(`^(svg|g|path|rect|circle|ellipse|line|polygon|polyline|animate|animateTransform|animateMotion|set|desc|title|defs|linearGradient|radialGradient|stop|clipPath)$`)
 	checkSVGAttr     = regexp.MustCompile(`^(id|version|class|role|aria-label|aria-hidden|focusable|viewBox|width|height|preserveAspectRatio|x|y|x1|y1|x2|y2|cx|cy|r|rx|ry|fx|fy|d|points|transform|fill|fill-rule|fill-opacity|stroke|stroke-width|stroke-opacity|stroke-linecap|stroke-linejoin|stroke-dasharray|stroke-dashoffset|stroke-miterlimit|opacity|clip-path|offset|stop-color|stop-opacity|gradientUnits|gradientTransform|attributeName|attributeType|path|rotate|type|values|keyPoints|keyTimes|keySplines|calcMode|from|to|by|dur|begin|repeatCount|repeatDur|accumulate|additive|pathLength|vector-effect|clip-rule|clipPathUnits|color|paint-order|shape-rendering|spreadMethod|transform-origin|transform-box)$`)
-	checkAnimateAttr = regexp.MustCompile(`^(transform|x|y|cx|cy|x1|y1|x2|y2|r|rx|ry|d|points|opacity|stroke-dashoffset|fill-opacity|stroke-opacity|stroke-width|fill|stroke|visibility)$`)
+	checkAnimateAttr = regexp.MustCompile(`^(transform|x|y|cx|cy|x1|y1|x2|y2|r|rx|ry|d|points|opacity|stroke-dasharray|stroke-dashoffset|fill-opacity|stroke-opacity|stroke-width|fill|stroke|visibility|color|stop-color|stop-opacity|offset|gradientTransform)$`)
 	checkSVGRef      = regexp.MustCompile(`^url\(#[A-Za-z_][A-Za-z0-9_-]*\)$`)
 	checkDuration    = regexp.MustCompile(`^([0-9]+(?:\.[0-9]*)?|\.[0-9]+)(m?s)$`)
 )
@@ -26,12 +26,48 @@ func checkAnimation(text string) (string, bool) {
 	if first < 0 || last <= first || last+6-first > maxAnimationBytes {
 		return "", false
 	}
-	art := text[first : last+6]
-	if n := strings.IndexByte(art, '>'); n > 3 && !strings.Contains(art[:n], "xmlns") && (art[4] == ' ' || art[4] == '>' || art[4] == '\n') {
+	art, _ := prepareAnimation(text[first : last+6])
+	return art, art != ""
+}
+
+// Keep conforming documents byte-identical. Rebuild compatible dialects once
+// locally, then apply the same validation to the entire rebuilt document.
+func prepareAnimation(art string) (string, string) {
+	if n := strings.IndexByte(art, '>'); n > 3 && !svgDefaultNamespace.MatchString(art[:n]) && strings.ContainsAny(art[4:5], " >\n\r\t") {
 		art = "<svg xmlns=\"" + svgNS + "\"" + art[4:]
 	}
+	issue := validateAnimation(art)
+	if issue == "" {
+		return art, ""
+	}
+	// Some models use runs of hyphens as comment separators, invalid
+	// inside XML comments. Strip only delimited comments and reparse.
+	if issue != "svgLimit" && strings.Contains(art, "<!--") {
+		art = svgDrawingComment.ReplaceAllString(art, "")
+		issue = validateAnimation(art)
+		if issue == "" {
+			return art, ""
+		}
+	}
+	if issue == "svgLimit" || issue == "svgXML" || issue == "svgStatic" {
+		return "", issue
+	}
+	normalized, problem := normalizeAnimation(art)
+	if problem != "" {
+		return "", problem
+	}
+	if problem = validateAnimation(normalized); problem != "" {
+		return "", problem
+	}
+	return normalized, ""
+}
+
+var svgDrawingComment = regexp.MustCompile(`(?s)<!--.*?-->`)
+var svgDefaultNamespace = regexp.MustCompile(`\sxmlns\s*=`)
+
+func validateAnimation(art string) string {
 	if len(art) > maxAnimationBytes {
-		return "", false
+		return "svgLimit"
 	}
 	d := xml.NewDecoder(strings.NewReader(art))
 	depth, nodes, motion := 0, 0, 0
@@ -41,25 +77,28 @@ func checkAnimation(text string) (string, bool) {
 			break
 		}
 		if err != nil {
-			return "", false
+			return "svgXML"
 		}
 		switch v := tok.(type) {
 		case xml.StartElement:
 			tag := v.Name.Local
 			nodes++
-			if nodes > 1200 || depth > 32 || !checkSVGTags.MatchString(tag) || v.Name.Space != svgNS || (tag == "svg") != (nodes == 1) || (depth == 0 && nodes > 1) {
-				return "", false
+			if nodes > 1200 || depth > 32 {
+				return "svgLimit"
+			}
+			if !checkSVGTags.MatchString(tag) || v.Name.Space != svgNS || (tag == "svg") != (nodes == 1) || (depth == 0 && nodes > 1) {
+				return "svgElement"
 			}
 			depth++
 			var attr, dur string
 			if len(v.Attr) > 64 {
-				return "", false
+				return "svgLimit"
 			}
 			seen := make(map[xml.Name]bool, len(v.Attr))
 			for _, a := range v.Attr {
 				name, value := a.Name.Local, strings.TrimSpace(a.Value)
 				if seen[a.Name] {
-					return "", false
+					return "svgXML"
 				}
 				seen[a.Name] = true
 				if a.Name.Space == "xmlns" && name == "xlink" && value == "http://www.w3.org/1999/xlink" {
@@ -72,10 +111,10 @@ func checkAnimation(text string) (string, bool) {
 					continue
 				}
 				if a.Name.Space != "" || !checkSVGAttr.MatchString(name) || strings.ContainsAny(value, `\:<>@`) || strings.Contains(value, "/*") || (strings.Contains(strings.ToLower(value), "url") && !checkSVGRef.MatchString(value)) {
-					return "", false
+					return "svgAttribute"
 				}
 				if name == "begin" && value != "" && !checkDuration.MatchString(strings.TrimPrefix(value, "-")) {
-					return "", false
+					return "svgTiming"
 				}
 				if name == "attributeName" {
 					attr = value
@@ -90,14 +129,14 @@ func checkAnimation(text string) (string, bool) {
 				}
 				units := checkDuration.FindStringSubmatch(dur)
 				if len(units) != 3 || !checkAnimateAttr.MatchString(attr) {
-					return "", false
+					return "svgTiming"
 				}
 				seconds, err := strconv.ParseFloat(units[1], 64)
 				if units[2] == "ms" {
 					seconds /= 1000
 				}
 				if err != nil || seconds < 0.05 || seconds > 120 {
-					return "", false
+					return "svgTiming"
 				}
 				motion++
 			}
@@ -105,10 +144,19 @@ func checkAnimation(text string) (string, bool) {
 			depth--
 		case xml.CharData, xml.Comment:
 		default:
-			return "", false
+			return "svgXML"
 		}
 	}
-	return art, depth == 0 && motion > 0 && motion <= 80
+	if depth != 0 {
+		return "svgXML"
+	}
+	if motion == 0 {
+		return "svgStatic"
+	}
+	if motion > 80 {
+		return "svgLimit"
+	}
+	return ""
 }
 
 var presentationName = regexp.MustCompile(`^(fill|fill-rule|fill-opacity|stroke|stroke-width|stroke-opacity|stroke-linecap|stroke-linejoin|stroke-dasharray|stroke-dashoffset|opacity|stop-color|stop-opacity|transform-origin|transform-box|color)$`)

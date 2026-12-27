@@ -180,6 +180,7 @@ func RegisterUserRoutes(
 			monitorV2.GET("/matrix", h.ChannelMonitorV2.Matrix)
 			monitorV2.GET("/cards", h.ChannelMonitorV2.GroupCards)
 			monitorV2.GET("/checks", h.ChannelMonitorV2.CheckHistory)
+			monitorV2.DELETE("/checks/:id", h.ChannelMonitorV2.DeleteCheck)
 			monitorV2.POST("/checks/quote", h.ChannelMonitorV2.CheckQuote)
 			monitorV2.POST("/checks/run", h.ChannelMonitorV2.RunCheck)
 			monitorV2.GET("/errors", h.ChannelMonitorV2.Errors)

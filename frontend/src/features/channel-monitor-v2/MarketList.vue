@@ -45,7 +45,7 @@ watch(
     recent.value = {}
   }
 )
-function noteResult(report: CheckReport) {
+function noteResult(report: Pick<CheckReport, 'group_id' | 'model' | 'status'>) {
   recent.value[report.group_id + '/' + report.model] = report.status
 }
 function checkStatus(row: MarketRow) {

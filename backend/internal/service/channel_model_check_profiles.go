@@ -63,6 +63,7 @@ func (cfg ModelCheckSettings) BehaviorProfiles() []BehaviorProfileSummary {
 // Kept only in the owner's private history. The server reads patterns back by
 // job ID, never from client-provided model names, reports or answer vectors.
 type storedCheckReport struct {
+	SharedID string `json:"shared_id,omitempty"`
 	ModelCheckReport
 	Capture *behaviorCapture `json:"private_capture,omitempty"`
 }

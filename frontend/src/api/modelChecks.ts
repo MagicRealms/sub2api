@@ -15,6 +15,7 @@ export interface CheckCharge {
   effort?: string
 }
 export interface CheckSample {
+  preview_issue?: string
   valid: boolean
   reason?: string
   http?: number
@@ -103,6 +104,9 @@ const settings = '/admin/channel-iq/checks'
 export const modelChecks = {
   async history(target: CheckTarget, signal: AbortSignal) {
     return (await apiClient.get<CheckHistory>(checks, { params: target, signal })).data
+  },
+  async remove(target: CheckTarget, id: string, scope: 'mine' | 'shared') {
+    await apiClient.delete(checks + '/' + encodeURIComponent(id), { params: { ...target, scope } })
   },
   async job(target: CheckTarget, id: string, signal: AbortSignal) {
     return (

@@ -29,7 +29,10 @@ redis.call('DEL', KEYS[1])
 redis.call('SET', KEYS[2], 1, 'EX', ARGV[2])
 return 1`
 
-type modelCheckTestStore struct{ rdb *redis.Client }
+type modelCheckTestStore struct {
+	ModelCheckStore
+	rdb *redis.Client
+}
 
 func (s *modelCheckTestStore) GetMany(ctx context.Context, keys []string) (map[string]string, error) {
 	values, err := s.rdb.MGet(ctx, keys...).Result()

@@ -23,7 +23,7 @@ type blindCheck struct {
 
 func makeCheckPrompt(kind string, cfg ModelCheckSettings) (string, blindCheck, int) {
 	if kind == svgKind {
-		return cfg.SVGPrompt + "\nReply with one complete SVG document only. Include xmlns=\"http://www.w3.org/2000/svg\" and viewBox=\"0 0 400 300\". Use inline presentation attributes and native animate, animateTransform or animateMotion with explicit durations like 1.5s and repeatCount=\"indefinite\". Draw visible shapes directly with compact reusable geometry, smooth coordinated motion and clear silhouettes. Aim for 6–10 KiB of SVG. Prioritize a clear long beak and pouch, a balanced riding pose, aligned wheels and pedals. Use a few animated groups, short paths and a simple scrolling background. No CSS, scripts, event handlers, external resources, links, images, web fonts, filters, HTML, foreignObject, use, explanation or code fence.", blindCheck{}, cfg.SVGTokens
+		return cfg.SVGPrompt + "\nReply with one complete SVG document only. Include xmlns=\"http://www.w3.org/2000/svg\" and viewBox=\"0 0 400 300\". Use inline presentation attributes and native animate, animateTransform or animateMotion with explicit durations like 1.5s and repeatCount=\"indefinite\". For each wheel put the spokes and rim in a g with a child like <animateTransform attributeName=\"transform\" type=\"rotate\" from=\"0 100 210\" to=\"360 100 210\" dur=\"1.5s\" repeatCount=\"indefinite\"/> adjusted to its axle. Animate groups rather than individual parts. Only use svg, g, path, rect, circle, ellipse, line, polygon, polyline, defs, linearGradient, radialGradient, stop, clipPath and the native animations above. Keep under 250 elements and 20 animations. No comments, text nodes, patterns, masks or named timing dependencies. Draw visible shapes directly with compact geometry, smooth coordinated motion and clear silhouettes. Aim for 6–10 KiB of SVG. Prioritize a clear long beak and pouch, a balanced riding pose, aligned wheels and pedals. Use a few animated groups, short paths and a simple scrolling background. No CSS, scripts, event handlers, external resources, links, images, web fonts, filters, HTML, foreignObject, use, explanation or code fence.", blindCheck{}, cfg.SVGTokens
 	}
 	a, b, c := 11+rand.IntN(89), 11+rand.IntN(89), 11+rand.IntN(89)
 	code := fmt.Sprintf("%08d", rand.IntN(100000000))
@@ -72,19 +72,20 @@ func checkFamily(name string) string {
 }
 
 type CheckSample struct {
-	Valid     bool          `json:"valid"`
-	Reason    string        `json:"reason,omitempty"`
-	HTTP      int           `json:"http,omitempty"`
-	Echo      string        `json:"echo,omitempty"`
-	Family    string        `json:"family,omitempty"`
-	Protocol  string        `json:"protocol,omitempty"`
-	Format    bool          `json:"format"`
-	Blind     []string      `json:"blind,omitempty"`
-	Duration  int64         `json:"duration_ms,omitempty"`
-	Charges   []CheckCharge `json:"charges,omitempty"`
-	signature string
-	shape     string
-	picks     string
+	PreviewIssue string        `json:"preview_issue,omitempty"`
+	Valid        bool          `json:"valid"`
+	Reason       string        `json:"reason,omitempty"`
+	HTTP         int           `json:"http,omitempty"`
+	Echo         string        `json:"echo,omitempty"`
+	Family       string        `json:"family,omitempty"`
+	Protocol     string        `json:"protocol,omitempty"`
+	Format       bool          `json:"format"`
+	Blind        []string      `json:"blind,omitempty"`
+	Duration     int64         `json:"duration_ms,omitempty"`
+	Charges      []CheckCharge `json:"charges,omitempty"`
+	signature    string
+	shape        string
+	picks        string
 }
 
 type checkPart struct {
@@ -222,7 +223,8 @@ func checkSVGText(text string, s CheckSample) (CheckSample, string) {
 	case last+6-first > maxAnimationBytes:
 		s.Reason = "tooLarge"
 	default:
-		art, s.Valid = checkAnimation(text)
+		art, s.PreviewIssue = prepareAnimation(text[first : last+6])
+		s.Valid = art != ""
 		if !s.Valid {
 			s.Reason = "previewBlocked"
 		}

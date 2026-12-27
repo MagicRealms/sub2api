@@ -165,7 +165,17 @@ func (a *checkSVGStream) dispatch() {
 		}
 		if choice := v.Get("choices.0"); choice.Exists() {
 			a.sample.Protocol = "Chat"
-			a.appendText(&a.delta, choice.Get("delta.content").String())
+			a.appendChat(&a.delta, choice.Get("delta.content"))
+			if content := choice.Get("message.content"); content.Exists() {
+				var snapshot strings.Builder
+				a.appendChat(&snapshot, content)
+				if strings.TrimSpace(snapshot.String()) != "" {
+					a.final = snapshot.String()
+				}
+			}
+			if choice.Get("message.refusal").String() != "" || choice.Get("delta.refusal").String() != "" {
+				a.sample.Reason = "refused"
+			}
 			switch choice.Get("finish_reason").String() {
 			case "length":
 				a.sample.Reason = "truncated"
@@ -175,6 +185,26 @@ func (a *checkSVGStream) dispatch() {
 				a.finished = true
 			}
 		}
+	}
+}
+
+// Compatible Chat relays can split the answer into typed parts. Never
+// concatenate reasoning or the JSON framing into the actual SVG.
+func (a *checkSVGStream) appendChat(dst *strings.Builder, content gjson.Result) {
+	if content.Type == gjson.String {
+		a.appendText(dst, content.String())
+	} else if content.IsArray() {
+		content.ForEach(func(_, part gjson.Result) bool {
+			switch part.Get("type").String() {
+			case "", "text", "output_text":
+				if text := part.Get("text"); text.Type == gjson.String {
+					a.appendText(dst, text.String())
+				}
+			case "refusal":
+				a.sample.Reason = "refused"
+			}
+			return a.sample.Reason == ""
+		})
 	}
 }
 

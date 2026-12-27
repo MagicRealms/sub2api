@@ -36,6 +36,7 @@ func (h *ChannelMonitorV2Handler) SaveCheckSettings(c *gin.Context) {
 	response.Success(c, cfg)
 }
 
+func (h *ChannelMonitorV2Handler) DeleteCheck(c *gin.Context)  { h.checkAction(c, "delete") }
 func (h *ChannelMonitorV2Handler) CheckHistory(c *gin.Context) { h.checkAction(c, "read") }
 func (h *ChannelMonitorV2Handler) CheckQuote(c *gin.Context)   { h.checkAction(c, "quote") }
 func (h *ChannelMonitorV2Handler) RunCheck(c *gin.Context)     { h.checkAction(c, "run") }
@@ -48,7 +49,7 @@ func (h *ChannelMonitorV2Handler) checkAction(c *gin.Context, action string) {
 		return
 	}
 	var in service.ModelCheckInput
-	if action == "read" {
+	if action == "read" || action == "delete" {
 		in.GroupID, _ = strconv.ParseInt(c.Query("group_id"), 10, 64)
 		in.Model = c.Query("model")
 		in.Kind = c.Query("kind")
@@ -77,6 +78,9 @@ func (h *ChannelMonitorV2Handler) checkAction(c *gin.Context, action string) {
 		} else {
 			data, err = h.service.CheckHistory(ctx, subject.UserID, in.ModelCheckTarget)
 		}
+	case "delete":
+		err = h.service.DeleteCheck(ctx, subject.UserID, channelMonitorV2IsAdmin(c), in.ModelCheckTarget, c.Query("scope"), c.Param("id"))
+		data = gin.H{"removed": true}
 	case "quote":
 		data, err = h.service.CheckQuote(ctx, subject.UserID, in)
 	case "run":

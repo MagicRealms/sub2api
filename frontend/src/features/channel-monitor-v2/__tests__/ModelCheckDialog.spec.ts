@@ -7,9 +7,9 @@ import type { MarketRow } from '../market'
 import CheckEvidencePanel from '../CheckEvidencePanel.vue'
 import ModelCheckDialog from '../ModelCheckDialog.vue'
 
-const api = vi.hoisted(() => ({ history: vi.fn(), run: vi.fn(), quote: vi.fn(), job: vi.fn(), enroll: vi.fn() }))
+const api = vi.hoisted(() => ({ admin: false, remove: vi.fn(), history: vi.fn(), run: vi.fn(), quote: vi.fn(), job: vi.fn(), enroll: vi.fn() }))
 vi.mock('@/api/modelChecks', () => ({ modelChecks: api }))
-vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ refreshUser: async () => {}, isAdmin: false }) }))
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ refreshUser: async () => {}, isAdmin: api.admin }) }))
 const row = { group_id: 6, group_name: 'Demo', model: 'gpt-test' } as MarketRow
 const job: CheckReport = {
   ...row,
@@ -47,10 +47,69 @@ describe('Model check dialog', () => {
   beforeEach(() => {
     vi.useFakeTimers()
     vi.resetAllMocks()
+    api.admin = false
     api.history.mockResolvedValue(data)
   })
   afterEach(() => {
     vi.useRealTimers()
+  })
+
+  it('confirms removal of a personal check, refreshes history and clears its channel badge', async () => {
+    const mine = { ...job, status: 'limited', kind: 'fingerprint' }
+    api.history.mockResolvedValueOnce({ ...data, mine: [mine], shared: [{ ...mine, id: 'public' }] })
+    const view = render('fingerprint')
+    await flushPromises()
+    await view.get('.record-delete').trigger('click')
+    await view.get('.record-confirm .btn-secondary').trigger('click')
+    expect(api.remove).not.toHaveBeenCalled()
+    await view.get('.record-delete').trigger('click')
+    const confirm = view.get('.record-confirm .btn-danger')
+    await Promise.all([confirm.trigger('click'), confirm.trigger('click')])
+    await flushPromises()
+    expect(api.remove).toHaveBeenCalledOnce()
+    expect(api.remove).toHaveBeenCalledWith({ model: row.model, group_id: 6, kind: 'fingerprint' }, 'one', 'mine')
+    expect(view.emitted('completed')?.[0][0]).toMatchObject({ status: 'untested' })
+    expect(view.find('.record-row').exists()).toBe(false)
+    expect(api.run).not.toHaveBeenCalled()
+    expect(api.quote).not.toHaveBeenCalled()
+    view.unmount()
+  })
+
+  it('only offers public moderation to an administrator and keeps their own history separate', async () => {
+    const shared = { ...job, id: 'pub', status: 'ready', svg: '<svg/>' }
+    api.history.mockResolvedValue({ ...data, shared: [shared] })
+    const viewer = render()
+    await flushPromises()
+    expect(viewer.find('.record-delete').exists()).toBe(false)
+    viewer.unmount()
+    api.admin = true
+    const admin = render()
+    await flushPromises()
+    await admin.get('.record-delete').trigger('click')
+    expect(admin.get('.record-confirm').text()).toContain('仅从公开列表撤下')
+    api.history.mockResolvedValueOnce({ ...data, mine: [shared] })
+    await admin.get('.record-confirm .btn-danger').trigger('click')
+    await flushPromises()
+    expect(api.remove).toHaveBeenCalledWith({ model: row.model, group_id: 6, kind: 'svg' }, 'pub', 'shared')
+    expect(admin.find('img.art').exists()).toBe(false)
+    expect(admin.emitted('completed')).toBeUndefined()
+    expect(admin.get('.history [aria-pressed="true"]').text()).toBe('公开作品')
+    admin.unmount()
+  })
+
+  it('shows a specific preview issue and keeps the report if deletion fails', async () => {
+    api.history.mockResolvedValue({ ...data, mine: [{ ...job, status: 'incomplete', reason: 'previewBlocked', samples: [{ preview_issue: 'svgTiming' }] }] })
+    api.remove.mockRejectedValueOnce(new Error('failed'))
+    const view = render()
+    await flushPromises()
+    expect(view.text()).toContain('时间格式')
+    await view.get('.record-delete').trigger('click')
+    await view.get('.record-confirm .btn-danger').trigger('click')
+    await flushPromises()
+    expect(view.find('[role="alert"]').exists()).toBe(true)
+    expect(view.find('.record-open').exists()).toBe(true)
+    expect(api.run).not.toHaveBeenCalled()
+    view.unmount()
   })
 
   it('opens public animations by default and replays locally even without a billing key', async () => {
@@ -435,6 +494,7 @@ describe('Behavior evidence', () => {
 
   it('only stores an eligible private report after manual confirmation without running another check', async () => {
     vi.resetAllMocks()
+    api.admin = false
     api.enroll.mockResolvedValue({})
     const view = panel(report, true)
     await view.get('.enroll button').trigger('click')

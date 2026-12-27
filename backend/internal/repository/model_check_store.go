@@ -95,3 +95,57 @@ func (s *modelCheckStore) SaveReport(ctx context.Context, privateKey string, pri
 	})
 	return err
 }
+
+// A concurrent completion may change both the six-row window and its badge.
+// Re-select on conflict. LREM preserves the original expiry of surviving rows.
+func (s *modelCheckStore) RemoveReport(ctx context.Context, privateKey, sharedKey, latestKey string, selectRows service.ModelCheckSelector) (bool, error) {
+	keys := []string{sharedKey}
+	if privateKey != "" {
+		keys = append(keys, privateKey)
+	}
+	if latestKey != "" {
+		keys = append(keys, latestKey)
+	}
+	for attempt := 0; attempt < 3; attempt++ {
+		removed := false
+		err := s.rdb.Watch(ctx, func(tx *redis.Tx) error {
+			var private []string
+			shared, err := tx.LRange(ctx, sharedKey, 0, 5).Result()
+			if err != nil {
+				return err
+			}
+			if privateKey != "" {
+				private, err = tx.LRange(ctx, privateKey, 0, 5).Result()
+				if err != nil {
+					return err
+				}
+			}
+			row := selectRows(private, shared)
+			if row.Private == "" && row.Shared == "" {
+				return nil
+			}
+			_, err = tx.TxPipelined(ctx, func(pipe redis.Pipeliner) error {
+				if privateKey != "" && row.Private != "" {
+					pipe.LRem(ctx, privateKey, 1, row.Private)
+				}
+				if row.Shared != "" {
+					pipe.LRem(ctx, sharedKey, 1, row.Shared)
+					if latestKey != "" && len(shared) > 0 && shared[0] == row.Shared {
+						if ttl := time.Until(row.ExpiresAt); row.NextStatus != "" && ttl > 0 {
+							pipe.Set(ctx, latestKey, row.NextStatus, ttl)
+						} else {
+							pipe.Del(ctx, latestKey)
+						}
+					}
+				}
+				return nil
+			})
+			removed = err == nil
+			return err
+		}, keys...)
+		if !errors.Is(err, redis.TxFailedErr) {
+			return removed, err
+		}
+	}
+	return false, redis.TxFailedErr
+}

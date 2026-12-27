@@ -18,7 +18,7 @@ import CheckEvidencePanel from './CheckEvidencePanel.vue'
 import type { MarketRow } from './market'
 
 const props = defineProps<{ row: MarketRow; initial: CheckKind }>()
-const emit = defineEmits<{ close: []; completed: [report: CheckReport] }>()
+const emit = defineEmits<{ close: []; completed: [report: Pick<CheckReport, 'group_id' | 'model' | 'status'>] }>()
 const { t, locale } = useI18n()
 const auth = useAuthStore()
 const label = (key: string) => t('channelMonitorV2.checks.' + key)
@@ -34,6 +34,9 @@ const keyOptions = computed(() =>
 const quote = ref<CheckQuote>()
 const report = ref<CheckReport>()
 const shared = ref(false)
+const deleteId = ref('')
+const deleting = ref(false)
+const canRemove = computed(() => !shared.value || auth.isAdmin)
 const records = computed(() => (shared.value ? data.value?.shared : data.value?.mine) ?? [])
 const loading = ref(false)
 const quoting = ref(false)
@@ -83,7 +86,7 @@ function stopPolling() {
   pending.value = undefined
 }
 function close() {
-  if (!submitting.value) emit('close')
+  if (!submitting.value && !deleting.value) emit('close')
 }
 function complete(result: CheckReport) {
   stopPolling()
@@ -144,8 +147,30 @@ function track(job: CheckReport) {
   }
   pollTimer = setTimeout(poll, 1500)
 }
-async function read() {
+async function removeRecord() {
+  const id = deleteId.value
+  if (!id || !canRemove.value || running.value || deleting.value || loading.value || quoting.value) return
+  const scope = shared.value ? 'shared' : 'mine'
+  const current = target.value
+  deleting.value = true
+  error.value = ''
+  try {
+    await modelChecks.remove(current, id, scope)
+    if (closed || target.value !== current) return
+    // Discard stale history, including a private record's anonymous copy.
+    data.value = undefined
+    report.value = undefined
+    await read(true)
+  } catch (e) {
+    error.value = extractApiErrorMessage(e, label('removeFailed'))
+  } finally {
+    deleteId.value = ''
+    deleting.value = false
+  }
+}
+async function read(afterDelete = false) {
   if (submitting.value || quoting.value) return
+  deleteId.value = ''
   stopPolling()
   reader?.abort()
   const active = new AbortController()
@@ -158,13 +183,17 @@ async function read() {
     if (active.signal.aborted) return
     data.value = next
     if (!next.keys.some((k) => k.id === keyId.value)) keyId.value = next.keys[0]?.id
-    shared.value = tab.value === 'svg'
-      ? next.shared.length > 0 || !next.mine.length
-      : next.shared.length > 0 && !next.mine.length
+    if (!afterDelete) {
+      shared.value = tab.value === 'svg'
+        ? next.shared.length > 0 || !next.mine.length
+        : next.shared.length > 0 && !next.mine.length
+    } else if (tab.value === 'fingerprint') {
+      emit('completed', { ...target.value, status: next.shared[0]?.status ?? 'untested' })
+    }
     report.value = records.value[0]
     if (next.pending && !next.mine.some((r) => r.id === next.pending?.id)) track(next.pending)
   } catch {
-    if (!active.signal.aborted) error.value = label('noCharge')
+    if (!active.signal.aborted) error.value = label(afterDelete ? 'reloadAfterDelete' : 'noCharge')
   } finally {
     if (!active.signal.aborted) loading.value = false
   }
@@ -225,6 +254,7 @@ async function confirm() {
   }
 }
 function history(next: boolean) {
+  deleteId.value = ''
   shared.value = next
   report.value = records.value[0]
 }
@@ -235,8 +265,8 @@ function history(next: boolean) {
     show
     width="extra-wide"
     :title="label('title')"
-    :show-close-button="!submitting"
-    :close-on-escape="!submitting"
+    :show-close-button="!submitting && !deleting"
+    :close-on-escape="!submitting && !deleting"
     @close="close"
   >
     <div class="market-theme checks" data-testid="model-check">
@@ -253,7 +283,7 @@ function history(next: boolean) {
           v-for="type in tabs"
           :key="type"
           type="button"
-          :disabled="submitting || quoting"
+          :disabled="submitting || quoting || deleting"
           :aria-pressed="type === tab"
           @click="tab = type"
         >
@@ -265,8 +295,8 @@ function history(next: boolean) {
           type="button"
           class="ml-auto"
           :aria-label="t('common.refresh')"
-          :disabled="loading || submitting || quoting"
-          @click="read"
+          :disabled="loading || submitting || quoting || deleting"
+          @click="read()"
         >
           <Icon name="refresh" size="sm" :class="{ 'animate-spin': loading }" />
         </button>
@@ -312,7 +342,7 @@ function history(next: boolean) {
               {{
                 label(report.kind === 'svg' && report.reason === 'timedOut' && confirmed && totalCost > 0
                   ? 'billedTimeout'
-                  : report.reason || 'checkFailed')
+                  : report.samples?.[0]?.preview_issue || report.reason || 'checkFailed')
               }}
               <span v-if="report.samples?.[0]?.http"> · HTTP {{ report.samples[0].http }}</span>
             </p>
@@ -348,7 +378,7 @@ function history(next: boolean) {
                 class="mt-2"
                 :aria-label="label('keyTitle')"
                 :options="keyOptions"
-                :disabled="running || quoting || loading"
+                :disabled="running || quoting || loading || deleting || !!deleteId"
                 compact
                 match-trigger-width
               />
@@ -387,7 +417,7 @@ function history(next: boolean) {
                 type="button"
                 data-testid="check-estimate"
                 class="btn btn-primary"
-                :disabled="running || quoting || loading"
+                :disabled="running || quoting || loading || deleting || !!deleteId"
                 @click="estimate"
               >
                 <Icon name="bolt" size="sm" />{{
@@ -399,13 +429,13 @@ function history(next: boolean) {
           </section>
           <section class="pane">
             <div class="history">
-              <button type="button" :aria-pressed="!shared" :disabled="running" @click="history(false)">
+              <button type="button" :aria-pressed="!shared" :disabled="running || deleting || loading" @click="history(false)">
                 {{ label('mine') }}
               </button>
               <button
                 type="button"
                 :aria-pressed="shared"
-                :disabled="running"
+                :disabled="running || deleting || loading"
                 @click="history(true)"
               >
                 {{ label(tab === 'svg' ? 'publicAnimations' : 'shared') }}
@@ -414,24 +444,49 @@ function history(next: boolean) {
             <div class="muted">{{ label('history') }}</div>
             <div v-if="!records.length" class="muted py-2">{{ label('noResult') }}</div>
             <div v-else class="record-list">
-              <button
-                v-for="rowItem in records"
-                :key="rowItem.id"
-                :aria-pressed="rowItem.id === report?.id"
-                :disabled="running"
-                type="button"
-                @click="report = rowItem"
-              >
-                {{ stamp(rowItem.at)
-                }}<span class="tag" :data-result="rowItem.status">{{ label(rowItem.status) }}</span>
-              </button>
+              <div v-for="rowItem in records" :key="rowItem.id" class="record-row">
+                <button
+                  class="record-open"
+                  :aria-pressed="rowItem.id === report?.id"
+                  :disabled="running || deleting || loading"
+                  type="button"
+                  @click="report = rowItem; deleteId = ''"
+                >
+                  {{ stamp(rowItem.at) }}
+                  <span class="tag" :data-result="rowItem.status">{{ label(rowItem.status) }}</span>
+                </button>
+                <button
+                  v-if="canRemove && rowItem.id && rowItem.status !== 'running'"
+                  class="record-delete"
+                  type="button"
+                  :disabled="loading || running || quoting || deleting || !!quote"
+                  :aria-label="label(shared ? 'withdraw' : 'remove') + ' ' + stamp(rowItem.at)"
+                  :title="label(shared ? 'withdraw' : 'remove')"
+                  :aria-expanded="deleteId === rowItem.id"
+                  @click="deleteId = deleteId === rowItem.id ? '' : rowItem.id"
+                >
+                  <Icon name="trash" size="sm" />
+                </button>
+                <div v-if="deleteId && deleteId === rowItem.id" class="record-confirm" role="group">
+                  <strong>{{ label(shared ? 'withdraw' : 'remove') }} · {{ stamp(rowItem.at) }}</strong>
+                  <p>{{ label(shared ? 'withdrawHint' : 'removeHint') }}</p>
+                  <div class="flex justify-end gap-2">
+                    <button class="btn btn-secondary" type="button" :disabled="deleting" @click="deleteId = ''">
+                      {{ t('common.cancel') }}
+                    </button>
+                    <button class="btn btn-danger" type="button" :disabled="deleting" @click="removeRecord">
+                      {{ deleting ? t('common.loading') : label(shared ? 'confirmWithdraw' : 'confirmRemoveCheck') }}
+                    </button>
+                  </div>
+                </div>
+              </div>
             </div>
           </section>
         </div>
       </div>
     </div>
     <template #footer>
-      <button type="button" class="btn btn-secondary" :disabled="submitting" @click="close">
+      <button type="button" class="btn btn-secondary" :disabled="submitting || deleting" @click="close">
         {{ t('common.close') }}
       </button>
     </template>
@@ -447,7 +502,7 @@ function history(next: boolean) {
 .check-tabs,
 .check-tabs button,
 .history,
-.record-list button,
+.record-open,
 .price {
   display: flex;
   align-items: center;
@@ -540,8 +595,43 @@ button[aria-pressed='true'],
   display: grid;
   gap: 8px;
 }
-.record-list button {
+.record-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.record-delete {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  color: var(--muted);
+}
+.record-delete:is(:hover, :focus-visible, [aria-expanded='true']):enabled {
+  color: #ed5261;
+  background: #ed526114;
+}
+.record-confirm {
+  flex-basis: 100%;
   padding: 12px;
+  font-size: 12px;
+  border-radius: 10px;
+  background: var(--wash);
+  border: 1px solid var(--line);
+}
+.record-confirm p {
+  margin: 6px 0 10px;
+}
+.record-confirm button {
+  font-size: 12px;
+  padding: 5px 10px;
+}
+.record-open {
+  flex: 1;
+  min-width: 0;
+  flex-wrap: wrap;
   background: var(--wash);
   border-radius: 10px;
   border: 1px solid transparent;
@@ -593,16 +683,16 @@ button[aria-pressed='true'],
 .dark .tag:is([data-result='different'], [data-result='miss'], [data-result='failed']) {
   color: #ffb866;
 }
-.record-list button,
+.record-open,
 .price {
   justify-content: space-between;
 }
-.record-list button {
+.record-open {
   font-size: 12px;
   padding: 7px 9px;
 }
-.record-list button:hover,
-.record-list button[aria-pressed='true'] {
+.record-open:hover,
+.record-open[aria-pressed='true'] {
   border-color: var(--highlight);
   background: var(--soft);
 }

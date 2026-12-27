@@ -4,6 +4,7 @@ package repository
 
 import (
 	"context"
+	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/alicebob/miniredis/v2"
 	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/require"
@@ -76,4 +77,51 @@ func TestModelCheckListHeads(t *testing.T) {
 	got, err := store.ListHeads(ctx, []string{"gone", "one", "two"})
 	require.NoError(t, err)
 	require.Equal(t, map[string]string{"one": "new", "two": "latest"}, got)
+}
+
+func TestModelCheckRemoveReportConflictAndExpiry(t *testing.T) {
+	mock := miniredis.RunT(t)
+	rdb := redis.NewClient(&redis.Options{Addr: mock.Addr()})
+	t.Cleanup(func() { _ = rdb.Close() })
+	s := NewModelCheckStore(rdb)
+	ctx := context.Background()
+	save := func(id string) {
+		require.NoError(t, s.SaveReport(ctx, "mine", []byte("p"+id), "public", []byte(id), "latest", id, time.Hour, "", ""))
+	}
+	save("older")
+	save("current")
+	calls := 0
+	remove := func(id, pkey string) {
+		ok, err := s.RemoveReport(ctx, pkey, "public", "latest", func(private, shared []string) service.ModelCheckRemoval {
+			calls++
+			if calls == 1 {
+				save("new")
+			}
+			out := service.ModelCheckRemoval{Shared: id}
+			if pkey != "" {
+				out.Private = "p" + id
+			} else {
+				require.Empty(t, private)
+			}
+			if len(shared) > 1 {
+				out.NextStatus = shared[1]
+				out.ExpiresAt = time.Now().Add(2 * time.Minute)
+			}
+			return out
+		})
+		require.NoError(t, err)
+		require.True(t, ok)
+	}
+	remove("current", "mine")
+	require.Equal(t, 2, calls)
+	require.Equal(t, "new", rdb.Get(ctx, "latest").Val())
+	remove("new", "")
+	require.Equal(t, "older", rdb.Get(ctx, "latest").Val())
+	require.LessOrEqual(t, mock.TTL("latest"), 2*time.Minute)
+	require.Equal(t, time.Hour, mock.TTL("public"))
+	require.Equal(t, []string{"pnew", "polder"}, rdb.LRange(ctx, "mine", 0, -1).Val())
+	remove("older", "mine")
+	require.False(t, mock.Exists("latest"))
+	require.False(t, mock.Exists("public"))
+	require.Equal(t, []string{"pnew"}, rdb.LRange(ctx, "mine", 0, -1).Val())
 }
