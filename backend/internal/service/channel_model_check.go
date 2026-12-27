@@ -37,6 +37,7 @@ var (
 
 type ModelCheckStore interface {
 	GetMany(context.Context, []string) (map[string]string, error)
+	ListHeads(context.Context, []string) (map[string]string, error)
 	List(context.Context, string, int64, int64) ([]string, error)
 	Put(context.Context, string, string, time.Duration) error
 	Claim(context.Context, string, string, string, int, string, string, time.Duration) (int, error)
@@ -199,7 +200,9 @@ func (t ModelCheckTarget) suffix() string { return checkPair(t.GroupID, t.Model)
 func (t ModelCheckTarget) mine(user int64) string {
 	return checkPrefix + "mine:" + strconv.FormatInt(user, 10) + ":" + t.suffix()
 }
-func (t ModelCheckTarget) shared() string { return checkPrefix + "summary:" + t.suffix() }
+func (t ModelCheckTarget) shared() string { return summaryKey(checkPair(t.GroupID, t.Model), t.Kind) }
+
+func summaryKey(pair, kind string) string { return checkPrefix + "summary:" + pair + "/" + kind }
 
 // Read only the pairs already visible in this viewer's result. No upstream I/O.
 func (m *modelChecks) statuses(ctx context.Context, cards *ChannelMonitorV2GroupCards) map[string]string {
@@ -231,8 +234,31 @@ func (m *modelChecks) statuses(ctx context.Context, cards *ChannelMonitorV2Group
 		return nil
 	}
 	statuses := map[string]string{}
+	var pending []string
 	for key, text := range values {
-		statuses[strings.TrimPrefix(key, checkPrefix+"latest:")] = text
+		pair := strings.TrimPrefix(key, checkPrefix+"latest:")
+		statuses[pair] = text
+		if text == "limited" {
+			pending = append(pending, summaryKey(pair, fingerprintKind))
+		}
+	}
+	// Read old badges from the newest anonymous fingerprint reports only.
+	// Batch lookups under the same timeout and never rewrite history or TTLs.
+	if len(pending) > 0 {
+		heads, err := m.store.ListHeads(ctx, pending)
+		if err != nil {
+			return statuses
+		}
+		for key, raw := range heads {
+			var r ModelCheckReport
+			if json.Unmarshal([]byte(raw), &r) != nil || r.Kind != fingerprintKind || r.shared() != key || !r.At.After(time.Now().Add(-checkTTL)) {
+				continue
+			}
+			r.assessConsistency()
+			if r.Status == consistencyPassed {
+				statuses[checkPair(r.GroupID, r.Model)] = r.Status
+			}
+		}
 	}
 	return statuses
 }
@@ -333,6 +359,7 @@ func (s *ChannelMonitorV2Service) CheckHistory(ctx context.Context, user int64, 
 				record.CanEnroll = list.dest == &out.Mine && record.Capture != nil &&
 					record.Capture.Version == cfg.behaviorVersion() && cfg.canAddProfile(record.Model)
 			}
+			record.assessConsistency()
 			*list.dest = append(*list.dest, record.ModelCheckReport)
 		}
 	}
@@ -501,7 +528,7 @@ func (m *modelChecks) save(ctx context.Context, user int64, r ModelCheckReport) 
 	// private artwork, request references, receipts or a user's job ID.
 	shared := ModelCheckReport{ModelCheckTarget: r.ModelCheckTarget, Status: r.Status, At: r.At, Duration: r.Duration, Valid: r.Valid}
 	switch {
-	case r.Kind == fingerprintKind && r.Valid > 0 && (r.Status == "matched" || r.Status == "limited" || r.Status == "different"):
+	case r.Kind == fingerprintKind && r.Valid > 0 && (r.Status == "matched" || r.Status == consistencyPassed || r.Status == "limited" || r.Status == "different"):
 		shared.Evidence, shared.Attempts, shared.Candidates = r.Evidence, r.Attempts, r.Candidates
 		shared.Identity = r.Identity
 		shared.Behavior = r.Behavior

@@ -44,6 +44,15 @@ func (s *modelCheckTestStore) GetMany(ctx context.Context, keys []string) (map[s
 	}
 	return out, nil
 }
+func (s *modelCheckTestStore) ListHeads(ctx context.Context, keys []string) (map[string]string, error) {
+	out := map[string]string{}
+	for _, key := range keys {
+		if v, err := s.rdb.LIndex(ctx, key, 0).Result(); err == nil {
+			out[key] = v
+		}
+	}
+	return out, nil
+}
 func (s *modelCheckTestStore) List(ctx context.Context, key string, start, stop int64) ([]string, error) {
 	return s.rdb.LRange(ctx, key, start, stop).Result()
 }

@@ -192,6 +192,7 @@ watch(current, (value) => {
           type="button"
           class="finger"
           :data-status="checkStatus(row)"
+          :title="checkStatus(row) === 'consistencyPassed' ? t('channelMonitorV2.checks.consistencyHint') : undefined"
           aria-haspopup="dialog"
           @click="check = { row, kind: 'fingerprint' }"
         >
@@ -451,7 +452,7 @@ watch(current, (value) => {
   color: var(--muted);
   background: var(--wash);
 }
-.tests .finger[data-status='matched'] span {
+.tests .finger:is([data-status='matched'], [data-status='consistencyPassed']) span {
   background: #13ba8914;
   border-color: #10b98150;
   color: #069c71;

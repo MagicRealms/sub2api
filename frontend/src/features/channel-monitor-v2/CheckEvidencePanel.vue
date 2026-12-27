@@ -12,6 +12,7 @@ function responseLabel(sample: CheckSample) {
   return label(sample.format ? 'valid' : 'normalized')
 }
 const behavior = computed(() => props.report.behavior)
+const consistencyPassed = computed(() => props.report.status === 'consistencyPassed')
 const nearest = computed(() => behavior.value?.candidates?.[0])
 const registration = ref<'idle' | 'confirm' | 'busy' | 'done' | 'error'>('idle')
 const percent = (value: number, total: number) => total > 0 ? Math.round((value * 1000) / total) / 10 + '%' : '—'
@@ -31,6 +32,7 @@ function verdictName(dimension: string, verdict: string) {
     return 'similarBehavior'
   }
   if (verdict !== 'unknown') return verdict
+  if (consistencyPassed.value) return 'unverified'
   return behavior.value?.samples === 3 ? 'behaviorOnly' : 'unverified'
 }
 const questions = ['checksum', 'arithmetic', 'reverse', 'phrase']
@@ -82,8 +84,11 @@ const correct = computed(() =>
       ><strong>{{ report.valid ?? 0 }} / 3</strong>
     </div>
     <div>
-      <small>{{ label('consistent') }}</small
-      ><strong>{{ passCount }} / 5</strong>
+      <small>{{ label('consistent') }}</small>
+      <strong v-if="consistencyPassed" class="passed-count">
+        {{ t('channelMonitorV2.checks.passedDimensions', { count: passCount }) }}
+      </strong>
+      <strong v-else>{{ passCount }} / 5</strong>
     </div>
   </div>
   <div v-if="report.reason" class="notice">{{ label(report.reason) }}</div>
@@ -103,9 +108,14 @@ const correct = computed(() =>
               <span>{{ label('behaviorAnswers') }} <b>{{ behavior.samples }} / 3</b></span>
               <template v-if="behavior.samples === 3">
                 <span>{{ label('unanimous') }} <b>{{ behavior.unanimous }} / 12</b></span>
-                <span>{{ label('repeatability') }} <b>{{ percent(behavior.pairs, behavior.total) }}</b></span>
+                <span class="pair-score">
+                  {{ label('repeatability') }}
+                  <b>{{ behavior.pairs }} / {{ behavior.total }}</b>
+                  <span>({{ percent(behavior.pairs, behavior.total) }})</span>
+                </span>
               </template>
             </div>
+            <p v-if="consistencyPassed" class="run-summary">{{ label('consistencyHint') }}</p>
             <p class="sub">{{ label(behavior.status) }}</p>
             <template v-if="behavior.candidates?.length">
               <div v-for="(item, rank) in behavior.candidates" :key="item.model" class="match-row"
@@ -124,6 +134,7 @@ const correct = computed(() =>
             <details class="sub score-details">
               <summary>{{ label('behaviorMethod') }}</summary>
               <p>{{ label('behaviorExplanation') }}</p>
+              <p>{{ label('consistencyRule') }}</p>
               <div v-for="item in behavior.candidates" :key="item.model">
                 {{ item.model }} · {{ item.hits }} / {{ behavior.total }} · {{ label('referenceStability') }}
                 {{ percent(item.stability, behavior.total) }}
@@ -414,6 +425,25 @@ summary {
 }
 .profile-stats {
   gap: 6px 16px;
+}
+.pair-score {
+  display: inline-flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.pair-score > span {
+  color: var(--muted);
+}
+.run-summary {
+  margin-top: 8px;
+  line-height: 1.55;
+}
+.passed-count {
+  color: #047d59;
+}
+.dark .passed-count {
+  color: #59e1ba;
 }
 .profile-stats b, .match-score b {
   color: var(--blue);

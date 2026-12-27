@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"errors"
 	"strconv"
 	"time"
 
@@ -37,6 +38,24 @@ func (s *modelCheckStore) GetMany(ctx context.Context, keys []string) (map[strin
 	for i, value := range values {
 		if text, ok := value.(string); ok {
 			out[keys[i]] = text
+		}
+	}
+	return out, nil
+}
+
+func (s *modelCheckStore) ListHeads(ctx context.Context, keys []string) (map[string]string, error) {
+	pipe := s.rdb.Pipeline()
+	cmds := make(map[string]*redis.StringCmd, len(keys))
+	for _, key := range keys {
+		cmds[key] = pipe.LIndex(ctx, key, 0)
+	}
+	if _, err := pipe.Exec(ctx); err != nil && !errors.Is(err, redis.Nil) {
+		return nil, err
+	}
+	out := make(map[string]string, len(keys))
+	for key, cmd := range cmds {
+		if value, err := cmd.Result(); err == nil {
+			out[key] = value
 		}
 	}
 	return out, nil

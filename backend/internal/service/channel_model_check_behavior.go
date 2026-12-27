@@ -136,6 +136,74 @@ func validBehaviorModel(model string) bool {
 // These are conservative display gates, not calibrated probabilities. Show
 // measured overlap even when a shortlist cannot distinguish two models.
 const minStablePairs = 24
+const consistencyPassed = "consistencyPassed"
+
+func (c BehaviorCandidate) strongOverlap() bool {
+	return c.Hits >= max(27, c.Stability-3)
+}
+
+// Consistency describes this run only. A repeatable pattern does not establish
+// model identity. Never change the identity verdict, ranking or stored samples.
+// This uses only fields preserved in both private and anonymous reports, so
+// pre-existing reports can be displayed without a paid rerun or self-matching.
+func (r *ModelCheckReport) assessConsistency() {
+	if r.Kind != fingerprintKind || r.Status != "limited" || r.Reason != "" ||
+		r.Valid != 3 || r.Attempts != 3 || len(r.Samples) != 3 || len(r.Candidates) > 0 {
+		return
+	}
+	if !slices.Equal(r.Evidence, []CheckEvidence{
+		{"identity", "unknown"}, {"family", "pass"}, {"blind", "pass"}, {"echo", "pass"}, {"feature", "pass"},
+	}) {
+		return
+	}
+	identity := r.Identity
+	if identity == nil || identity.ShapeAgreement != 3 {
+		return
+	}
+	switch identity.Reason {
+	case "missingFingerprint":
+		if identity.NativeSamples != 0 || identity.NativeAgreement != 0 {
+			return
+		}
+	case "noBaseline":
+		if identity.NativeSamples != 3 || identity.NativeAgreement != 3 {
+			return
+		}
+	default:
+		return
+	}
+	b := r.Behavior
+	if b == nil || b.Samples != 3 || b.Total != behaviorTotal || b.Pairs < minStablePairs || b.Pairs > b.Total {
+		return
+	}
+	// Each question contributes 3 pairs for unanimity, 1 for a split
+	// decision, and 0 when all three answers differ.
+	split := b.Pairs - 3*b.Unanimous
+	if b.Unanimous < 0 || b.Unanimous > behaviorSize || split < 0 || split > behaviorSize-b.Unanimous {
+		return
+	}
+	switch b.Status {
+	case "behaviorCollected":
+		if len(b.Candidates) != 0 {
+			return
+		}
+	case "behaviorSingle":
+		if len(b.Candidates) != 1 || !strings.EqualFold(b.Candidates[0].Model, r.Model) || !b.Candidates[0].strongOverlap() {
+			return
+		}
+	default:
+		// Do not override weak, ambiguous or conflicting comparisons.
+		return
+	}
+	for _, s := range r.Samples {
+		if !s.Valid || !s.Format || s.Reason != "" || s.Protocol == "" || s.Protocol != r.Samples[0].Protocol ||
+			!strings.EqualFold(s.Echo, r.Model) || s.Family == "" || s.Family != checkFamily(r.Model) ||
+			!slices.Equal(s.Blind, []string{"pass", "pass", "pass", "pass"}) {
+			return
+		}
+	}
+	r.Status = consistencyPassed
+}
 
 func (r *ModelCheckReport) assessBehavior(cfg ModelCheckSettings, admin bool) {
 	result := &BehaviorResult{Total: behaviorTotal, Status: "behaviorIncomplete"}
@@ -191,13 +259,15 @@ func (r *ModelCheckReport) assessBehavior(cfg ModelCheckSettings, admin bool) {
 	}
 	if len(result.Candidates) == 0 {
 		result.Status = "behaviorCollected"
+		r.assessConsistency()
 		return
 	}
 	best := result.Candidates[0]
 	switch {
 	case len(result.Candidates) == 1:
 		result.Status = "behaviorSingle"
-	case best.Hits < max(27, best.Stability-3):
+		r.assessConsistency()
+	case !best.strongOverlap():
 		result.Status = "behaviorWeak"
 	case best.Hits-result.Candidates[1].Hits < 4:
 		result.Status = "behaviorTie"

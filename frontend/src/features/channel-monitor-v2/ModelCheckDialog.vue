@@ -279,7 +279,7 @@ function history(next: boolean) {
           <div class="flex flex-wrap items-center gap-2">
             <b>{{ label(tab === 'fingerprint' ? 'details' : 'animation') }}</b>
             <span v-if="report && !running" class="tag" :data-result="report.status">{{
-              label(report.status)
+              label(report.status === 'consistencyPassed' ? 'consistencyTitle' : report.status)
             }}</span>
           </div>
           <div v-if="running" class="empty-state" role="status">
@@ -603,11 +603,11 @@ button[aria-pressed='true'],
   white-space: nowrap;
   color: var(--muted);
 }
-.tag:is([data-result='pass'], [data-result='ready'], [data-result='matched']) {
+.tag:is([data-result='pass'], [data-result='ready'], [data-result='matched'], [data-result='consistencyPassed']) {
   background: #11bd861c;
   color: #047d59;
 }
-.dark .tag:is([data-result='pass'], [data-result='ready'], [data-result='matched']) {
+.dark .tag:is([data-result='pass'], [data-result='ready'], [data-result='matched'], [data-result='consistencyPassed']) {
   color: #59e1ba;
 }
 .tag:is([data-result='different'], [data-result='miss'], [data-result='failed']) {

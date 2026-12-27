@@ -164,6 +164,39 @@ describe('Model check dialog', () => {
     dialog.unmount()
   })
 
+  it('distinguishes stable answers from verified identity in a saved report without rerunning it', async () => {
+    const record: CheckReport = {
+      ...job, kind: 'fingerprint', status: 'consistencyPassed', attempts: 3, valid: 3,
+      behavior: { samples: 3, pairs: 30, total: 36, unanimous: 9, status: 'behaviorCollected' },
+      identity: { native_samples: 0, native_agreement: 0, shape_agreement: 3, reason: 'missingFingerprint' },
+      evidence: ['identity', 'family', 'blind', 'echo', 'feature'].map((dimension) => ({
+        dimension, verdict: dimension === 'identity' ? 'unknown' : 'pass'
+      })),
+      samples: Array.from({ length: 3 }, () => ({
+        valid: true, echo: row.model, family: 'gpt', protocol: 'Responses', format: true,
+        blind: ['pass', 'pass', 'pass', 'pass']
+      }))
+    }
+    api.history.mockResolvedValue({ ...data, mine: [record], shared: [{ ...record, id: 'public' }] })
+    const view = render('fingerprint')
+    await flushPromises()
+    expect(view.get('[data-result="consistencyPassed"]').text()).toBe('指纹一致性通过')
+    expect(view.get('.summary').text()).toContain('4 项通过')
+    expect(view.get('.run-summary').text()).toContain('型号身份待核验')
+    expect(view.get('.signals [data-verdict="unknown"] header').text()).toContain('待核验')
+    expect(view.get('.pair-score').text()).toContain('30 / 36')
+    expect(view.get('.pair-score').text()).toContain('83.3%')
+    expect(view.get('.echo strong').text()).toBe('100%')
+    expect(view.text()).not.toContain('证据有限')
+    expect(view.text()).not.toContain('5 / 5')
+    expect(view.get('.record-list').text()).toContain('一致性通过')
+    await view.get('.history button[aria-pressed="false"]').trigger('click')
+    expect(view.get('.run-summary').text()).toContain('型号身份待核验')
+    expect(api.run).not.toHaveBeenCalled()
+    expect(api.quote).not.toHaveBeenCalled()
+    view.unmount()
+  })
+
   it('renders every blind answer, keeps uncalibrated identity distinct and prevents stale tab writes', async () => {
     const sample = {
       valid: true,

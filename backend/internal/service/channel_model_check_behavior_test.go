@@ -152,3 +152,107 @@ func TestModelCheckBehaviorEnrollmentAndPrivacy(t *testing.T) {
 	require.NoError(t, err)
 	require.False(t, cfg.addProfile(expired, in))
 }
+
+func TestModelCheckConsistency(t *testing.T) {
+	cfg := DefaultModelCheckSettings()
+	p := threePicks("A")
+	p[2] = "AAAAAAAAABBB"
+	makeReport := func() ModelCheckReport {
+		r := behaviorTrial(cfg, p, true)
+		r.Identity.ShapeAgreement = 3
+		return r
+	}
+	r := makeReport()
+	require.Equal(t, 9, r.Behavior.Unanimous)
+	require.Equal(t, 30, r.Behavior.Pairs)
+	require.Equal(t, 36, r.Behavior.Total)
+	r.assessConsistency()
+	require.Equal(t, consistencyPassed, r.Status)
+	require.Equal(t, "unknown", r.Evidence[0].Verdict)
+	require.Equal(t, "missingFingerprint", r.Identity.Reason)
+	require.Empty(t, r.Candidates)
+	require.Empty(t, r.Behavior.Candidates)
+	for name, change := range map[string]func(*ModelCheckReport){
+		"echo only":             func(r *ModelCheckReport) { r.Behavior = nil },
+		"missing samples":       func(r *ModelCheckReport) { r.Samples = r.Samples[:2] },
+		"conflict":              func(r *ModelCheckReport) { r.Status = "different" },
+		"other model":           func(r *ModelCheckReport) { r.Samples[0].Echo = "gpt-other" },
+		"family":                func(r *ModelCheckReport) { r.Samples[2].Family = "claude" },
+		"blind":                 func(r *ModelCheckReport) { r.Samples[1].Blind[0] = "miss" },
+		"feature":               func(r *ModelCheckReport) { r.Evidence[4].Verdict = "unknown" },
+		"shape":                 func(r *ModelCheckReport) { r.Identity.ShapeAgreement = 2 },
+		"partial":               func(r *ModelCheckReport) { r.Identity.NativeSamples = 1 },
+		"unstable":              func(r *ModelCheckReport) { r.Behavior.Pairs = 22; r.Behavior.Unanimous = 6 },
+		"incoherent counts":     func(r *ModelCheckReport) { r.Behavior.Pairs = 31 },
+		"inconclusive baseline": func(r *ModelCheckReport) { r.Behavior.Status = "behaviorTie" },
+		"weak single": func(r *ModelCheckReport) {
+			r.Behavior.Status = "behaviorSingle"
+			r.Behavior.Candidates = []BehaviorCandidate{{Model: r.Model, Hits: 22, Stability: 30}}
+		},
+		"other single": func(r *ModelCheckReport) {
+			r.Behavior.Status = "behaviorSingle"
+			r.Behavior.Candidates = []BehaviorCandidate{{Model: "gpt-other", Hits: 36, Stability: 36}}
+		},
+		"native conflict": func(r *ModelCheckReport) { r.Candidates = []CheckCandidate{{Model: "gpt-other", Hits: 2}} },
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := makeReport()
+			change(&r)
+			prior := r.Status
+			r.assessConsistency()
+			require.Equal(t, prior, r.Status)
+		})
+	}
+	r = makeReport()
+	r.Behavior.Pairs, r.Behavior.Unanimous = 24, 6
+	r.assessConsistency()
+	require.Equal(t, consistencyPassed, r.Status)
+	r = makeReport()
+	r.Behavior.Status = "behaviorSingle"
+	r.Behavior.Candidates = []BehaviorCandidate{{Model: r.Model, Hits: 31, Stability: 30}}
+	r.assessConsistency()
+	require.Equal(t, consistencyPassed, r.Status)
+	require.Equal(t, "unknown", r.Evidence[0].Verdict)
+}
+
+func TestModelCheckConsistencyHistory(t *testing.T) {
+	m, mr := checkTestStore(t)
+	ctx := context.Background()
+	svc := &ChannelMonitorV2Service{checks: m}
+	r := behaviorTrial(DefaultModelCheckSettings(), threePicks("A"), true)
+	r.Identity.ShapeAgreement = 3
+	group := r.GroupID
+	cards := &ChannelMonitorV2GroupCards{ModelItems: []ChannelMonitorV2GroupCard{{ChannelMonitorV2MatrixRow: ChannelMonitorV2MatrixRow{GroupID: &group, Model: r.Model}}}}
+	pair := checkPair(group, r.Model)
+	// Simulate a legacy result. Reading the badge or job must not rewrite it.
+	require.Equal(t, "limited", r.Status)
+	require.NoError(t, m.save(ctx, 9, r))
+	before, err := m.store.List(ctx, r.shared(), 0, 0)
+	require.NoError(t, err)
+	mr.FastForward(time.Hour)
+	ttl := mr.TTL(r.shared())
+	require.Equal(t, consistencyPassed, m.statuses(ctx, cards)[pair])
+	got, err := svc.CheckJob(ctx, 9, r.ModelCheckTarget, r.ID)
+	require.NoError(t, err)
+	require.Equal(t, consistencyPassed, got.Status)
+	require.Equal(t, "unknown", got.Evidence[0].Verdict)
+	after, err := m.store.List(ctx, r.shared(), 0, 0)
+	require.NoError(t, err)
+	require.Equal(t, before, after)
+	require.Equal(t, ttl, mr.TTL(r.shared()))
+	// The latest, even if insufficient, must win over an earlier passing run.
+	old := r
+	old.Behavior = nil
+	require.NoError(t, m.save(ctx, 9, old))
+	require.Equal(t, "limited", m.statuses(ctx, cards)[pair])
+	r.assessConsistency()
+	require.NoError(t, m.save(ctx, 9, r))
+	require.Equal(t, consistencyPassed, m.statuses(ctx, cards)[pair])
+	public, err := m.store.List(ctx, r.shared(), 0, 0)
+	require.NoError(t, err)
+	require.Contains(t, public[0], consistencyPassed)
+	require.NotContains(t, public[0], "private_capture")
+	require.NotContains(t, public[0], r.ID)
+	mr.FastForward(checkTTL + time.Minute)
+	require.Empty(t, m.statuses(ctx, cards))
+}

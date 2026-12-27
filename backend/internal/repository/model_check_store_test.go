@@ -64,3 +64,16 @@ func TestModelCheckSharedArtworkKeepsFingerprintStatus(t *testing.T) {
 	mock.FastForward(2 * time.Hour)
 	require.Empty(t, mock.Keys())
 }
+
+func TestModelCheckListHeads(t *testing.T) {
+	mock := miniredis.RunT(t)
+	rdb := redis.NewClient(&redis.Options{Addr: mock.Addr()})
+	t.Cleanup(func() { _ = rdb.Close() })
+	ctx := context.Background()
+	store := NewModelCheckStore(rdb)
+	require.NoError(t, rdb.LPush(ctx, "one", "old", "new").Err())
+	require.NoError(t, rdb.LPush(ctx, "two", "latest").Err())
+	got, err := store.ListHeads(ctx, []string{"gone", "one", "two"})
+	require.NoError(t, err)
+	require.Equal(t, map[string]string{"one": "new", "two": "latest"}, got)
+}
