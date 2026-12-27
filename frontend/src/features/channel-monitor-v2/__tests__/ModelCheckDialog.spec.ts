@@ -95,6 +95,26 @@ describe('Model check dialog', () => {
     dialog.unmount()
   })
 
+  it('shows only the quoted amount for fingerprint checks and hides effort on shared reports', async () => {
+    api.history.mockResolvedValue({
+      ...data,
+      shared: [{ ...job, kind: 'fingerprint', status: 'limited', requested_effort: 'max' }]
+    })
+    api.quote.mockResolvedValue({
+      id: 'quote', requests: 3, estimate: 0.00496, balance: 25.4, effort: 'max',
+      input_tokens: 448, output_tokens: 4096
+    })
+    const dialog = render('fingerprint')
+    await flushPromises()
+    await dialog.get('[data-testid="check-estimate"]').trigger('click')
+    await flushPromises()
+    expect(dialog.get('[data-testid="check-quote"]').text()).toBe('预估扣费 $0.00496')
+    expect(dialog.text()).not.toMatch(/思考强度|max|4096|25\.4|最多 3 次请求/)
+    expect(dialog.text()).toContain('确认扣费并检测')
+    expect(api.run).not.toHaveBeenCalled()
+    dialog.unmount()
+  })
+
   it('confirms once, restores an ongoing check and never resubmits on poll, reconnect or replay', async () => {
     api.quote.mockResolvedValue({
       id: 'ticket',
@@ -110,7 +130,10 @@ describe('Model check dialog', () => {
     await flushPromises()
     await first.get('[data-testid="check-estimate"]').trigger('click')
     await flushPromises()
-    expect(first.text()).toContain('max')
+    expect(first.get('[data-testid="check-quote"]').text()).toBe('预估扣费 $0.125')
+    expect(first.text()).not.toMatch(/思考强度|max|32000|最多 1 次请求/)
+    expect(first.text()).toContain('按实际用量')
+    expect(first.text()).toContain('匿名公开')
     expect(api.run).not.toHaveBeenCalled()
     await first.get('[data-testid="check-confirm"]').trigger('click')
     await flushPromises()
@@ -123,8 +146,9 @@ describe('Model check dialog', () => {
       .mockResolvedValueOnce({
         ...job,
         status: 'ready',
+        requested_effort: 'max',
         svg: '<svg/>',
-        samples: [{ charges: [{ state: 'settled', cost: 0.125, input_tokens: 128, output_tokens: 900 }] }]
+        samples: [{ charges: [{ state: 'settled', cost: 0.125, input_tokens: 128, output_tokens: 900, effort: 'max' }] }]
       })
     const reopened = render()
     await flushPromises()
@@ -132,6 +156,8 @@ describe('Model check dialog', () => {
     expect(reopened.text()).toContain('重新连接')
     await vi.advanceTimersByTimeAsync(9000)
     expect(reopened.text()).toContain('$0.125')
+    expect(reopened.get('.receipt').text()).toContain('128 / 900 Token')
+    expect(reopened.text()).not.toMatch(/思考强度|max/)
     await reopened.get('[data-testid="check-replay"]').trigger('click')
     expect(api.run).toHaveBeenCalledTimes(1)
     expect(api.job).toHaveBeenCalledTimes(3)

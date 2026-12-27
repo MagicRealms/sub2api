@@ -51,9 +51,6 @@ const confirmed = computed(
 const totalCost = computed(() => charges.value.reduce((sum, c) => sum + c.cost, 0))
 const totalInput = computed(() => charges.value.reduce((sum, c) => sum + c.input_tokens, 0))
 const totalOutput = computed(() => charges.value.reduce((sum, c) => sum + c.output_tokens, 0))
-const effort = computed(() =>
-  [...new Set(charges.value.flatMap((c) => (c.effort ? [c.effort] : [])))].join(' / ')
-)
 const error = ref('')
 const playback = ref(0)
 const image = computed(() =>
@@ -296,11 +293,8 @@ function history(next: boolean) {
             {{ loading ? t('common.loading') : label('noResult') }}
           </div>
           <template v-else>
-            <div class="muted flex flex-wrap gap-2">
+            <div class="muted">
               {{ stamp(report.at) }} · {{ (report.duration_ms / 1000).toFixed(1) }}s
-              <span v-if="report.requested_effort"
-                >· {{ label('reasoning') }} {{ report.requested_effort }}</span
-              >
             </div>
             <CheckEvidencePanel v-if="report.evidence" :key="report.id" :report="report" :admin="auth.isAdmin && !shared" />
             <template v-else-if="image">
@@ -328,14 +322,13 @@ function history(next: boolean) {
                 <span v-if="charges.length" class="muted">
                   · {{ label('inputOutput') }} {{ totalInput }} / {{ totalOutput }} Token</span
                 >
-                <span v-if="effort"> · {{ effort }}</span>
               </summary>
               <div v-for="(sample, i) in report.samples" :key="i">
                 <strong>#{{ i + 1 }} · {{ ((sample.duration_ms ?? 0) / 1000).toFixed(1) }}s</strong>
                 <div v-if="!sample.charges?.length">{{ label('unconfirmed') }}</div>
                 <div v-for="charge in sample.charges" :key="charge.request_id">
                   {{ label(charge.state) }} {{ charge.state === 'unconfirmed' ? '' : money(charge.cost) }} ·
-                  {{ charge.input_tokens }} / {{ charge.output_tokens }} Token {{ charge.effort }}
+                  {{ charge.input_tokens }} / {{ charge.output_tokens }} Token
                   <code class="block select-all">{{ charge.request_id }}</code>
                 </div>
               </div>
@@ -372,29 +365,8 @@ function history(next: boolean) {
                 <div class="mt-1">{{ label(tab === 'svg' ? 'animationSharing' : 'anonymous') }}</div>
               </div>
               <template v-if="quote">
-                <div class="price" data-testid="check-quote">
-                  <div v-if="quote.requests">
-                    {{
-                      t('channelMonitorV2.checks.requestPlan', {
-                        count: quote.requests,
-                        effort: quote.effort
-                      })
-                    }}
-                  </div>
-                  <div>
-                    {{ label('estimate') }} <b>{{ money(quote.estimate) }}</b>
-                  </div>
-                  <div>
-                    {{ label('balance') }} <span>{{ money(quote.balance) }}</span>
-                  </div>
-                  <p class="muted">
-                    {{
-                      t('channelMonitorV2.checks.billing', {
-                        input: quote.input_tokens,
-                        output: quote.output_tokens
-                      })
-                    }}
-                  </p>
+                <div class="price" data-testid="check-quote" role="status">
+                  {{ label('estimate') }} <b>{{ money(quote.estimate) }}</b>
                 </div>
                 <div class="flex flex-wrap gap-2">
                   <button type="button" class="btn btn-secondary" @click="cancelQuote">
@@ -476,7 +448,7 @@ function history(next: boolean) {
 .check-tabs button,
 .history,
 .record-list button,
-.price > div {
+.price {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -555,12 +527,12 @@ button[aria-pressed='true'],
   color: #ffd393;
 }
 .price {
-  display: grid;
-  gap: 8px;
+  flex-wrap: wrap;
   font-size: 13px;
   font-variant-numeric: tabular-nums;
 }
 .price b {
+  overflow-wrap: anywhere;
   color: var(--blue);
   font-size: 18px;
 }
@@ -618,7 +590,7 @@ button[aria-pressed='true'],
   color: #ffb866;
 }
 .record-list button,
-.price > div {
+.price {
   justify-content: space-between;
 }
 .record-list button {
