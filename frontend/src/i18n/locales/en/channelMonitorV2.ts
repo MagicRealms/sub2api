@@ -22,7 +22,6 @@ export default {
       miss: 'Difference',
       unknown: 'Unknown',
       method: 'Follows the A6-style three-valid-answer fingerprint flow and compares blind questions, model echo and response features. Aliases may affect labels. This is a comparison, not proof of identity.',
-      artHelp: 'Follows the public A6 pelican SVG flow with a longer generation window. Only safe SVG animations are displayed. Judge visual quality yourself.',
       free: 'Switching, refreshing, viewing history and replaying are free.',
       noResult: 'No checks yet',
       mine: 'My checks',

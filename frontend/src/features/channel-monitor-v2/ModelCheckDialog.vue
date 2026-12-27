@@ -189,7 +189,7 @@ function history(next: boolean) {
             <b>{{ label(tab === 'fingerprint' ? 'details' : 'animation') }}</b>
             <span v-if="report" class="tag" :data-result="report.status">{{ label(report.status) }}</span>
           </div>
-          <p class="muted">{{ label(tab === 'fingerprint' ? 'method' : 'artHelp') }}</p>
+          <p v-if="tab === 'fingerprint'" class="muted">{{ label('method') }}</p>
           <div v-if="running" class="empty-state" role="status">
             <Icon name="refresh" class="animate-spin" size="lg" />{{ label('running') }}
           </div>
