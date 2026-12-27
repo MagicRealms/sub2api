@@ -178,6 +178,9 @@ describe('Model check dialog', () => {
     expect(dialog.findAll('.questions [data-result]')).toHaveLength(12)
     expect(dialog.text()).toContain('未校准')
     expect(dialog.text()).toContain('9 / 12')
+    expect(dialog.findAll('.echo code')).toHaveLength(1)
+    expect(dialog.get('.echo').text()).toContain('3 / 3')
+    expect(dialog.get('.echo strong').text()).toBe('100%')
     expect(dialog.find('.receipt').exists()).toBe(false)
     expect(dialog.find('img.art').exists()).toBe(false)
     expect(api.run).not.toHaveBeenCalled()
@@ -227,6 +230,31 @@ describe('Model check dialog', () => {
     expect(dialog.text()).toContain('超出预览容量')
     expect(dialog.text()).toContain('免扣余额')
     expect(dialog.find('img').exists()).toBe(false)
+    dialog.unmount()
+  })
+
+  it.each([
+    ['gpt-other', '66.7%', 'gpt-other × 1'],
+    [undefined, '66.7%', '无有效回显 × 1']
+  ])('shows declared share including a different or missing echo (%s)', async (echo, share, other) => {
+    api.history.mockResolvedValue({
+      ...data,
+      shared: [{
+        ...job, kind: 'fingerprint', status: 'limited', attempts: 3, valid: 3,
+        samples: ['gpt-test', 'GPT-TEST', echo].map((model) => ({ echo: model, valid: true, format: true })),
+        identity: { native_samples: 0, native_agreement: 0, shape_agreement: 3, reason: 'missingFingerprint' },
+        evidence: [{ dimension: 'identity', verdict: 'unknown' }, { dimension: 'echo', verdict: 'miss' }]
+      }]
+    })
+    const dialog = render('fingerprint')
+    await flushPromises()
+    expect(dialog.get('.echo code').text()).toBe('gpt-test')
+    expect(dialog.get('.echo strong').text()).toBe(share)
+    expect(dialog.get('.other-echoes').text()).toBe(other)
+    expect(dialog.get('.identity-stats').text()).toContain('0 / 3')
+    expect(dialog.get('.identity-stats').text()).toContain('3 / 3')
+    expect(dialog.text()).toContain('响应未提供可用的原生指纹')
+    expect(api.run).not.toHaveBeenCalled()
     dialog.unmount()
   })
 })

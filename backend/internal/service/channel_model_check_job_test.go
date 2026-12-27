@@ -91,12 +91,15 @@ func TestModelCheckPaidBufferAndSettlement(t *testing.T) {
 				require.Equal(t, "/v1/responses", r.URL.Path)
 				require.True(t, CanUsePinnedMonitorRoute(r.Context(), key))
 				var req struct {
+					Stream    bool
 					Reasoning struct{ Effort string }
 					Max       int `json:"max_output_tokens"`
 				}
 				require.NoError(t, json.NewDecoder(r.Body).Decode(&req))
 				require.Equal(t, "max", req.Reasoning.Effort)
 				require.Equal(t, 32000, req.Max)
+				require.True(t, req.Stream)
+				require.Equal(t, "text/event-stream", r.Header.Get("Accept"))
 				_, _ = fmt.Fprintf(w, `{"extra":"%s","output":[{"type":"reasoning","content":[{"text":"ignore"}]},{"type":"message","content":[{"text":%q},{"text":%q}]}]}`, strings.Repeat("z", tc.size), tc.art[:6], tc.art[6:])
 				require.True(t, HoldModelCheckUsage(r.Context(), func(ctx context.Context) {
 					bills++
@@ -158,6 +161,7 @@ func TestModelCheckSampleEvidenceAndCalibration(t *testing.T) {
 	require.Equal(t, "limited", r.Status)
 	require.Equal(t, "unknown", r.Evidence[0].Verdict)
 	require.Len(t, r.Reference, 64)
+	require.Equal(t, &CheckIdentity{NativeSamples: 3, NativeAgreement: 3, ShapeAgreement: 3, Reason: "noBaseline"}, r.Identity)
 	refs := []CheckReference{{"gpt-test", r.Reference}, {"gpt-another", r.Reference}}
 	require.True(t, validCheckReferences(refs))
 	require.False(t, validCheckReferences(append(refs, refs[0])))
@@ -165,12 +169,15 @@ func TestModelCheckSampleEvidenceAndCalibration(t *testing.T) {
 	r.summarize(refs, false)
 	require.Empty(t, r.Reference)
 	require.Len(t, r.Candidates, 2)
+	require.Equal(t, "ambiguousFingerprint", r.Identity.Reason)
 	require.Equal(t, "limited", r.Status)
 	samples[0].Blind[2] = "miss"
 	r = ModelCheckReport{ModelCheckTarget: target, Valid: 3, Samples: samples}
 	r.summarize(refs[:1], false)
 	require.Equal(t, "different", r.Status)
 	require.Equal(t, "miss", r.Evidence[2].Verdict)
+	require.Empty(t, r.Identity.Reason)
+	require.Equal(t, "pass", r.Evidence[0].Verdict)
 	for text, reason := range map[string]string{
 		`{"output_text":"not json"}`:                                 "badAnswer",
 		`{"output_text":"{}"}`:                                       "badAnswer",

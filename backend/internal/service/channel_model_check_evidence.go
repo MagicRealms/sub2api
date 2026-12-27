@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/tidwall/gjson"
+
 	"github.com/Wei-Shaw/sub2api/internal/util/errorprivacy"
 )
 
@@ -18,7 +20,7 @@ type blindCheck struct{ tag, number, order, phrase string }
 
 func makeCheckPrompt(kind string, cfg ModelCheckSettings) (string, blindCheck, int) {
 	if kind == svgKind {
-		return cfg.SVGPrompt + "\nReply with one complete SVG document only. Include xmlns=\"http://www.w3.org/2000/svg\" and viewBox=\"0 0 400 300\". Use inline presentation attributes and native animate, animateTransform or animateMotion with explicit durations like 1.5s and repeatCount=\"indefinite\". Draw visible shapes directly with compact reusable geometry, smooth coordinated motion and clear silhouettes. Keep the drawing under 48 KiB, at most 80 animations. No CSS, scripts, event handlers, external resources, links, images, web fonts, filters, HTML, foreignObject, use, explanation or code fence.", blindCheck{}, cfg.SVGTokens
+		return cfg.SVGPrompt + "\nReply with one complete SVG document only. Include xmlns=\"http://www.w3.org/2000/svg\" and viewBox=\"0 0 400 300\". Use inline presentation attributes and native animate, animateTransform or animateMotion with explicit durations like 1.5s and repeatCount=\"indefinite\". Draw visible shapes directly with compact reusable geometry, smooth coordinated motion and clear silhouettes. Aim for 6–10 KiB of SVG. Prioritize a clear long beak and pouch, a balanced riding pose, aligned wheels and pedals. Use a few animated groups, short paths and a simple scrolling background. No CSS, scripts, event handlers, external resources, links, images, web fonts, filters, HTML, foreignObject, use, explanation or code fence.", blindCheck{}, cfg.SVGTokens
 	}
 	a, b, c := 11+rand.IntN(89), 11+rand.IntN(89), 11+rand.IntN(89)
 	code := fmt.Sprintf("%08d", rand.IntN(100000000))
@@ -58,6 +60,7 @@ type CheckSample struct {
 	Duration  int64         `json:"duration_ms,omitempty"`
 	Charges   []CheckCharge `json:"charges,omitempty"`
 	signature string
+	shape     string
 }
 
 type checkPart struct {
@@ -168,27 +171,32 @@ func readCheckSample(body io.Reader, t ModelCheckTarget, c blindCheck) (s CheckS
 		return
 	}
 	if t.Kind == svgKind {
-		first, last := strings.Index(text, "<svg"), strings.LastIndex(text, "</svg>")
-		switch {
-		case first < 0:
-			s.Reason = "missingSVG"
-		case last <= first:
-			s.Reason = "truncated"
-		case last+6-first > maxAnimationBytes:
-			s.Reason = "tooLarge"
-		default:
-			art, s.Valid = checkAnimation(text)
-			if !s.Valid {
-				s.Reason = "previewBlocked"
-			}
-		}
-		return
+		return checkSVGText(text, s)
 	}
 	if len(e.Fingerprint) > 0 && len(e.Fingerprint) <= 256 && strings.TrimSpace(e.Fingerprint) != "" {
 		s.signature = fmt.Sprintf("%x", sha256.Sum256([]byte(s.Protocol+"\x00"+e.Fingerprint)))
 	}
 	s.grade(text, c)
 	return
+}
+
+func checkSVGText(text string, s CheckSample) (CheckSample, string) {
+	var art string
+	first, last := strings.Index(text, "<svg"), strings.LastIndex(text, "</svg>")
+	switch {
+	case first < 0:
+		s.Reason = "missingSVG"
+	case last <= first:
+		s.Reason = "truncated"
+	case last+6-first > maxAnimationBytes:
+		s.Reason = "tooLarge"
+	default:
+		art, s.Valid = checkAnimation(text)
+		if !s.Valid {
+			s.Reason = "previewBlocked"
+		}
+	}
+	return s, art
 }
 
 func (s *CheckSample) grade(text string, c blindCheck) {
@@ -201,6 +209,18 @@ func (s *CheckSample) grade(text string, c blindCheck) {
 		s.Reason = "badAnswer"
 		return
 	}
+	// Compare answer structure across independent challenges, never the random
+	// answer values. Structure is descriptive only and cannot identify a model.
+	var shape strings.Builder
+	fmt.Fprintf(&shape, "%s/%t/%d", s.Protocol, fenced, len(answers))
+	gjson.Parse(text).ForEach(func(key, value gjson.Result) bool {
+		switch key.String() {
+		case "tag", "calc", "reverse", "phrase":
+			fmt.Fprintf(&shape, "/%s=%s", key.String(), value.Type.String())
+		}
+		return true
+	})
+	s.shape = shape.String()
 	s.Format = !fenced && len(answers) == 4
 	s.Valid = true
 	for i, want := range []string{c.tag, c.number, c.order, c.phrase} {
@@ -258,22 +278,36 @@ func validCheckReferences(refs []CheckReference) bool {
 	return true
 }
 
+// Reports expose only aggregate counts. Never publish raw fingerprints,
+// answer bodies, or the admin-only reference hash.
+type CheckIdentity struct {
+	NativeSamples   int    `json:"native_samples"`
+	NativeAgreement int    `json:"native_agreement"`
+	ShapeAgreement  int    `json:"shape_agreement"`
+	Reason          string `json:"reason,omitempty"`
+}
+
 func (r *ModelCheckReport) summarize(refs []CheckReference, admin bool) {
 	counts := map[string]int{}
 	family := checkFamily(r.Model)
 	allValid := r.Valid == 3
-	var sameSignature string
+	identity := &CheckIdentity{}
+	r.Identity = identity
+	native, shapes := map[string]int{}, map[string]int{}
 	familyKnown, echoKnown := allValid && family != "", allValid
 	familyOK, echoOK, blindOK, featureOK := true, true, true, true
-	for i, s := range r.Samples {
+	for _, s := range r.Samples {
 		if !s.Valid {
 			continue
 		}
-		if i == 0 {
-			sameSignature = s.signature
+		if s.signature != "" {
+			native[s.signature]++
+			identity.NativeSamples++
+			identity.NativeAgreement = max(identity.NativeAgreement, native[s.signature])
 		}
-		if s.signature != sameSignature {
-			sameSignature = ""
+		if s.shape != "" {
+			shapes[s.shape]++
+			identity.ShapeAgreement = max(identity.ShapeAgreement, shapes[s.shape])
 		}
 		if s.Family == "" {
 			familyKnown = false
@@ -291,8 +325,8 @@ func (r *ModelCheckReport) summarize(refs []CheckReference, admin bool) {
 			}
 		}
 	}
-	if admin && allValid && blindOK && featureOK {
-		r.Reference = sameSignature
+	if admin && allValid && blindOK && featureOK && identity.NativeAgreement == 3 {
+		r.Reference = r.Samples[0].signature
 	}
 	for model, hits := range counts {
 		r.Candidates = append(r.Candidates, CheckCandidate{model, hits})
@@ -307,6 +341,22 @@ func (r *ModelCheckReport) summarize(refs []CheckReference, admin bool) {
 		r.Candidates = r.Candidates[:3]
 	}
 	identified := allValid && len(r.Candidates) == 1 && r.Candidates[0].Hits == 3
+	if !identified {
+		switch {
+		case !allValid:
+			identity.Reason = "insufficientSamples"
+		case identity.NativeSamples == 0:
+			identity.Reason = "missingFingerprint"
+		case identity.NativeSamples < r.Valid:
+			identity.Reason = "partialFingerprint"
+		case len(refs) == 0:
+			identity.Reason = "noBaseline"
+		case len(r.Candidates) == 0:
+			identity.Reason = "unmappedFingerprint"
+		default:
+			identity.Reason = "ambiguousFingerprint"
+		}
+	}
 	identityOK := identified && strings.EqualFold(r.Candidates[0].Model, r.Model)
 	r.Status = "matched"
 	add := func(name string, known, ok bool) {

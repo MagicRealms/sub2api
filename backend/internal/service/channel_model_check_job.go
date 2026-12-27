@@ -178,7 +178,11 @@ func (s *ChannelMonitorV2Service) checkOnce(ctx context.Context, user int64, ip 
 		sample.Reason = "internalError"
 		return
 	}
-	res, err := s.probe.localProbeRequest(req, in.KeyID, in.GroupID, &paidProbe{owner: user, credential: p.key.Key, ip: ip, svg: in.Kind == svgKind})
+	probe := &paidProbe{owner: user, credential: p.key.Key, ip: ip}
+	if in.Kind == svgKind {
+		probe.animation = &checkSVGStream{}
+	}
+	res, err := s.probe.localProbeRequest(req, in.KeyID, in.GroupID, probe)
 	if err != nil || res == nil {
 		switch {
 		case errors.Is(err, errProbeOverflow):
@@ -198,6 +202,9 @@ func (s *ChannelMonitorV2Service) checkOnce(ctx context.Context, user int64, ip 
 			sample.Reason = "timedOut"
 		}
 		return
+	}
+	if probe.animation != nil && probe.animation.started {
+		return probe.animation.result()
 	}
 	return readCheckSample(res.Body, in.ModelCheckTarget, p.challenge)
 }

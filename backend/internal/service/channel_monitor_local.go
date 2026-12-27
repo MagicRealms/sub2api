@@ -275,7 +275,7 @@ type paidProbe struct {
 	owner      int64
 	credential string
 	ip         string
-	svg        bool
+	animation  *checkSVGStream
 }
 
 func CanUsePinnedMonitorRoute(ctx context.Context, key *APIKey) bool {
@@ -331,8 +331,10 @@ func (s *ChannelMonitorService) localProbeRequest(req *http.Request, keyID, grou
 	req.Header.Set("x-goog-api-key", key.Key)
 	req.Header.Set("anthropic-version", monitorAnthropicAPIVersion)
 	response := &localMonitorResponse{header: make(http.Header)}
-	if paid != nil && paid.svg {
-		response.limit = 2 << 20
+	if paid != nil && paid.animation != nil {
+		req.Header.Set("Accept", "text/event-stream")
+		response.animation = paid.animation
+		response.limit = checkSVGReplyLimit
 	}
 	cfg.handler.ServeHTTP(response, req)
 	if response.overflow {
@@ -351,11 +353,12 @@ func (s *ChannelMonitorService) localProbeRequest(req *http.Request, keyID, grou
 var errProbeOverflow = fmt.Errorf("local probe response exceeds limit")
 
 type localMonitorResponse struct {
-	limit    int
-	header   http.Header
-	status   int
-	body     bytes.Buffer
-	overflow bool
+	animation *checkSVGStream
+	limit     int
+	header    http.Header
+	status    int
+	body      bytes.Buffer
+	overflow  bool
 }
 
 func (w *localMonitorResponse) Header() http.Header { return w.header }
@@ -367,6 +370,25 @@ func (w *localMonitorResponse) WriteHeader(status int) {
 func (w *localMonitorResponse) Write(p []byte) (int, error) {
 	if w.status == 0 {
 		w.status = http.StatusOK
+	}
+	// Some gateways send JSON even for stream=true. Keep the existing bounded
+	// JSON reader for those and for non-2xx responses.
+	if a := w.animation; a != nil && w.status >= 200 && w.status < 300 {
+		if !a.started {
+			first := bytes.TrimSpace(p)
+			if len(first) == 0 {
+				return len(p), nil
+			}
+			if first[0] == '{' || first[0] == '[' {
+				w.animation = nil
+			} else {
+				a.started = true
+			}
+		}
+		if a.started {
+			a.write(p)
+			return len(p), nil
+		}
 	}
 	limit := w.limit
 	if limit <= 0 {

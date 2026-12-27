@@ -36,6 +36,12 @@ export interface CheckReport extends CheckTarget {
   attempts?: number
   valid?: number
   samples?: CheckSample[]
+  identity?: {
+    native_samples: number
+    native_agreement: number
+    shape_agreement: number
+    reason?: string
+  }
   candidates?: { model: string; hits: number }[]
   reference?: string
   requested_effort?: string

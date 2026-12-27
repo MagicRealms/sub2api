@@ -13,6 +13,32 @@ function responseLabel(sample: CheckSample) {
 }
 const questions = ['checksum', 'arithmetic', 'reverse', 'phrase']
 const samples = computed(() => props.report.samples ?? [])
+const echoSummary = computed(() => {
+  const declared = props.report.model.toLowerCase()
+  const total = Math.max(props.report.attempts ?? 0, samples.value.length)
+  let hits = 0
+  let returned = 0
+  const others = new Map<string, { name: string; count: number }>()
+  for (const { echo } of samples.value) {
+    if (!echo) continue
+    returned++
+    const key = echo.toLowerCase()
+    if (key === declared) {
+      hits++
+    } else {
+      const entry = others.get(key) ?? { name: echo, count: 0 }
+      entry.count++
+      others.set(key, entry)
+    }
+  }
+  return {
+    hits,
+    total,
+    percent: total ? Math.round((hits * 1000) / total) / 10 : 0,
+    missing: total - returned,
+    others: [...others.values()]
+  }
+})
 const families = computed(() => [
   ...new Set(samples.value.map((s) => s.family?.toUpperCase()).filter(Boolean))
 ])
@@ -44,11 +70,26 @@ const correct = computed(() =>
       <header>
         <small>{{ String(i + 1).padStart(2, '0') }}</small>
         <b>{{ label(signal.dimension) }}</b>
-        <span :data-result="signal.verdict">{{ label(signal.verdict) }}</span>
+        <span :data-result="signal.verdict">{{
+          label(signal.dimension === 'identity' && signal.verdict === 'unknown' ? 'unverified' : signal.verdict)
+        }}</span>
       </header>
       <template v-if="samples.length">
         <template v-if="signal.dimension === 'identity'">
-          <div v-if="!report.candidates?.length" class="sub">{{ label('uncalibrated') }}</div>
+          <template v-if="report.identity">
+            <div class="identity-stats">
+              <span>{{ label('nativeSamples') }} <b>{{ report.identity.native_samples }} / {{ report.valid }}</b></span>
+              <span v-if="report.identity.native_samples > 1">
+                {{ label('nativeAgreement') }}
+                <b>{{ report.identity.native_agreement }} / {{ report.identity.native_samples }}</b>
+              </span>
+              <span v-if="report.valid">
+                {{ label('shapeAgreement') }} <b>{{ report.identity.shape_agreement }} / {{ report.valid }}</b>
+              </span>
+            </div>
+            <div v-if="report.identity.reason" class="sub">{{ label(report.identity.reason) }}</div>
+          </template>
+          <div v-else-if="!report.candidates?.length" class="sub">{{ label('uncalibrated') }}</div>
           <div v-for="(candidate, n) in report.candidates" :key="candidate.model" class="candidate">
             <span>#{{ n + 1 }} {{ candidate.model }}</span>
             <span>{{ label('hits') }} {{ candidate.hits }} / 3</span>
@@ -87,9 +128,17 @@ const correct = computed(() =>
             </div>
           </div>
         </template>
-        <div v-else-if="signal.dimension === 'echo'" class="echo">
-          <code v-for="(s, n) in samples" :key="n">#{{ n + 1 }} {{ s.echo || '—' }}</code>
-        </div>
+        <template v-else-if="signal.dimension === 'echo'">
+          <div class="echo">
+            <code>{{ report.model }}</code>
+            <span>{{ label('modelShare') }} {{ echoSummary.hits }} / {{ echoSummary.total }}</span>
+            <strong>{{ echoSummary.percent }}%</strong>
+          </div>
+          <div v-if="echoSummary.others.length || echoSummary.missing" class="sub other-echoes">
+            <span v-for="other in echoSummary.others" :key="other.name">{{ other.name }} × {{ other.count }}</span>
+            <span v-if="echoSummary.missing">{{ label('missingEcho') }} × {{ echoSummary.missing }}</span>
+          </div>
+        </template>
         <template v-else-if="signal.dimension === 'feature'">
           <div class="sub">
             {{ protocols.join(' / ') || '—' }} · {{ label('format') }}
@@ -176,8 +225,27 @@ small,
 .candidate {
   margin-top: 7px;
 }
+.identity-stats,
+.other-echoes,
 .echo {
+  display: flex;
   flex-wrap: wrap;
+  gap: 4px 12px;
+  font-variant-numeric: tabular-nums;
+}
+.identity-stats {
+  margin-top: 6px;
+  font-size: 12px;
+}
+.identity-stats b {
+  white-space: nowrap;
+}
+.echo code {
+  margin-right: auto;
+}
+.echo strong {
+  color: var(--blue);
+  font-size: 14px;
 }
 code {
   font-size: 12px;
@@ -269,7 +337,7 @@ summary {
     grid-column: 1 / -1;
     padding: 9px 12px;
   }
-  .signals:not(:has(.candidate)) > div:nth-child(-n + 2) {
+  .signals:not(:has(.candidate, .identity-stats)) > div:nth-child(-n + 2) {
     grid-column: span 1;
   }
   .response-lines {

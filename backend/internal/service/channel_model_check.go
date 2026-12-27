@@ -156,6 +156,7 @@ type ModelCheckReport struct {
 	Valid           int              `json:"valid"`
 	Samples         []CheckSample    `json:"samples,omitempty"`
 	Reason          string           `json:"reason,omitempty"`
+	Identity        *CheckIdentity   `json:"identity,omitempty"`
 	Candidates      []CheckCandidate `json:"candidates,omitempty"`
 	Reference       string           `json:"reference,omitempty"`
 	RequestedEffort string           `json:"requested_effort,omitempty"`
@@ -444,6 +445,7 @@ func (m *modelChecks) claim(ctx context.Context, user int64, id, version string,
 }
 
 func modelCheckRequest(p *checkPlan, input ModelCheckInput) ([]byte, string) {
+	stream := input.Kind == svgKind
 	perRequestTokens := p.quote.OutputTokens
 	if p.requests > 1 {
 		perRequestTokens /= p.requests
@@ -454,21 +456,21 @@ func modelCheckRequest(p *checkPlan, input ModelCheckInput) ([]byte, string) {
 	}
 	if p.group != nil && (p.group.Platform == PlatformOpenAI || p.group.Platform == PlatformComposite) {
 		body, _ := json.Marshal(map[string]any{
-			"model": input.Model, "input": p.prompt, "max_output_tokens": perRequestTokens, "stream": false,
+			"model": input.Model, "input": p.prompt, "max_output_tokens": perRequestTokens, "stream": stream,
 			"reasoning": map[string]string{"effort": effort},
 		})
 		return body, "/v1/responses"
 	}
 	if p.group != nil && p.group.Platform == PlatformAnthropic {
 		body, _ := json.Marshal(map[string]any{
-			"model": input.Model, "max_tokens": perRequestTokens,
+			"model": input.Model, "max_tokens": perRequestTokens, "stream": stream,
 			"messages":         []map[string]string{{"role": "user", "content": p.prompt}},
 			"reasoning_effort": effort,
 		})
 		return body, "/v1/messages"
 	}
 	body, _ := json.Marshal(map[string]any{
-		"model": input.Model, "max_tokens": perRequestTokens, "stream": false,
+		"model": input.Model, "max_tokens": perRequestTokens, "stream": stream,
 		"reasoning_effort": effort,
 		"messages":         []map[string]string{{"role": "user", "content": p.prompt}},
 	})
@@ -487,6 +489,7 @@ func (m *modelChecks) save(ctx context.Context, user int64, r ModelCheckReport) 
 	switch {
 	case r.Kind == fingerprintKind && r.Valid > 0 && (r.Status == "matched" || r.Status == "limited" || r.Status == "different"):
 		shared.Evidence, shared.Attempts, shared.Candidates = r.Evidence, r.Attempts, r.Candidates
+		shared.Identity = r.Identity
 		for _, sample := range r.Samples {
 			shared.Samples = append(shared.Samples, CheckSample{Valid: sample.Valid, Echo: sample.Echo, Family: sample.Family, Blind: sample.Blind, Format: sample.Format, Protocol: sample.Protocol})
 		}
