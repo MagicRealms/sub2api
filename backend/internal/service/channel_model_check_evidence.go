@@ -41,13 +41,31 @@ func makeCheckPrompt(kind string, cfg ModelCheckSettings) (string, blindCheck, i
 }
 
 func checkFamily(name string) string {
-	s := strings.ToLower(name)
+	s := strings.ToLower(strings.TrimSpace(name))
 	if i := strings.LastIndexByte(s, '/'); i >= 0 {
 		s = s[i+1:]
 	}
-	for _, prefix := range []string{"gpt", "claude", "gemini", "deepseek", "grok", "qwen", "kimi", "glm", "mistral", "llama", "minimax", "o1", "o3", "o4", "codex", "hunyuan", "doubao", "mimo"} {
+	// Namespaced IDs use their terminal model name. Aliases group related
+	// models for comparison only; the declared ID and echo still match exactly.
+	switch {
+	case strings.HasPrefix(s, "moonshot"):
+		return "kimi"
+	case strings.HasPrefix(s, "chatglm"):
+		return "glm"
+	case strings.HasPrefix(s, "qwq"):
+		return "qwen"
+	case strings.HasPrefix(s, "chatgpt"):
+		return "gpt"
+	case strings.HasPrefix(s, "meta-llama"):
+		return "llama"
+	case strings.HasPrefix(s, "mixtral"), strings.HasPrefix(s, "codestral"), strings.HasPrefix(s, "magistral"):
+		return "mistral"
+	case strings.HasPrefix(s, "abab"):
+		return "minimax"
+	}
+	for _, prefix := range []string{"gpt", "claude", "gemini", "deepseek", "grok", "qwen", "kimi", "glm", "mistral", "llama", "minimax", "o1", "o3", "o4", "codex", "hunyuan", "doubao", "mimo", "gemma", "ernie", "wenxin", "spark", "command", "sonar", "yi-"} {
 		if strings.HasPrefix(s, prefix) {
-			return prefix
+			return strings.TrimSuffix(prefix, "-")
 		}
 	}
 	return ""
@@ -371,7 +389,9 @@ func (r *ModelCheckReport) summarize(refs []CheckReference, admin bool) {
 			identity.Reason = "missingFingerprint"
 		case identity.NativeSamples < r.Valid:
 			identity.Reason = "partialFingerprint"
-		case len(refs) == 0:
+		case len(r.Candidates) == 0 && !slices.ContainsFunc(refs, func(ref CheckReference) bool {
+			return strings.EqualFold(ref.Model, r.Model)
+		}):
 			identity.Reason = "noBaseline"
 		case len(r.Candidates) == 0:
 			identity.Reason = "unmappedFingerprint"

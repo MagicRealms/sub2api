@@ -51,6 +51,11 @@ function noteResult(report: CheckReport) {
 function checkStatus(row: MarketRow) {
   return recent.value[key(row)] ?? props.statuses?.[key(row)] ?? 'untested'
 }
+function checkHint(row: MarketRow) {
+  const status = checkStatus(row)
+  if (status === 'corePassed') return t('channelMonitorV2.checks.coreHint')
+  if (status === 'consistencyPassed') return t('channelMonitorV2.checks.consistencyHint')
+}
 const key = (row: MarketRow) => row.group_id + '/' + row.model
 const filtered = computed(() => {
   const q = props.search.trim().toLowerCase()
@@ -192,7 +197,7 @@ watch(current, (value) => {
           type="button"
           class="finger"
           :data-status="checkStatus(row)"
-          :title="checkStatus(row) === 'consistencyPassed' ? t('channelMonitorV2.checks.consistencyHint') : undefined"
+          :title="checkHint(row)"
           aria-haspopup="dialog"
           @click="check = { row, kind: 'fingerprint' }"
         >
@@ -456,6 +461,11 @@ watch(current, (value) => {
   background: #13ba8914;
   border-color: #10b98150;
   color: #069c71;
+}
+.tests .finger[data-status='corePassed'] span {
+  color: var(--blue);
+  border-color: #2c90ff47;
+  background: #2c90ff14;
 }
 .tests .finger:is([data-status='limited'], [data-status='different']) span {
   background: #ef991613;

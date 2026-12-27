@@ -76,9 +76,16 @@ func TestModelCheckBehaviorRanking(t *testing.T) {
 	require.Equal(t, "limited", r.Status)
 	require.Equal(t, "behaviorSingle", r.Behavior.Status)
 	require.False(t, r.CanEnroll)
-	add("gemini-test", b)
-	add("claude-test", c)
-	add("qwen-test", d)
+	add("gemini-test", a)
+	add("claude-test", b)
+	add("qwen-test", c)
+	r = behaviorTrial(cfg, a, false)
+	require.Equal(t, "behaviorSingle", r.Behavior.Status)
+	require.Len(t, r.Behavior.Candidates, 1)
+	require.Equal(t, "unknown", r.Evidence[0].Verdict)
+	add("gpt-alternate", b)
+	add("gpt-third", c)
+	add("gpt-fourth", d)
 	r = behaviorTrial(cfg, a, false)
 	require.Equal(t, "matched", r.Status)
 	require.Equal(t, "behaviorClosest", r.Behavior.Status)
@@ -87,7 +94,7 @@ func TestModelCheckBehaviorRanking(t *testing.T) {
 	require.Equal(t, "gpt-sample", r.Behavior.Candidates[0].Model)
 	require.Equal(t, "pass", r.Evidence[0].Verdict)
 	r = behaviorTrial(cfg, b, false)
-	require.Equal(t, "gemini-test", r.Behavior.Candidates[0].Model)
+	require.Equal(t, "gpt-alternate", r.Behavior.Candidates[0].Model)
 	require.Equal(t, "limited", r.Status)
 	require.Equal(t, "unknown", r.Evidence[0].Verdict)
 	require.Equal(t, "behaviorWeak", behaviorTrial(cfg, mixed, false).Behavior.Status)
@@ -255,4 +262,131 @@ func TestModelCheckConsistencyHistory(t *testing.T) {
 	require.NotContains(t, public[0], r.ID)
 	mr.FastForward(checkTTL + time.Minute)
 	require.Empty(t, m.statuses(ctx, cards))
+}
+
+func TestModelCheckFamilyScope(t *testing.T) {
+	cfg := DefaultModelCheckSettings()
+	profile := func(model string, p behaviorPattern) behaviorProfile {
+		return behaviorProfile{Model: model, behaviorCapture: behaviorCapture{Version: cfg.behaviorVersion(), Pattern: p}}
+	}
+	stable := behaviorPattern{"AAAAAAAAAAAA", "AAAAAAAAAAAB", "AAAAAAAABBBC"}
+	unstable := behaviorPattern{"AAAAAAAAAAAA", "AAAAAAAAAAAB", "AAAAAABBBBBC"}
+	require.Equal(t, 27, stable.stability())
+	require.Equal(t, 23, unstable.stability())
+	const target = "deepseek-v4.1-flash-1214"
+	trial := func(name string, p behaviorPattern, native string) ModelCheckReport {
+		r := ModelCheckReport{ModelCheckTarget: ModelCheckTarget{GroupID: 48, Model: name, Kind: fingerprintKind}, Valid: 3, Attempts: 3, At: time.Now(), ID: uuid.NewString()}
+		for _, picks := range p {
+			r.Samples = append(r.Samples, CheckSample{Valid: true, Format: true, Echo: name, Family: checkFamily(name), Protocol: "Chat", Blind: []string{"pass", "pass", "pass", "pass"}, shape: "json", picks: picks, signature: native})
+		}
+		r.summarize(cfg.References, false)
+		r.assessBehavior(cfg, false)
+		return r
+	}
+	cfg.profiles = []behaviorProfile{profile("gpt-6.3-astra", stable), profile("deepseek-v4-pro", stable)}
+	for model, family := range map[string]string{
+		target: "deepseek", "DeepSeek-V4-Pro-2026": "deepseek", "gpt-6-luna": "gpt", "claude-opus-5-5": "claude",
+		"gemini-4-neon": "gemini", "kimi-k3.2-flash": "kimi", "glm-5": "glm", "minimax-M2": "minimax", "mimo-v2": "mimo",
+		"qwen3.5": "qwen", "grok-4": "grok", "moonshot-v1-8k": "kimi", "chatglm-pro": "glm", "google/gemini-pro": "gemini",
+		"mistral-large": "mistral", "llama-4": "llama", "hunyuan-pro": "hunyuan", "doubao-pro": "doubao",
+	} {
+		t.Run(model, func(t *testing.T) {
+			r := trial(model, stable, "")
+			require.Equal(t, family, r.Behavior.Family)
+			require.Empty(t, r.Behavior.Candidates)
+			require.False(t, r.Behavior.HasReference)
+			require.Equal(t, consistencyPassed, r.Status)
+			require.Equal(t, "unknown", r.Evidence[0].Verdict)
+		})
+	}
+	require.Equal(t, "limited", trial("unknown-brand", stable, "").Status)
+	low := trial(target, unstable, "")
+	require.Equal(t, corePassed, low.Status)
+	require.Equal(t, "behaviorUnstable", low.Behavior.Status)
+	require.Empty(t, low.Behavior.Candidates)
+	low.Status = "limited"
+	low.Samples[0].Blind[0] = "miss"
+	low.assessConsistency()
+	require.Equal(t, "limited", low.Status)
+	cfg.profiles = append(cfg.profiles, profile(target, stable))
+	r := trial(target, stable, "")
+	require.Equal(t, "behaviorTie", r.Behavior.Status)
+	require.True(t, r.Behavior.HasReference)
+	require.Len(t, r.Behavior.Candidates, 2)
+	for _, c := range r.Behavior.Candidates {
+		require.Equal(t, "deepseek", c.Family)
+	}
+	cfg.profiles[1] = profile("deepseek-v4-pro", threePicks("D"))
+	r = trial(target, stable, "")
+	require.Equal(t, "matched", r.Status)
+	require.Equal(t, target, r.Behavior.Candidates[0].Model)
+	require.Equal(t, 36, r.Behavior.Candidates[0].Hits)
+	require.Equal(t, "unknown", trial(target, unstable, "").Evidence[0].Verdict)
+	cfg.profiles[2].Version = "outdated"
+	r = trial(target, stable, "")
+	require.Empty(t, r.Behavior.Candidates)
+	require.False(t, r.Behavior.HasReference)
+	cfg.References = []CheckReference{{Model: "gpt-6.3-astra", Signature: "other-native"}}
+	r = trial(target, stable, "actual-native")
+	require.Equal(t, consistencyPassed, r.Status)
+	require.Equal(t, "noBaseline", r.Identity.Reason)
+	require.Equal(t, "different", trial(target, stable, "other-native").Status)
+}
+
+func TestModelCheckLegacyFamilyScope(t *testing.T) {
+	const name = "deepseek-v4.1-flash-1214"
+	ctx := context.Background()
+	m, _ := checkTestStore(t)
+	svc := &ChannelMonitorV2Service{checks: m}
+	for _, tc := range []struct {
+		old              string
+		pairs, unanimous int
+		status           string
+	}{
+		{"behaviorUnstable", 23, 6, corePassed},
+		{"behaviorSingle", 27, 8, consistencyPassed},
+	} {
+		r := behaviorTrial(DefaultModelCheckSettings(), threePicks("A"), false)
+		r.Model = name
+		for i := range r.Samples {
+			r.Samples[i].Echo = name
+			r.Samples[i].Family = "deepseek"
+			r.Samples[i].Protocol = "Chat"
+		}
+		r.Identity.ShapeAgreement = 3
+		r.Behavior = &BehaviorResult{Samples: 3, Pairs: tc.pairs, Total: 36, Unanimous: tc.unanimous, Status: tc.old, Candidates: []BehaviorCandidate{{"gpt-6.3-astra", "gpt", 24, 30}}}
+		require.NoError(t, m.save(ctx, 1, r))
+		pair := checkPair(r.GroupID, r.Model)
+		cards := &ChannelMonitorV2GroupCards{ModelItems: []ChannelMonitorV2GroupCard{{ChannelMonitorV2MatrixRow: ChannelMonitorV2MatrixRow{GroupID: &r.GroupID, Model: r.Model}}}}
+		require.Equal(t, tc.status, m.statuses(ctx, cards)[pair])
+		job, err := svc.CheckJob(ctx, 1, r.ModelCheckTarget, r.ID)
+		require.NoError(t, err)
+		require.Equal(t, tc.status, job.Status)
+		require.Equal(t, "deepseek", job.Behavior.Family)
+		require.Empty(t, job.Behavior.Candidates)
+		require.Equal(t, tc.pairs, job.Behavior.Pairs)
+		require.Equal(t, "unknown", job.Evidence[0].Verdict)
+		pub, err := m.store.List(ctx, r.shared(), 0, 0)
+		require.NoError(t, err)
+		require.Contains(t, pub[0], "gpt-6.3-astra")
+		var result ModelCheckReport
+		require.NoError(t, json.Unmarshal([]byte(pub[0]), &result))
+		result.projectFingerprint()
+		result.projectFingerprint()
+		require.Equal(t, job.Behavior, result.Behavior)
+		require.Equal(t, tc.status, result.Status)
+		require.NoError(t, m.save(ctx, 1, result))
+		require.Equal(t, tc.status, m.statuses(ctx, cards)[pair])
+	}
+	r := behaviorTrial(DefaultModelCheckSettings(), threePicks("A"), false)
+	r.Identity.ShapeAgreement = 3
+	r.Behavior.Family = ""
+	r.Status = "matched"
+	r.Behavior.Status = "behaviorClosest"
+	r.Evidence[0].Verdict = "pass"
+	r.Behavior.Candidates = []BehaviorCandidate{{"gpt-sample", "gpt", 36, 36}, {name, "deepseek", 24, 30}}
+	r.projectFingerprint()
+	require.Equal(t, "behaviorSingle", r.Behavior.Status)
+	require.Equal(t, "unknown", r.Evidence[0].Verdict)
+	require.Equal(t, consistencyPassed, r.Status)
 }

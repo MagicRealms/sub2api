@@ -12,8 +12,21 @@ function responseLabel(sample: CheckSample) {
   return label(sample.format ? 'valid' : 'normalized')
 }
 const behavior = computed(() => props.report.behavior)
-const consistencyPassed = computed(() => props.report.status === 'consistencyPassed')
-const nearest = computed(() => behavior.value?.candidates?.[0])
+const summaryHint = computed(() => {
+  if (props.report.status === 'corePassed') return 'coreHint'
+  if (props.report.status === 'consistencyPassed') return 'consistencyHint'
+  return ''
+})
+const familyNames: Record<string, string> = {
+  deepseek: 'DeepSeek', gemini: 'Gemini', claude: 'Claude', qwen: 'Qwen', kimi: 'Kimi',
+  grok: 'Grok', mistral: 'Mistral', minimax: 'MiniMax', mimo: 'MiMo', llama: 'Llama'
+}
+const familyName = (id: string) => familyNames[id] ?? id.toUpperCase()
+const candidates = computed(() => {
+  const b = behavior.value
+  if (!b?.candidates || (b.family && !b.has_reference)) return []
+  return b.candidates.filter((c) => !b.family || c.family === b.family)
+})
 const registration = ref<'idle' | 'confirm' | 'busy' | 'done' | 'error'>('idle')
 const percent = (value: number, total: number) => total > 0 ? Math.round((value * 1000) / total) / 10 + '%' : '—'
 async function enroll() {
@@ -32,7 +45,7 @@ function verdictName(dimension: string, verdict: string) {
     return 'similarBehavior'
   }
   if (verdict !== 'unknown') return verdict
-  if (consistencyPassed.value) return 'unverified'
+  if (summaryHint.value) return 'unverified'
   return behavior.value?.samples === 3 ? 'behaviorOnly' : 'unverified'
 }
 const questions = ['checksum', 'arithmetic', 'reverse', 'phrase']
@@ -85,7 +98,7 @@ const correct = computed(() =>
     </div>
     <div>
       <small>{{ label('consistent') }}</small>
-      <strong v-if="consistencyPassed" class="passed-count">
+      <strong v-if="summaryHint" class="passed-count">
         {{ t('channelMonitorV2.checks.passedDimensions', { count: passCount }) }}
       </strong>
       <strong v-else>{{ passCount }} / 5</strong>
@@ -115,10 +128,18 @@ const correct = computed(() =>
                 </span>
               </template>
             </div>
-            <p v-if="consistencyPassed" class="run-summary">{{ label('consistencyHint') }}</p>
-            <p class="sub">{{ label(behavior.status) }}</p>
-            <template v-if="behavior.candidates?.length">
-              <div v-for="(item, rank) in behavior.candidates" :key="item.model" class="match-row"
+            <p v-if="summaryHint" class="run-summary">{{ label(summaryHint) }}</p>
+            <p v-if="behavior.family" class="sub scope">
+              {{ label('comparisonFamily') }} <b>{{ familyName(behavior.family) }}</b>
+              <span v-if="behavior.status === 'behaviorCollected' || (behavior.status === 'behaviorUnstable' && !behavior.has_reference)">
+                · {{ label('behaviorCollected') }}
+              </span>
+            </p>
+            <p v-if="(!behavior.family || behavior.status !== 'behaviorCollected') && report.status !== 'corePassed'" class="sub">
+              {{ label(behavior.status) }}
+            </p>
+            <template v-if="candidates.length">
+              <div v-for="(item, rank) in candidates" :key="item.model" class="match-row"
                 :class="{ leading: rank === 0 && behavior.status === 'behaviorClosest' }">
                 <div class="match-name">
                   <small>#{{ rank + 1 }}</small>
@@ -135,7 +156,7 @@ const correct = computed(() =>
               <summary>{{ label('behaviorMethod') }}</summary>
               <p>{{ label('behaviorExplanation') }}</p>
               <p>{{ label('consistencyRule') }}</p>
-              <div v-for="item in behavior.candidates" :key="item.model">
+              <div v-for="item in candidates" :key="item.model">
                 {{ item.model }} · {{ item.hits }} / {{ behavior.total }} · {{ label('referenceStability') }}
                 {{ percent(item.stability, behavior.total) }}
               </div>
@@ -181,9 +202,6 @@ const correct = computed(() =>
         </template>
         <div v-else-if="signal.dimension === 'family'" class="sub">
           {{ label('observed') }} <strong>{{ families.join(' / ') || '—' }}</strong>
-          <span v-if="nearest && behavior?.status === 'behaviorClosest'">
-            · {{ label('nearestFamily') }} <strong>{{ nearest.family.toUpperCase() }}</strong>
-          </span>
         </div>
         <template v-else-if="signal.dimension === 'blind'">
           <div class="sub">{{ label('passed') }} {{ correct }} / 12</div>

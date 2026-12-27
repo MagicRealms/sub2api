@@ -38,6 +38,8 @@ export interface BehaviorProfile {
 export interface CheckReport extends CheckTarget {
   can_enroll?: boolean
   behavior?: {
+    family?: string
+    has_reference?: boolean
     samples: number
     pairs: number
     total: number

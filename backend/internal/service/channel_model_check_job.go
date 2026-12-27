@@ -94,7 +94,7 @@ func (s *ChannelMonitorV2Service) CheckJob(ctx context.Context, user int64, t Mo
 	for _, raw := range records {
 		var r ModelCheckReport
 		if json.Unmarshal([]byte(raw), &r) == nil && r.ModelCheckTarget == t && r.ID == id && r.At.After(time.Now().Add(-checkTTL)) {
-			r.assessConsistency()
+			r.projectFingerprint()
 			return &r, nil
 		}
 	}

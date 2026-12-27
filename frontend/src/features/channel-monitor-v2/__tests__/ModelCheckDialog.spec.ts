@@ -362,6 +362,51 @@ describe('Behavior evidence', () => {
     })
   }
 
+  it.each([
+    ['corePassed', 23, 6, 'behaviorUnstable', '63.9%', '不足 24 对'],
+    ['consistencyPassed', 27, 8, 'behaviorCollected', '75%', '四项检查通过']
+  ] as const)('reports DeepSeek checks separately from identity (%s)', (status, pairs, unanimous, state, percent, message) => {
+    const model = 'deepseek-v4.1-flash-1214'
+    const view = panel({
+      ...report, model, status, attempts: 3, can_enroll: false,
+      samples: Array.from({ length: 3 }, () => ({ valid: true, format: true, echo: model, family: 'deepseek' })),
+      evidence: ['identity', 'family', 'blind', 'echo', 'feature'].map((dimension) => ({
+        dimension, verdict: dimension === 'identity' ? 'unknown' : 'pass'
+      })),
+      identity: { native_samples: 0, native_agreement: 0, shape_agreement: 3, reason: 'missingFingerprint' },
+      behavior: { ...report.behavior!, family: 'deepseek', pairs, unanimous, status: state,
+        candidates: [{ model: 'gpt-6.3-astra', family: 'gpt', hits: 24, stability: 32 }] }
+    })
+    expect(view.get('.scope').text()).toContain('DeepSeek')
+    expect(view.get('.scope').text()).toContain('暂无可用的型号基准')
+    expect(view.get('.summary').text()).toContain('4 项通过')
+    expect(view.get('.run-summary').text()).toContain(message)
+    expect(view.get('.signals header').text()).toContain('待核验')
+    expect(view.get('.pair-score').text()).toContain(percent)
+    expect(view.get('.echo strong').text()).toBe('100%')
+    expect(view.text()).not.toContain('gpt-6.3-astra')
+    expect(view.find('.match-row').exists()).toBe(false)
+    view.unmount()
+  })
+
+  it('keeps only same-family candidates in both ranking and score details', () => {
+    const view = panel({
+      ...report, model: 'claude-sonnet-5-6', behavior: {
+        ...report.behavior!, family: 'claude', has_reference: true, status: 'behaviorClosest',
+        candidates: [
+          { model: 'gpt-6.3-astra', family: 'gpt', hits: 36, stability: 36 },
+          { model: 'claude-sonnet-5-6', family: 'claude', hits: 35, stability: 35 },
+          { model: 'claude-opus-5-6', family: 'claude', hits: 29, stability: 33 }
+        ]
+      }
+    })
+    expect(view.get('.scope').text()).toContain('Claude')
+    expect(view.findAll('.match-row')).toHaveLength(2)
+    expect(view.get('.leading').text()).toContain('claude-sonnet-5-6')
+    expect(view.text()).not.toContain('gpt-6.3-astra')
+    view.unmount()
+  })
+
   it('shows stability without a reference, never a fictitious match or a public enrollment control', () => {
     const view = panel(report)
     expect(view.get('.behavior').text()).toContain('94.4%')

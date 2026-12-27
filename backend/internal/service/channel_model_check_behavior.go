@@ -121,12 +121,14 @@ type BehaviorCandidate struct {
 	Stability int    `json:"stability"`
 }
 type BehaviorResult struct {
-	Unanimous  int                 `json:"unanimous"`
-	Samples    int                 `json:"samples"`
-	Pairs      int                 `json:"pairs"`
-	Total      int                 `json:"total"`
-	Status     string              `json:"status"`
-	Candidates []BehaviorCandidate `json:"candidates,omitempty"`
+	Family       string              `json:"family,omitempty"`
+	HasReference bool                `json:"has_reference,omitempty"`
+	Unanimous    int                 `json:"unanimous"`
+	Samples      int                 `json:"samples"`
+	Pairs        int                 `json:"pairs"`
+	Total        int                 `json:"total"`
+	Status       string              `json:"status"`
+	Candidates   []BehaviorCandidate `json:"candidates,omitempty"`
 }
 
 func validBehaviorModel(model string) bool {
@@ -137,6 +139,7 @@ func validBehaviorModel(model string) bool {
 // measured overlap even when a shortlist cannot distinguish two models.
 const minStablePairs = 24
 const consistencyPassed = "consistencyPassed"
+const corePassed = "corePassed"
 
 func (c BehaviorCandidate) strongOverlap() bool {
 	return c.Hits >= max(27, c.Stability-3)
@@ -173,7 +176,7 @@ func (r *ModelCheckReport) assessConsistency() {
 		return
 	}
 	b := r.Behavior
-	if b == nil || b.Samples != 3 || b.Total != behaviorTotal || b.Pairs < minStablePairs || b.Pairs > b.Total {
+	if b == nil || b.Samples != 3 || b.Total != behaviorTotal || b.Pairs < 0 || b.Pairs > b.Total {
 		return
 	}
 	// Each question contributes 3 pairs for unanimity, 1 for a split
@@ -182,8 +185,11 @@ func (r *ModelCheckReport) assessConsistency() {
 	if b.Unanimous < 0 || b.Unanimous > behaviorSize || split < 0 || split > behaviorSize-b.Unanimous {
 		return
 	}
+	if (b.Pairs < minStablePairs) != (b.Status == "behaviorUnstable") {
+		return
+	}
 	switch b.Status {
-	case "behaviorCollected":
+	case "behaviorCollected", "behaviorUnstable":
 		if len(b.Candidates) != 0 {
 			return
 		}
@@ -202,11 +208,17 @@ func (r *ModelCheckReport) assessConsistency() {
 			return
 		}
 	}
+	if b.Status == "behaviorUnstable" {
+		// Family, controls, echo and format stand on their own. Variable
+		// preferences never count as a stable run or an identity match.
+		r.Status = corePassed
+		return
+	}
 	r.Status = consistencyPassed
 }
 
 func (r *ModelCheckReport) assessBehavior(cfg ModelCheckSettings, admin bool) {
-	result := &BehaviorResult{Total: behaviorTotal, Status: "behaviorIncomplete"}
+	result := &BehaviorResult{Family: checkFamily(r.Model), Total: behaviorTotal, Status: "behaviorIncomplete"}
 	r.Behavior = result
 	var pattern behaviorPattern
 	for _, sample := range r.Samples {
@@ -235,9 +247,21 @@ func (r *ModelCheckReport) assessBehavior(cfg ModelCheckSettings, admin bool) {
 		r.CanEnroll = true
 		r.capture = &behaviorCapture{Version: version, Pattern: pattern}
 	}
-	for _, ref := range cfg.profiles {
-		if ref.Version == version {
-			result.Candidates = append(result.Candidates, BehaviorCandidate{ref.Model, checkFamily(ref.Model), pattern.overlap(ref.Pattern), ref.Pattern.stability()})
+	if !controlsPassed {
+		result.Status = "behaviorControls"
+		return
+	}
+	// Never rank an unregistered model against whichever references happen
+	// to be available. Only exact, current registrations unlock comparisons.
+	result.HasReference = result.Family != "" && slices.ContainsFunc(cfg.profiles, func(ref behaviorProfile) bool {
+		return ref.Version == version && strings.EqualFold(ref.Model, r.Model)
+	})
+	if result.HasReference && result.Pairs >= minStablePairs {
+		for _, ref := range cfg.profiles {
+			if ref.Version != version || checkFamily(ref.Model) != result.Family {
+				continue
+			}
+			result.Candidates = append(result.Candidates, BehaviorCandidate{ref.Model, result.Family, pattern.overlap(ref.Pattern), ref.Pattern.stability()})
 		}
 	}
 	slices.SortFunc(result.Candidates, func(a, b BehaviorCandidate) int {
@@ -249,37 +273,14 @@ func (r *ModelCheckReport) assessBehavior(cfg ModelCheckSettings, admin bool) {
 	if len(result.Candidates) > 3 {
 		result.Candidates = result.Candidates[:3]
 	}
-	if !controlsPassed {
-		result.Status = "behaviorControls"
-		return
-	}
-	if result.Pairs < minStablePairs {
-		result.Status = "behaviorUnstable"
-		return
-	}
-	if len(result.Candidates) == 0 {
-		result.Status = "behaviorCollected"
-		r.assessConsistency()
-		return
-	}
-	best := result.Candidates[0]
-	switch {
-	case len(result.Candidates) == 1:
-		result.Status = "behaviorSingle"
-		r.assessConsistency()
-	case !best.strongOverlap():
-		result.Status = "behaviorWeak"
-	case best.Hits-result.Candidates[1].Hits < 4:
-		result.Status = "behaviorTie"
-	default:
-		result.Status = "behaviorClosest"
+	result.classify()
+	r.assessConsistency()
+	if result.Status == "behaviorClosest" {
+		best := result.Candidates[0]
 		// Native evidence always takes precedence. A divergent preference profile
 		// alone cannot prove substitution, even with an unambiguous nearest model.
 		if r.Evidence[0].Verdict != "unknown" || len(r.Candidates) > 0 || r.Status == "different" {
 			return
-		}
-		if r.Evidence[1].Verdict == "unknown" && checkFamily(r.Model) == best.Family {
-			r.Evidence[1].Verdict = "pass"
 		}
 		if strings.EqualFold(best.Model, r.Model) {
 			r.Evidence[0].Verdict = "pass"
@@ -288,4 +289,66 @@ func (r *ModelCheckReport) assessBehavior(cfg ModelCheckSettings, admin bool) {
 			}
 		}
 	}
+}
+
+// Candidates, if present, are sorted within the declared family. Suppress
+// rankings when the trials themselves are unstable, even with a saved profile.
+func (b *BehaviorResult) classify() {
+	switch {
+	case b.Pairs < minStablePairs:
+		b.Candidates = nil
+		b.Status = "behaviorUnstable"
+	case !b.HasReference || len(b.Candidates) == 0:
+		b.Candidates = nil
+		b.Status = "behaviorCollected"
+	case !b.Candidates[0].strongOverlap():
+		b.Status = "behaviorWeak"
+	case len(b.Candidates) == 1:
+		b.Status = "behaviorSingle"
+	case b.Candidates[0].Hits-b.Candidates[1].Hits < 4:
+		b.Status = "behaviorTie"
+	default:
+		b.Status = "behaviorClosest"
+	}
+}
+
+// Reports written before family scoping kept at most three global candidates.
+// Reinterpret only their stored comparisons, never today's library (which may
+// include this very run). Do not infer a winner from a truncated shortlist.
+func (r *ModelCheckReport) projectFingerprint() {
+	b := r.Behavior
+	if r.Kind != fingerprintKind || b == nil {
+		return
+	}
+	if b.Family == "" {
+		b.Family = checkFamily(r.Model)
+		original := len(b.Candidates)
+		b.Candidates = slices.DeleteFunc(b.Candidates, func(c BehaviorCandidate) bool {
+			return b.Family == "" || c.Family != b.Family || checkFamily(c.Model) != b.Family
+		})
+		b.HasReference = slices.ContainsFunc(b.Candidates, func(c BehaviorCandidate) bool {
+			return strings.EqualFold(c.Model, r.Model)
+		})
+		switch b.Status {
+		case "behaviorSingle", "behaviorUnstable", "behaviorClosest", "behaviorWeak", "behaviorTie":
+			closest := b.Status == "behaviorClosest"
+			if original >= 3 && (!b.HasReference || len(b.Candidates) < 2) {
+				b.Candidates = nil
+				b.Status = "behaviorLegacy"
+			} else {
+				b.classify()
+			}
+			if closest && b.Status != "behaviorClosest" && len(r.Candidates) == 0 && len(r.Evidence) == 5 &&
+				r.Evidence[0] == (CheckEvidence{"identity", "pass"}) {
+				// A single reference plus an unrelated runner-up cannot verify identity.
+				r.Evidence[0].Verdict = "unknown"
+				if r.Status == "matched" {
+					r.Status = "limited"
+				}
+			}
+		default:
+			b.Candidates = nil
+		}
+	}
+	r.assessConsistency()
 }

@@ -238,7 +238,7 @@ func (m *modelChecks) statuses(ctx context.Context, cards *ChannelMonitorV2Group
 	for key, text := range values {
 		pair := strings.TrimPrefix(key, checkPrefix+"latest:")
 		statuses[pair] = text
-		if text == "limited" {
+		if text == "limited" || text == "matched" {
 			pending = append(pending, summaryKey(pair, fingerprintKind))
 		}
 	}
@@ -254,9 +254,10 @@ func (m *modelChecks) statuses(ctx context.Context, cards *ChannelMonitorV2Group
 			if json.Unmarshal([]byte(raw), &r) != nil || r.Kind != fingerprintKind || r.shared() != key || !r.At.After(time.Now().Add(-checkTTL)) {
 				continue
 			}
-			r.assessConsistency()
-			if r.Status == consistencyPassed {
-				statuses[checkPair(r.GroupID, r.Model)] = r.Status
+			pair := checkPair(r.GroupID, r.Model)
+			if r.Status == statuses[pair] {
+				r.projectFingerprint()
+				statuses[pair] = r.Status
 			}
 		}
 	}
@@ -359,7 +360,7 @@ func (s *ChannelMonitorV2Service) CheckHistory(ctx context.Context, user int64, 
 				record.CanEnroll = list.dest == &out.Mine && record.Capture != nil &&
 					record.Capture.Version == cfg.behaviorVersion() && cfg.canAddProfile(record.Model)
 			}
-			record.assessConsistency()
+			record.projectFingerprint()
 			*list.dest = append(*list.dest, record.ModelCheckReport)
 		}
 	}
@@ -528,7 +529,7 @@ func (m *modelChecks) save(ctx context.Context, user int64, r ModelCheckReport) 
 	// private artwork, request references, receipts or a user's job ID.
 	shared := ModelCheckReport{ModelCheckTarget: r.ModelCheckTarget, Status: r.Status, At: r.At, Duration: r.Duration, Valid: r.Valid}
 	switch {
-	case r.Kind == fingerprintKind && r.Valid > 0 && (r.Status == "matched" || r.Status == consistencyPassed || r.Status == "limited" || r.Status == "different"):
+	case r.Kind == fingerprintKind && r.Valid > 0 && (r.Status == "matched" || r.Status == consistencyPassed || r.Status == corePassed || r.Status == "limited" || r.Status == "different"):
 		shared.Evidence, shared.Attempts, shared.Candidates = r.Evidence, r.Attempts, r.Candidates
 		shared.Identity = r.Identity
 		shared.Behavior = r.Behavior

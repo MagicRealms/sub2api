@@ -582,6 +582,10 @@ button[aria-pressed='true'],
 .dark .tag:is([data-result='pass'], [data-result='ready'], [data-result='matched'], [data-result='consistencyPassed']) {
   color: #59e1ba;
 }
+.tag[data-result='corePassed'] {
+  color: var(--blue);
+  background: #2c90ff14;
+}
 .tag:is([data-result='different'], [data-result='miss'], [data-result='failed']) {
   background: #f2972117;
   color: #ac5811;
