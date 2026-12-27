@@ -12,9 +12,10 @@ import (
 type checkUsageKey struct{}
 type receiptKey struct{}
 type checkUsage struct {
-	mu     sync.Mutex
-	tasks  []UsageRecordTask
-	closed bool
+	prioritizeOutput bool
+	mu               sync.Mutex
+	tasks            []UsageRecordTask
+	closed           bool
 }
 
 func HoldModelCheckUsage(ctx context.Context, task UsageRecordTask) bool {

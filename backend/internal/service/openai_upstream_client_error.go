@@ -41,6 +41,10 @@ func isOpenAIDeterministicClientError(statusCode int) bool {
 // prompt that does not fit the model's context window, so clients can tell it
 // apart from other rejected requests (for example to compact and resend).
 func writeOpenAIContextLengthExceededError(c *gin.Context, statusCode int, message string) {
+	if isOpenAISSEStreamCommitted(c) {
+		writeOpenAICompactSSERequestScopedFailureEvent(c, statusCode, "invalid_request_error", "context_length_exceeded", message)
+		return
+	}
 	c.JSON(statusCode, gin.H{
 		"error": gin.H{
 			"type":    "invalid_request_error",
@@ -51,25 +55,35 @@ func writeOpenAIContextLengthExceededError(c *gin.Context, statusCode int, messa
 }
 
 func writeOpenAIUpstreamClientError(c *gin.Context, statusCode int, body []byte, upstreamMsg string) {
-	errorPayload := gin.H{"type": openAIUpstreamClientErrorFallbackType}
 	errType := strings.TrimSpace(gjson.GetBytes(body, "error.type").String())
-	if errType != "" {
-		errorPayload["type"] = errType
+	if errType == "" {
+		errType = openAIUpstreamClientErrorFallbackType
 	}
 	code := strings.TrimSpace(extractUpstreamErrorCode(body))
+	message := strings.TrimSpace(upstreamMsg)
+	if message == "" {
+		message = openAIUpstreamClientErrorFallbackMessage
+	}
+	if statusCode == http.StatusBadRequest && !markOpenAILargeParseError(c, statusCode, body, message) {
+		errorprivacy.MarkRequestReason(c.Request, errorprivacy.RejectedRequestReason(message, code, errType))
+	}
+	if isOpenAISSEStreamCommitted(c) {
+		sseCode := code
+		if sseCode == "" {
+			sseCode = errType
+		}
+		writeOpenAICompactSSERequestScopedFailureEvent(c, statusCode, errType, sseCode, message)
+		return
+	}
+	errorPayload := gin.H{
+		"type":    errType,
+		"message": message,
+	}
 	if code != "" {
 		errorPayload["code"] = code
 	}
 	if param := strings.TrimSpace(gjson.GetBytes(body, "error.param").String()); param != "" {
 		errorPayload["param"] = param
-	}
-	message := strings.TrimSpace(upstreamMsg)
-	if message == "" {
-		message = openAIUpstreamClientErrorFallbackMessage
-	}
-	errorPayload["message"] = message
-	if statusCode == http.StatusBadRequest && !markOpenAILargeParseError(c, statusCode, body, message) {
-		errorprivacy.MarkRequestReason(c.Request, errorprivacy.RejectedRequestReason(message, code, errType))
 	}
 
 	c.JSON(statusCode, gin.H{"error": errorPayload})

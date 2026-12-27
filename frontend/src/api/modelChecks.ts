@@ -69,6 +69,7 @@ export interface CheckReport extends CheckTarget {
   reason?: string
 }
 export interface CheckHistory {
+  can_prioritize_output?: boolean
   pending?: CheckReport
   keys: { id: number; name: string }[]
   mine: CheckReport[]

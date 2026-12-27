@@ -142,7 +142,7 @@ func TestModelCheckSampleEvidenceAndCalibration(t *testing.T) {
 	prompts := map[string]bool{}
 	length := 0
 	for i := range 3 {
-		prompt, c, _ := makeCheckPrompt(fingerprintKind, cfg)
+		prompt, c, _ := makeFingerprintPrompt(cfg)
 		prompts[prompt] = true
 		if i == 0 {
 			length = len(prompt)
@@ -201,7 +201,7 @@ func TestModelCheckIndependentRequestsCompleteInHistory(t *testing.T) {
 	keys := NewAPIKeyService(localMonitorSelectedKeys{key: key}, nil, nil, nil, nil, nil, nil)
 	cfg := DefaultModelCheckSettings()
 	p := &checkPlan{key: key, group: &Group{Platform: PlatformOpenAI}, requests: 3, config: cfg, quote: ModelCheckQuote{OutputTokens: 6144}}
-	p.prompt, p.challenge, _ = makeCheckPrompt(fingerprintKind, cfg)
+	p.prompt, p.challenge, _ = makeFingerprintPrompt(cfg)
 	prompts := map[string]bool{}
 	s.probe.SetLocalProbeGateway(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var req struct{ Input string }

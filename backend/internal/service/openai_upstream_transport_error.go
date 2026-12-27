@@ -44,6 +44,19 @@ const (
 	upstreamTransportProxyAuth
 )
 
+// cooldown keeps short network outages separate from proxy credentials that
+// require operator intervention. Transient errors only fail over the request.
+func (class upstreamTransportErrorClass) cooldown() time.Duration {
+	switch class {
+	case upstreamTransportReachability:
+		return openAITransportReachabilityCooldown
+	case upstreamTransportProxyAuth:
+		return openAITransportProxyAuthCooldown
+	default:
+		return 0
+	}
+}
+
 // Match specific reachability errors so a proxy timeout keeps its transient classification.
 var upstreamReachabilityErrorMarkers = []string{
 	"connection refused",
@@ -158,17 +171,11 @@ func (s *OpenAIGatewayService) handleOpenAIUpstreamTransportError(ctx context.Co
 		return failure
 	}
 	transportClass := classifyUpstreamTransportError(err)
-	switch transportClass {
-	case upstreamTransportReachability:
-		// A pool-mode upstream (e.g. a self-hosted cluster restarting) is expected
-		// to come back on its own, so reachability failures only fail the attempt
-		// over instead of cooling the whole pool account down. Rejected proxy
-		// credentials are a local configuration fault and still cool down below.
-		if !account.IsPoolMode() {
-			s.tempUnscheduleOpenAITransportError(ctx, account, safeErr, openAITransportReachabilityCooldown)
-		}
-	case upstreamTransportProxyAuth:
-		s.tempUnscheduleOpenAITransportError(ctx, account, safeErr, openAITransportProxyAuthCooldown)
+	// A restarting pool can recover on its own. Rejected proxy credentials
+	// still cool down the whole account.
+	skipPoolCooldown := transportClass == upstreamTransportReachability && account.IsPoolMode()
+	if cooldown := transportClass.cooldown(); cooldown > 0 && !skipPoolCooldown {
+		s.tempUnscheduleOpenAITransportError(ctx, account, safeErr, cooldown)
 	}
 	retryable := transportClass == upstreamTransportTransient
 	retryMax := 0

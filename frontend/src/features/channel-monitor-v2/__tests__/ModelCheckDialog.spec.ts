@@ -134,6 +134,30 @@ describe('Model check dialog', () => {
     dialog.unmount()
   })
 
+  it('keeps the default effort until opted in, then requotes before one paid request', async () => {
+    api.history.mockResolvedValue({ ...data, can_prioritize_output: true })
+    api.quote.mockResolvedValue({ id: 'ticket', estimate: 0.1, balance: 3 })
+    api.run.mockResolvedValue(job)
+    const dialog = render()
+    await flushPromises()
+    const target = { model: row.model, group_id: 6, kind: 'svg' }
+    await dialog.get('[data-testid="check-estimate"]').trigger('click')
+    await flushPromises()
+    expect(api.quote).toHaveBeenCalledWith(target, 4)
+    await dialog.get('[data-testid="check-prioritize-output"]').setValue(true)
+    expect(dialog.find('[data-testid="check-confirm"]').exists()).toBe(false)
+    expect(api.run).not.toHaveBeenCalled()
+    await dialog.get('[data-testid="check-estimate"]').trigger('click')
+    await flushPromises()
+    const preferred = { ...target, prioritize_output: true }
+    expect(api.quote).toHaveBeenLastCalledWith(preferred, 4)
+    await dialog.get('[data-testid="check-confirm"]').trigger('click')
+    await flushPromises()
+    expect(api.run).toHaveBeenCalledTimes(1)
+    expect(api.run).toHaveBeenCalledWith(preferred, 4, 'ticket')
+    dialog.unmount()
+  })
+
   it('invalidates the quote when changing keys through the shared selector', async () => {
     api.history.mockResolvedValue({ ...data, keys: [...data.keys, { id: 8, name: 'QA2' }] })
     api.quote.mockResolvedValue({ id: 'ticket', estimate: 0.1, balance: 3 })

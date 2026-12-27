@@ -34,6 +34,8 @@ export default {
       shared: '公开报告',
       history: '近 7 天 · 最近 6 次',
       publicAnimations: '公开作品',
+      prioritizeOutput: '优先完成动画',
+      prioritizeHint: '减少思考用量，给 SVG 留出更多输出空间。',
       animationSharing: '生成成功的动画将匿名公开，能查看本渠道的用户可免费重播。密钥和费用仅你可见。',
       anonymous: '每轮包含 4 道盲题和 12 道偏好题。报告匿名公开，不展示账号、密钥和具体选择。',
       keyTitle: '扣费密钥',

@@ -6,12 +6,17 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
+	"github.com/tidwall/gjson"
 )
 
 func TestModelCheckSVGCompatibility(t *testing.T) {
@@ -112,4 +117,119 @@ func TestModelCheckRemoval(t *testing.T) {
 	require.Error(t, s.DeleteCheck(ctx, 1, false, target, "mine", report.ID))
 	require.Error(t, s.DeleteCheck(ctx, 1, true, target, "shared", owner.SharedID))
 	require.Equal(t, 2, store.calls)
+}
+
+func TestModelCheckSplitSVGNames(t *testing.T) {
+	const doc = "<\nsvg viewBox=\"0 0 400 300\"><\ng><\r\ncircle r=\"12\"><\tanimate attributeName=\"cx\" values=\"0;20;0\" dur=\"2s\"/></\ncircle></\ng></\nsvg>"
+	var stream checkSVGStream
+	for _, part := range []string{doc[:1], doc[1:38], doc[38:]} {
+		stream.write([]byte(fmt.Sprintf("data: {\"choices\":[{\"delta\":{\"content\":%q}}]}\n\n", part)))
+	}
+	stream.write([]byte("data: {\"choices\":[{\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n"))
+	sample, art := stream.result(false)
+	require.True(t, sample.Valid, sample.PreviewIssue)
+	for _, drawing := range []string{art, publicAnimation(art)} {
+		require.Contains(t, drawing, "<animate")
+		require.Empty(t, validateAnimation(drawing))
+	}
+	for _, extra := range []string{"<\nscript/>", "<\nimage href=\"https://example.invalid\"/>", "<\ng onload=\"x\"/>", "<\ng>", "<\nsvg/>", "<\npath fill=\"url(//example.invalid)\"/>"} {
+		_, ok := checkAnimation(strings.Replace(doc, "</\nsvg>", extra+"</\nsvg>", 1))
+		require.False(t, ok, extra)
+	}
+	partial, art := checkSVGText(doc[:len(doc)-8], CheckSample{})
+	require.Empty(t, art)
+	require.Equal(t, "truncated", partial.Reason)
+}
+
+func TestModelCheckAnimationInstructions(t *testing.T) {
+	cfg := DefaultModelCheckSettings()
+	cfg.SVGPrompt = "Custom subject"
+	for _, platform := range []string{PlatformGemini, PlatformMiniMax, PlatformDeepseek, PlatformOpenAI} {
+		prompt := animationPrompt(platform, cfg)
+		require.True(t, strings.HasPrefix(prompt, cfg.SVGPrompt))
+		require.Equal(t, platform == PlatformGemini || platform == PlatformMiniMax, strings.Contains(prompt, "3000–3800"))
+		p := &checkPlan{group: &Group{Platform: platform}, key: &APIKey{}, prompt: prompt, config: cfg, requests: 1, quote: ModelCheckQuote{OutputTokens: cfg.SVGTokens}}
+		input := ModelCheckInput{ModelCheckTarget: ModelCheckTarget{Model: "demo", Kind: svgKind}}
+		body, _ := modelCheckRequest(p, input)
+		var request struct {
+			Input    string `json:"input"`
+			Messages []struct {
+				Content string `json:"content"`
+			} `json:"messages"`
+			Stream bool   `json:"stream"`
+			Max    int    `json:"max_tokens"`
+			Effort string `json:"reasoning_effort"`
+		}
+		require.NoError(t, json.Unmarshal(body, &request))
+		require.True(t, request.Stream)
+		if platform == PlatformOpenAI {
+			require.Equal(t, prompt, request.Input)
+		} else {
+			require.Len(t, request.Messages, 1)
+			require.Equal(t, prompt, request.Messages[0].Content)
+			require.Equal(t, cfg.SVGTokens, request.Max)
+			require.Equal(t, "max", request.Effort)
+		}
+		version := p.version(input)
+		p.prompt += " changed"
+		require.NotEqual(t, version, p.version(input))
+	}
+}
+
+func TestModelCheckOptionalOutputPriority(t *testing.T) {
+	for _, tc := range []struct{ platform, model, effort, want string }{
+		{PlatformGemini, "gemini-4-hydrogen", "max", "medium"},
+		{PlatformMiniMax, "MiniMax-M4", "max", "high"},
+		{PlatformMiniMax, "MiniMax-M4", "high", ""},
+		{PlatformGemini, "gemini-4-hydrogen", "medium", ""},
+		{PlatformGemini, "gemini-4-carbon", "max", ""},
+		{PlatformDeepseek, "MiniMax-M4", "max", ""},
+		{PlatformOpenAI, "gpt-6.3-astra", "max", ""},
+	} {
+		in := ModelCheckInput{ModelCheckTarget: ModelCheckTarget{Model: tc.model, Kind: fingerprintKind}}
+		require.Empty(t, in.outputEffort(tc.platform, tc.effort))
+		in.Kind = svgKind
+		effort := in.outputEffort(tc.platform, tc.effort)
+		require.Equal(t, tc.want, effort)
+		if effort == "" {
+			continue
+		}
+		p := &checkPlan{group: &Group{Platform: tc.platform}, key: &APIKey{}, config: DefaultModelCheckSettings(), requests: 1, quote: ModelCheckQuote{Effort: tc.effort, OutputTokens: 32000}}
+		initial := p.version(in)
+		in.PrioritizeOutput = true
+		require.NotEqual(t, initial, p.version(in))
+		p.quote.Effort = effort
+		body, path := modelCheckRequest(p, in)
+		require.Equal(t, "/v1/chat/completions", path)
+		require.Contains(t, string(body), `"reasoning_effort":"`+tc.want+`"`)
+		require.Contains(t, string(body), `"max_tokens":32000`)
+	}
+}
+
+func TestModelCheckGeminiAnimationUpstreamThinking(t *testing.T) {
+	upstream := &gemini5MDFixUpstreamStub{
+		respond: func(_ int, _ *http.Request, _ []byte) *http.Response {
+			sse := "data: " + `{"candidates":[{"content":{"role":"model","parts":[{"text":"test"}]},"finishReason":"STOP"}]}` + "\n\n"
+			return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"text/event-stream"}}, Body: io.NopCloser(strings.NewReader(sse))}
+		},
+	}
+	svc := newGemini5MDTestService(upstream, nil)
+	for i, tc := range []struct {
+		effort, want string
+		prefer       bool
+	}{
+		{"max", "high", false},
+		{"medium", "medium", true},
+		{"medium", "high", false},
+	} {
+		ctx := context.WithValue(context.Background(), checkUsageKey{}, &checkUsage{prioritizeOutput: tc.prefer})
+		p := &checkPlan{group: &Group{Platform: PlatformGemini}, prompt: "test", requests: 1, quote: ModelCheckQuote{Effort: tc.effort, OutputTokens: 32000}}
+		body, path := modelCheckRequest(p, ModelCheckInput{ModelCheckTarget: ModelCheckTarget{Model: "gemini-4-hydrogen", Kind: svgKind}, PrioritizeOutput: tc.prefer})
+		c, _ := gin.CreateTestContext(httptest.NewRecorder())
+		c.Request = httptest.NewRequestWithContext(ctx, http.MethodPost, path, strings.NewReader(string(body)))
+		_, err := svc.ForwardAsChatCompletions(ctx, c, newGemini5MDTestAccount(), body)
+		require.NoError(t, err)
+		require.Len(t, upstream.capturedBody, i+1)
+		require.Equal(t, tc.want, gjson.GetBytes(upstream.capturedBody[i], "generationConfig.thinkingConfig.thinkingLevel").String())
+	}
 }

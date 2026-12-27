@@ -70,11 +70,18 @@ func TestChatBridgeFailoverAfterHeartbeat(testingT *testing.T) {
 				require.NotContains(subtest, wire, "event: error")
 			} else {
 				require.Equal(subtest, []int64{1}, attempts)
-				require.Equal(subtest, 1, strings.Count(wire, "event: error"))
 				require.NotContains(subtest, wire, "[DONE]")
 				if test.first.StatusCode == http.StatusOK {
+					require.Equal(subtest, 1, strings.Count(wire, "event: error"))
 					require.Contains(subtest, wire, service.OpenAIUpstreamStreamTruncatedCode)
 					require.Equal(subtest, 1, strings.Count(wire, "partial"))
+				} else {
+					// Upstream writes the Chat Completions error object as a
+					// data-only SSE frame after the keepalive committed headers.
+					require.Equal(subtest, 1, strings.Count(wire, "data: "))
+					_, payload, _ := strings.Cut(wire, "data: ")
+					require.True(subtest, gjson.Valid(payload), wire)
+					require.NotEmpty(subtest, gjson.Get(payload, "error.message").String())
 				}
 			}
 		})

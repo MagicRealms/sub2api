@@ -18,7 +18,7 @@ func TestModelCheckBehaviorShufflingAndGrading(t *testing.T) {
 	cfg := DefaultModelCheckSettings()
 	var sizes []int
 	for range 8 {
-		prompt, c, _ := makeCheckPrompt(fingerprintKind, cfg)
+		prompt, c, _ := makeFingerprintPrompt(cfg)
 		sizes = append(sizes, len(prompt))
 		var answer strings.Builder
 		for i, order := range c.ordering {

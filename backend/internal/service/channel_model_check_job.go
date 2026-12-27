@@ -152,7 +152,7 @@ func (s *ChannelMonitorV2Service) executeCheck(user int64, ip string, p *checkPl
 			break
 		}
 		if n > 0 {
-			p.prompt, p.challenge, _ = makeCheckPrompt(input.Kind, p.config)
+			p.prompt, p.challenge, _ = makeFingerprintPrompt(p.config)
 		}
 		r.Attempts++
 		sample, art := s.checkOnce(ctx, user, ip, p, input)
@@ -178,7 +178,7 @@ func (s *ChannelMonitorV2Service) executeCheck(user int64, ip string, p *checkPl
 }
 
 func (s *ChannelMonitorV2Service) checkOnce(ctx context.Context, user int64, ip string, p *checkPlan, in ModelCheckInput) (sample CheckSample, art string) {
-	usage := &checkUsage{}
+	usage := &checkUsage{prioritizeOutput: in.PrioritizeOutput}
 	started := time.Now()
 	defer func() {
 		if recover() != nil {
@@ -220,7 +220,7 @@ func (s *ChannelMonitorV2Service) checkOnce(ctx context.Context, user int64, ip 
 	if res.StatusCode < 200 || res.StatusCode >= 300 {
 		sample.Reason = "rejected"
 		sample.HTTP = res.StatusCode
-		if res.StatusCode == http.StatusGatewayTimeout || res.StatusCode == http.StatusRequestTimeout {
+		if res.StatusCode == http.StatusGatewayTimeout || res.StatusCode == http.StatusRequestTimeout || res.StatusCode == 524 {
 			sample.Reason = "timedOut"
 		}
 		return

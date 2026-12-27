@@ -192,7 +192,7 @@ func TestModelCheckBlindEvidence(t *testing.T) {
 	cfg := DefaultModelCheckSettings()
 	require.True(t, cfg.valid())
 	require.True(t, cfg.permits(svgKind))
-	prompt, c, limit := makeCheckPrompt(fingerprintKind, cfg)
+	prompt, c, limit := makeFingerprintPrompt(cfg)
 	require.Equal(t, cfg.FingerprintTokens, limit)
 	require.Contains(t, prompt, c.tag)
 	good := fmt.Sprintf(`{"tag":"%s","calc":"%s","reverse":"%s","phrase":"%s"}`, c.tag, c.number, c.order, c.phrase)

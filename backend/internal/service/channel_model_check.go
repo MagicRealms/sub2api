@@ -138,6 +138,7 @@ type ModelCheckTarget struct {
 	Kind    string `json:"kind"`
 }
 type ModelCheckInput struct {
+	PrioritizeOutput bool `json:"prioritize_output,omitempty"`
 	ModelCheckTarget
 	KeyID   int64  `json:"key_id"`
 	QuoteID string `json:"quote_id"`
@@ -174,13 +175,14 @@ type CheckKeyOption struct {
 	Name string `json:"name"`
 }
 type ModelCheckHistory struct {
-	Pending  *ModelCheckReport  `json:"pending,omitempty"`
-	Keys     []CheckKeyOption   `json:"keys"`
-	Mine     []ModelCheckReport `json:"mine"`
-	Shared   []ModelCheckReport `json:"shared"`
-	Enabled  bool               `json:"enabled"`
-	Reason   string             `json:"reason,omitempty"`
-	Cooldown int                `json:"cooldown"`
+	CanPrioritizeOutput bool               `json:"can_prioritize_output,omitempty"`
+	Pending             *ModelCheckReport  `json:"pending,omitempty"`
+	Keys                []CheckKeyOption   `json:"keys"`
+	Mine                []ModelCheckReport `json:"mine"`
+	Shared              []ModelCheckReport `json:"shared"`
+	Enabled             bool               `json:"enabled"`
+	Reason              string             `json:"reason,omitempty"`
+	Cooldown            int                `json:"cooldown"`
 }
 type ModelCheckQuote struct {
 	Requests     int       `json:"requests"`
@@ -317,6 +319,7 @@ func (s *ChannelMonitorV2Service) CheckHistory(ctx context.Context, user int64, 
 		return nil, err
 	}
 	out := &ModelCheckHistory{Keys: []CheckKeyOption{}, Mine: []ModelCheckReport{}, Shared: []ModelCheckReport{}, Cooldown: cfg.Cooldown}
+	out.CanPrioritizeOutput = target.outputEffort(group.Platform, cfg.ReasoningEffort) != ""
 	switch {
 	case !cfg.permits(target.Kind):
 		out.Reason = "disabled"
@@ -378,11 +381,29 @@ type checkPlan struct {
 	requests  int
 }
 
+// No implicit downgrade or repeat request. The optional tier is chosen by
+// the server, restricted to the affected models and bound to the quote.
+func (t ModelCheckTarget) outputEffort(platform, configured string) string {
+	if t.Kind != svgKind {
+		return ""
+	}
+	tier := NormalizeMaxReasoningEffort(configured)
+	switch {
+	case platform == PlatformMiniMax && strings.EqualFold(t.Model, "minimax-m4") && (tier == "max" || tier == "xhigh"):
+		return "high"
+	case platform == PlatformGemini && strings.EqualFold(t.Model, "gemini-4-hydrogen") && (tier == "max" || tier == "xhigh" || tier == "high"):
+		return "medium"
+	}
+	return ""
+}
+
 func (p *checkPlan) version(input ModelCheckInput) string {
 	// Confirmation binds price, settings, user key version and exact model/group.
 	fields := []any{input.ModelCheckTarget, input.KeyID, p.key.Key, p.config, p.quote.Estimate}
 	if input.Kind == fingerprintKind {
 		fields = append(fields, p.config.behaviorVersion(), p.config.profileRaw)
+	} else {
+		fields = append(fields, p.prompt, p.quote.OutputTokens, input.PrioritizeOutput, p.quote.Effort)
 	}
 	data, _ := json.Marshal(fields)
 	return fmt.Sprintf("%x", sha256.Sum256(data))
@@ -420,8 +441,11 @@ func (s *ChannelMonitorV2Service) planCheck(ctx context.Context, user int64, inp
 		rate = v
 	}
 	plan := &checkPlan{key: key, group: group, config: cfg, requests: 1}
-	plan.prompt, plan.challenge, plan.quote.OutputTokens = makeCheckPrompt(input.Kind, cfg)
-	if input.Kind == fingerprintKind {
+	if input.Kind == svgKind {
+		plan.prompt = animationPrompt(group.Platform, cfg)
+		plan.quote.OutputTokens = cfg.SVGTokens
+	} else {
+		plan.prompt, plan.challenge, plan.quote.OutputTokens = makeFingerprintPrompt(cfg)
 		// A6 performs three valid fingerprint answers for the standard tier. The
 		// quote therefore covers the same three bounded calls.
 		plan.requests = 3
@@ -432,6 +456,12 @@ func (s *ChannelMonitorV2Service) planCheck(ctx context.Context, user int64, inp
 	plan.quote.Balance = key.User.Balance
 	plan.quote.Requests = plan.requests
 	plan.quote.Effort = NormalizeMaxReasoningEffort(cfg.ReasoningEffort)
+	if input.PrioritizeOutput {
+		plan.quote.Effort = input.outputEffort(group.Platform, cfg.ReasoningEffort)
+		if plan.quote.Effort == "" {
+			return nil, errCheckChanged
+		}
+	}
 	resolver := s.checks.prices
 	if resolver == nil || resolver.billingService == nil {
 		return nil, errCheckUnavailable
@@ -493,7 +523,10 @@ func modelCheckRequest(p *checkPlan, input ModelCheckInput) ([]byte, string) {
 	if p.requests > 1 {
 		perRequestTokens /= p.requests
 	}
-	effort := NormalizeMaxReasoningEffort(p.config.ReasoningEffort)
+	effort := p.quote.Effort
+	if effort == "" {
+		effort = NormalizeMaxReasoningEffort(p.config.ReasoningEffort)
+	}
 	if effort == "" {
 		effort = "max"
 	}

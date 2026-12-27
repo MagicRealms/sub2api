@@ -26,6 +26,11 @@ const tabs: CheckKind[] = ['fingerprint', 'svg']
 const tab = ref(props.initial)
 const target = computed(() => ({ model: props.row.model, group_id: props.row.group_id, kind: tab.value }))
 const data = ref<CheckHistory>()
+const prioritizeOutput = ref(false)
+const canPrioritize = computed(() => tab.value === 'svg' && data.value?.can_prioritize_output)
+const paidTarget = computed(() =>
+  canPrioritize.value && prioritizeOutput.value ? { ...target.value, prioritize_output: true } : target.value
+)
 const keyId = ref<number>()
 const keyField = useId()
 const keyOptions = computed(() =>
@@ -158,6 +163,7 @@ async function removeRecord() {
     await modelChecks.remove(current, id, scope)
     if (closed || target.value !== current) return
     // Discard stale history, including a private record's anonymous copy.
+    prioritizeOutput.value = false
     data.value = undefined
     report.value = undefined
     await read(true)
@@ -201,6 +207,7 @@ async function read(afterDelete = false) {
 watch(
   target,
   () => {
+    prioritizeOutput.value = false
     data.value = undefined
     report.value = undefined
     shared.value = false
@@ -208,7 +215,7 @@ watch(
   },
   { immediate: true }
 )
-watch(keyId, cancelQuote)
+watch([keyId, prioritizeOutput], cancelQuote)
 onBeforeUnmount(() => {
   closed = true
   stopPolling()
@@ -220,7 +227,7 @@ async function estimate() {
   quoting.value = true
   error.value = ''
   try {
-    const next = await modelChecks.quote(target.value, keyId.value)
+    const next = await modelChecks.quote(paidTarget.value, keyId.value)
     if (closed) return
     quote.value = next
     timer = setTimeout(cancelQuote, 115000)
@@ -238,7 +245,7 @@ async function confirm() {
   const active = reader
   error.value = ''
   try {
-    const result = await modelChecks.run(target.value, keyId.value, ticket)
+    const result = await modelChecks.run(paidTarget.value, keyId.value, ticket)
     if (closed || active?.signal.aborted) return
     if (result.status === 'running') {
       track(result)
@@ -390,6 +397,19 @@ function history(next: boolean) {
               >
             </div>
             <template v-if="data?.enabled">
+              <label v-if="canPrioritize" class="flex cursor-pointer items-start gap-2">
+                <input
+                  v-model="prioritizeOutput"
+                  type="checkbox"
+                  data-testid="check-prioritize-output"
+                  class="mt-1 rounded accent-sky-600"
+                  :disabled="loading || running || quoting || deleting"
+                />
+                <span>
+                  <strong>{{ label('prioritizeOutput') }}</strong>
+                  <span class="muted block">{{ label('prioritizeHint') }}</span>
+                </span>
+              </label>
               <div class="caution">
                 {{ label('cost') }}
                 <div class="mt-1">{{ label(tab === 'svg' ? 'animationSharing' : 'anonymous') }}</div>

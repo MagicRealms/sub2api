@@ -213,12 +213,13 @@ func hasAgentHistoryUserText(content gjson.Result) bool {
 // Isolate this cache from reasoning lineage and other account/key pairs.
 // Without explicit session identity, recovery is request-local only.
 type openAIAgentHistory struct {
-	service *OpenAIGatewayService
-	group   int64
-	scope   string
-	tried   bool
-	memory  context.Context
-	release func()
+	service   *OpenAIGatewayService
+	group     int64
+	accountID int64
+	scope     string
+	tried     bool
+	memory    context.Context
+	release   func()
 }
 
 func (s *OpenAIGatewayService) prepareAgentHistory(ctx context.Context, c *gin.Context, a *Account, body []byte) (*openAIAgentHistory, []byte) {
@@ -226,11 +227,11 @@ func (s *OpenAIGatewayService) prepareAgentHistory(ctx context.Context, c *gin.C
 		return nil, body
 	}
 	memory, release := httputil.WithRequestBodyMemoryScope(ctx)
-	state := &openAIAgentHistory{service: s, group: getOpenAIGroupIDFromContext(c), memory: memory, release: release}
+	state := &openAIAgentHistory{service: s, accountID: a.ID, group: getOpenAIGroupIDFromContext(c), memory: memory, release: release}
 	if key := getAPIKeyIDFromContext(c); key > 0 && a.ID > 0 && state.group > 0 {
 		if session := explicitOpenAISessionID(c, body); session != "" {
 			state.scope = fmt.Sprintf("agent-history:%d:%d:%s", key, a.ID, openAIEncryptedContentDigest(session))
-			known := s.sessionInvalidEncryptedContentDigests(state.group, state.scope)
+			known := s.invalidEncryptedContentDigestsForAccount(state.group, state.scope, 0, state.accountID)
 			if next, matched := recoverAgentHistory(memory, body, "", known); next != nil {
 				logger.LegacyPrintf("service.openai_gateway", "[OpenAI] agent_history_reused items=%d", len(matched))
 				return state, next
@@ -259,7 +260,7 @@ func (h *openAIAgentHistory) retry(c *gin.Context, body []byte, id string, guard
 	}
 	h.tried = true
 	if h.scope != "" {
-		h.service.markOpenAIWSInvalidEncryptedContentLineage(h.group, h.scope, digests)
+		h.service.markOpenAIWSInvalidEncryptedContentLineageForAccount(h.group, h.scope, 0, h.accountID, digests, false)
 	}
 	logger.LegacyPrintf("service.openai_gateway", "[OpenAI] agent_history_recovery retry=1 retained_visible_history=true")
 	return next

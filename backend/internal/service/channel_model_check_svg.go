@@ -22,12 +22,34 @@ var (
 // Only a bounded, self-contained SVG subset can be replayed. The UI additionally
 // renders it in an image context, never as HTML or an interactive document.
 func checkAnimation(text string) (string, bool) {
-	first, last := strings.Index(text, "<svg"), strings.LastIndex(text, "</svg>")
-	if first < 0 || last <= first || last+6-first > maxAnimationBytes {
+	doc, reason := animationDocument(text)
+	if reason != "" {
 		return "", false
 	}
-	art, _ := prepareAnimation(text[first : last+6])
+	art, _ := prepareAnimation(doc)
 	return art, art != ""
+}
+
+func animationDocument(text string) (string, string) {
+	first, last := strings.Index(text, "<svg"), strings.LastIndex(text, "</svg>")
+	if first < 0 || last <= first {
+		// The root name may be split across lines too. Bound the repair
+		// before making another copy and keep multiple roots invalid.
+		if len(text) > maxAnimationBytes {
+			return "", "tooLarge"
+		}
+		text = joinSVGTagNames(text)
+		first, last = strings.Index(text, "<svg"), strings.LastIndex(text, "</svg>")
+	}
+	switch {
+	case first < 0:
+		return "", "missingSVG"
+	case last <= first:
+		return "", "truncated"
+	case last+6-first > maxAnimationBytes:
+		return "", "tooLarge"
+	}
+	return text[first : last+6], ""
 }
 
 // Keep conforming documents byte-identical. Rebuild compatible dialects once
@@ -49,6 +71,19 @@ func prepareAnimation(art string) (string, string) {
 			return art, ""
 		}
 	}
+	// Some streamed answers split the XML name from "<" or "</" with
+	// whitespace. Only join an existing, supported name. Never invent a
+	// closing tag or accept a partial drawing. Revalidate the entire result.
+	if issue == "svgXML" {
+		repaired := joinSVGTagNames(art)
+		if repaired != art {
+			art = repaired
+			issue = validateAnimation(art)
+			if issue == "" {
+				return art, ""
+			}
+		}
+	}
 	if issue == "svgLimit" || issue == "svgXML" || issue == "svgStatic" {
 		return "", issue
 	}
@@ -60,6 +95,22 @@ func prepareAnimation(art string) (string, string) {
 		return "", problem
 	}
 	return normalized, ""
+}
+
+var splitSVGName = regexp.MustCompile(`</?[ \t\r\n]+[A-Za-z]+`)
+
+func joinSVGTagNames(src string) string {
+	return splitSVGName.ReplaceAllStringFunc(src, func(part string) string {
+		prefix := "<"
+		if strings.HasPrefix(part, "</") {
+			prefix = "</"
+		}
+		name := strings.TrimLeft(part[len(prefix):], " \t\r\n")
+		if !checkSVGTags.MatchString(name) && name != "use" && name != "style" {
+			return part
+		}
+		return prefix + name
+	})
 }
 
 var svgDrawingComment = regexp.MustCompile(`(?s)<!--.*?-->`)

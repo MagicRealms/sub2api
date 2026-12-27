@@ -21,10 +21,24 @@ type blindCheck struct {
 	ordering                   behaviorOrder
 }
 
-func makeCheckPrompt(kind string, cfg ModelCheckSettings) (string, blindCheck, int) {
-	if kind == svgKind {
-		return cfg.SVGPrompt + "\nReply with one complete SVG document only. Include xmlns=\"http://www.w3.org/2000/svg\" and viewBox=\"0 0 400 300\". Use inline presentation attributes and native animate, animateTransform or animateMotion with explicit durations like 1.5s and repeatCount=\"indefinite\". For each wheel put the spokes and rim in a g with a child like <animateTransform attributeName=\"transform\" type=\"rotate\" from=\"0 100 210\" to=\"360 100 210\" dur=\"1.5s\" repeatCount=\"indefinite\"/> adjusted to its axle. Animate groups rather than individual parts. Only use svg, g, path, rect, circle, ellipse, line, polygon, polyline, defs, linearGradient, radialGradient, stop, clipPath and the native animations above. Keep under 250 elements and 20 animations. No comments, text nodes, patterns, masks or named timing dependencies. Draw visible shapes directly with compact geometry, smooth coordinated motion and clear silhouettes. Aim for 6–10 KiB of SVG. Prioritize a clear long beak and pouch, a balanced riding pose, aligned wheels and pedals. Use a few animated groups, short paths and a simple scrolling background. No CSS, scripts, event handlers, external resources, links, images, web fonts, filters, HTML, foreignObject, use, explanation or code fence.", blindCheck{}, cfg.SVGTokens
+const drawingInstructions = "\nReply with one complete SVG document only. Include xmlns=\"http://www.w3.org/2000/svg\" and viewBox=\"0 0 400 300\". Use inline presentation attributes and native animate, animateTransform or animateMotion with explicit durations like 1.5s and repeatCount=\"indefinite\". For each wheel put the spokes and rim in a g with a child like <animateTransform attributeName=\"transform\" type=\"rotate\" from=\"0 100 210\" to=\"360 100 210\" dur=\"1.5s\" repeatCount=\"indefinite\"/> adjusted to its axle. Animate groups rather than individual parts. Only use svg, g, path, rect, circle, ellipse, line, polygon, polyline, defs, linearGradient, radialGradient, stop, clipPath and the native animations above. Keep under 250 elements and 20 animations. No comments, text nodes, patterns, masks or named timing dependencies. Draw visible shapes directly with compact geometry, smooth coordinated motion and clear silhouettes. Aim for 6–10 KiB of SVG. Prioritize a clear long beak and pouch, a balanced riding pose, aligned wheels and pedals. Use a few animated groups, short paths and a simple scrolling background. No CSS, scripts, event handlers, external resources, links, images, web fonts, filters, HTML, foreignObject, use, explanation or code fence."
+
+// A shared reasoning/output budget can leave no room for the drawing. Keep
+// these instructions in the quote path so preview and execution agree.
+const compactDrawingInstructions = `
+Return a single compact SVG only. Start writing the SVG immediately. Use a simple side view, flat colors and approximate coordinates. No simulation, math derivations or elaborate scenery. Fit the entire drawing in 3000–3800 bytes, about 35 shapes. Finish the pelican and the bicycle before any decoration.
+Use <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300">. Draw with g, path, circle, ellipse, rect and line. Make the spokes rotate around each hub. Move the legs with the pedals, flap a wing and slide the road using just a few animateTransform elements with attributeName="transform", dur="2s" and repeatCount="indefinite". Use short paths and inline colors. Use only this SVG subset. No scripts, links, CSS, resources, comments, text or markdown. Close all tags and end with </svg>.`
+
+func animationPrompt(platform string, cfg ModelCheckSettings) string {
+	switch platform {
+	case PlatformMiniMax, PlatformGemini:
+		return cfg.SVGPrompt + compactDrawingInstructions
+	default:
+		return cfg.SVGPrompt + drawingInstructions
 	}
+}
+
+func makeFingerprintPrompt(cfg ModelCheckSettings) (string, blindCheck, int) {
 	a, b, c := 11+rand.IntN(89), 11+rand.IntN(89), 11+rand.IntN(89)
 	code := fmt.Sprintf("%08d", rand.IntN(100000000))
 	start := rand.IntN(3)
@@ -213,21 +227,16 @@ func readCheckSample(body io.Reader, t ModelCheckTarget, c blindCheck) (s CheckS
 }
 
 func checkSVGText(text string, s CheckSample) (CheckSample, string) {
-	var art string
-	first, last := strings.Index(text, "<svg"), strings.LastIndex(text, "</svg>")
-	switch {
-	case first < 0:
-		s.Reason = "missingSVG"
-	case last <= first:
-		s.Reason = "truncated"
-	case last+6-first > maxAnimationBytes:
-		s.Reason = "tooLarge"
-	default:
-		art, s.PreviewIssue = prepareAnimation(text[first : last+6])
-		s.Valid = art != ""
-		if !s.Valid {
-			s.Reason = "previewBlocked"
-		}
+	doc, reason := animationDocument(text)
+	if reason != "" {
+		s.Reason = reason
+		return s, ""
+	}
+	art, issue := prepareAnimation(doc)
+	s.PreviewIssue = issue
+	s.Valid = art != ""
+	if !s.Valid {
+		s.Reason = "previewBlocked"
 	}
 	return s, art
 }

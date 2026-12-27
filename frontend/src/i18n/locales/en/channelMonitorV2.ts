@@ -34,6 +34,8 @@ export default {
       shared: 'Public reports',
       history: 'Latest six in seven days',
       publicAnimations: 'Public animations',
+      prioritizeOutput: 'Prioritize animation output',
+      prioritizeHint: 'Request less reasoning to leave more room for the SVG.',
       animationSharing: 'Successful animations are shared anonymously with everyone who can view this channel. Replays are free. Only you see your key and charges.',
       anonymous: 'Each request includes 4 blind tasks and 12 preference questions. Shared reports omit accounts, keys and individual choices.',
       keyTitle: 'Billing key',
