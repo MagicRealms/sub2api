@@ -190,7 +190,7 @@ func (s *ChannelMonitorV2Service) checkOnce(ctx context.Context, user int64, ip 
 		}
 		return
 	}
-	defer res.Body.Close()
+	defer func() { _ = res.Body.Close() }()
 	if res.StatusCode < 200 || res.StatusCode >= 300 {
 		sample.Reason = "rejected"
 		sample.HTTP = res.StatusCode

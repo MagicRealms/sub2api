@@ -142,6 +142,32 @@ describe('Model check dialog', () => {
     dialog.unmount()
   })
 
+  it('distinguishes a missing public answer from a parsed answer with a formatting difference', async () => {
+    api.history.mockResolvedValue({
+      ...data,
+      shared: [
+        {
+          ...job,
+          kind: 'fingerprint',
+          status: 'limited',
+          valid: 1,
+          samples: [
+            { valid: true, format: false },
+            { valid: false, format: false }
+          ],
+          evidence: [{ dimension: 'feature', verdict: 'unknown' }]
+        }
+      ]
+    })
+    const dialog = render('fingerprint')
+    await flushPromises()
+    const rows = dialog.findAll('.response-lines .line')
+    expect(rows[0].text()).toContain('已解析，格式有差异')
+    expect(rows[1].text()).toContain('无法判断')
+    expect(dialog.find('.receipt').exists()).toBe(false)
+    dialog.unmount()
+  })
+
   it('shows local processing failures and a confirmed waiver without loading the SVG', async () => {
     api.history.mockResolvedValue({
       ...data,

@@ -1,11 +1,16 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import type { CheckReport } from '@/api/modelChecks'
+import type { CheckReport, CheckSample } from '@/api/modelChecks'
 
 const props = defineProps<{ report: CheckReport; admin: boolean }>()
 const { t } = useI18n()
 const label = (key: string) => t('channelMonitorV2.checks.' + key)
+function responseLabel(sample: CheckSample) {
+  if (sample.reason) return label(sample.reason)
+  if (!sample.valid) return label('unknown')
+  return label(sample.format ? 'valid' : 'normalized')
+}
 const questions = ['checksum', 'arithmetic', 'reverse', 'phrase']
 const samples = computed(() => props.report.samples ?? [])
 const families = computed(() => [
@@ -94,7 +99,7 @@ const correct = computed(() =>
             <div v-for="(sample, n) in samples" :key="n" class="line">
               <small>#{{ n + 1 }}</small>
               <span :class="{ notice: sample.reason }"
-                >{{ label(sample.reason || (sample.format ? 'valid' : 'normalized')) }}
+                >{{ responseLabel(sample) }}
                 <template v-if="sample.http"> · HTTP {{ sample.http }}</template>
               </span>
               <small v-if="sample.duration_ms != null">{{ (sample.duration_ms / 1000).toFixed(1) }}s</small>

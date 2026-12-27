@@ -93,7 +93,7 @@ func (e *checkEnvelope) extract(s *CheckSample) string {
 		for _, p := range parts {
 			switch p.Type {
 			case "", "text", "output_text":
-				out.WriteString(p.Text)
+				_, _ = out.WriteString(p.Text)
 			case "refusal":
 				s.Reason = "refused"
 			}
@@ -113,7 +113,7 @@ func (e *checkEnvelope) extract(s *CheckSample) string {
 		}
 		if strings.TrimSpace(e.OutputText) != "" {
 			out.Reset()
-			out.WriteString(e.OutputText)
+			_, _ = out.WriteString(e.OutputText)
 		}
 	case len(e.Choices) > 0:
 		s.Protocol = "Chat"
@@ -126,7 +126,7 @@ func (e *checkEnvelope) extract(s *CheckSample) string {
 		}
 		var value string
 		if json.Unmarshal(choice.Message.Content, &value) == nil {
-			out.WriteString(value)
+			_, _ = out.WriteString(value)
 		} else {
 			var parts []checkPart
 			if json.Unmarshal(choice.Message.Content, &parts) == nil {
@@ -215,11 +215,12 @@ func (s *CheckSample) grade(text string, c blindCheck) {
 			}
 		}
 		verdict := "miss"
-		if answer == "" {
+		switch answer {
+		case "":
 			s.Valid = false
 			s.Format = false
 			verdict = "unknown"
-		} else if answer == want {
+		case want:
 			verdict = "pass"
 		}
 		s.Blind = append(s.Blind, verdict)
