@@ -21,7 +21,6 @@ export default {
       pass: 'Match',
       miss: 'Difference',
       unknown: 'Unknown',
-      method: 'Follows the A6-style three-valid-answer fingerprint flow and compares blind questions, model echo and response features. Aliases may affect labels. This is a comparison, not proof of identity.',
       free: 'Switching, refreshing, viewing history and replaying are free.',
       noResult: 'No checks yet',
       mine: 'My checks',
