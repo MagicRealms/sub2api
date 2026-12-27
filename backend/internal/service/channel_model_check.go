@@ -1,13 +1,11 @@
 package service
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"math"
-	"net/http"
 	"regexp"
 	"slices"
 	"strconv"
@@ -41,8 +39,8 @@ type ModelCheckStore interface {
 	GetMany(context.Context, []string) (map[string]string, error)
 	List(context.Context, string, int64, int64) ([]string, error)
 	Put(context.Context, string, string, time.Duration) error
-	Claim(context.Context, string, string, string, int) (int, error)
-	SaveReport(context.Context, string, []byte, string, []byte, string, string, time.Duration) error
+	Claim(context.Context, string, string, string, int, string, string) (int, error)
+	SaveReport(context.Context, string, []byte, string, []byte, string, string, time.Duration, string, string) error
 }
 
 type modelChecks struct {
@@ -52,27 +50,28 @@ type modelChecks struct {
 }
 
 type ModelCheckSettings struct {
-	Enabled            bool   `json:"enabled"`
-	FingerprintEnabled bool   `json:"fingerprint_enabled"`
-	SVGEnabled         bool   `json:"svg_enabled"`
-	FingerprintPrompt  string `json:"fingerprint_prompt"`
-	SVGPrompt          string `json:"svg_prompt"`
-	FingerprintTokens  int    `json:"fingerprint_tokens"`
-	SVGTokens          int    `json:"svg_tokens"`
-	Cooldown           int    `json:"cooldown"`
-	ReasoningEffort    string `json:"reasoning_effort"`
+	References         []CheckReference `json:"references,omitempty"`
+	Enabled            bool             `json:"enabled"`
+	FingerprintEnabled bool             `json:"fingerprint_enabled"`
+	SVGEnabled         bool             `json:"svg_enabled"`
+	FingerprintPrompt  string           `json:"fingerprint_prompt"`
+	SVGPrompt          string           `json:"svg_prompt"`
+	FingerprintTokens  int              `json:"fingerprint_tokens"`
+	SVGTokens          int              `json:"svg_tokens"`
+	Cooldown           int              `json:"cooldown"`
+	ReasoningEffort    string           `json:"reasoning_effort"`
 }
 
 func DefaultModelCheckSettings() ModelCheckSettings {
 	return ModelCheckSettings{
-		Enabled: true, FingerprintEnabled: true, SVGEnabled: true, Cooldown: 20, FingerprintTokens: 2048, SVGTokens: 16384,
+		Enabled: true, FingerprintEnabled: true, SVGEnabled: true, Cooldown: 20, FingerprintTokens: 2048, SVGTokens: 32000,
 		ReasoningEffort:   "max",
 		FingerprintPrompt: "Perform a model fingerprint check. Reply with one JSON object only. Do not call tools, add explanations, or change the requested fields.",
-		SVGPrompt:         "Generate an SVG of a pelican riding a bicycle. Reply with the SVG code only."}
+		SVGPrompt:         "Generate an animated SVG of a pelican riding a bicycle. The wheels should rotate, the pedals and the pelican's legs should turn together with the crank, the wings should flap gently, and the road or background should move to show the bicycle travelling forward. Use a 400x300 viewBox and make the animation loop smoothly."}
 }
 func (cfg ModelCheckSettings) valid() bool {
 	effort := NormalizeMaxReasoningEffort(cfg.ReasoningEffort)
-	return cfg.Cooldown >= 5 && cfg.Cooldown <= 3600 && cfg.FingerprintTokens >= 128 && cfg.FingerprintTokens <= 2048 && cfg.SVGTokens >= 1024 && cfg.SVGTokens <= 16384 && strings.TrimSpace(cfg.FingerprintPrompt) != "" && strings.TrimSpace(cfg.SVGPrompt) != "" && len([]rune(cfg.FingerprintPrompt)) <= 1500 && len([]rune(cfg.SVGPrompt)) <= 3000 && effort != ""
+	return validCheckReferences(cfg.References) && cfg.Cooldown >= 5 && cfg.Cooldown <= 3600 && cfg.FingerprintTokens >= 128 && cfg.FingerprintTokens <= 4096 && cfg.SVGTokens >= 1024 && cfg.SVGTokens <= 32000 && strings.TrimSpace(cfg.FingerprintPrompt) != "" && strings.TrimSpace(cfg.SVGPrompt) != "" && len([]rune(cfg.FingerprintPrompt)) <= 1500 && len([]rune(cfg.SVGPrompt)) <= 3000 && effort != ""
 }
 func (cfg ModelCheckSettings) permits(kind string) bool {
 	return cfg.Enabled && ((kind == fingerprintKind && cfg.FingerprintEnabled) || (kind == svgKind && cfg.SVGEnabled))
@@ -94,6 +93,12 @@ func (s *ChannelMonitorV2Service) CheckSettings(ctx context.Context) (ModelCheck
 	if v := m[modelCheckSetting]; v != "" {
 		if json.Unmarshal([]byte(v), &cfg) != nil {
 			return cfg, errCheckUnavailable
+		}
+	}
+	if cfg.SVGPrompt == "Generate an SVG of a pelican riding a bicycle. Reply with the SVG code only." {
+		cfg.SVGPrompt = legacy.SVGPrompt
+		if cfg.SVGTokens == 16384 {
+			cfg.SVGTokens = legacy.SVGTokens
 		}
 	}
 	if strings.Contains(cfg.SVGPrompt, "请绘制一只鹈鹕") {
@@ -141,19 +146,27 @@ type CheckEvidence struct {
 type ModelCheckReport struct {
 	ID string `json:"id"`
 	ModelCheckTarget
-	Status   string          `json:"status"`
-	At       time.Time       `json:"at"`
-	Duration int64           `json:"duration_ms"`
-	Evidence []CheckEvidence `json:"evidence,omitempty"`
-	SVG      string          `json:"svg,omitempty"`
-	KeyID    int64           `json:"-"`
-	Attempts int             `json:"attempts,omitempty"`
+	Status          string           `json:"status"`
+	At              time.Time        `json:"at"`
+	Duration        int64            `json:"duration_ms"`
+	Evidence        []CheckEvidence  `json:"evidence,omitempty"`
+	SVG             string           `json:"svg,omitempty"`
+	KeyID           int64            `json:"-"`
+	Attempts        int              `json:"attempts,omitempty"`
+	Valid           int              `json:"valid"`
+	Samples         []CheckSample    `json:"samples,omitempty"`
+	Reason          string           `json:"reason,omitempty"`
+	Candidates      []CheckCandidate `json:"candidates,omitempty"`
+	Reference       string           `json:"reference,omitempty"`
+	RequestedEffort string           `json:"requested_effort,omitempty"`
+	runningData     string
 }
 type CheckKeyOption struct {
 	ID   int64  `json:"id"`
 	Name string `json:"name"`
 }
 type ModelCheckHistory struct {
+	Pending  *ModelCheckReport  `json:"pending,omitempty"`
 	Keys     []CheckKeyOption   `json:"keys"`
 	Mine     []ModelCheckReport `json:"mine"`
 	Shared   []ModelCheckReport `json:"shared"`
@@ -162,6 +175,8 @@ type ModelCheckHistory struct {
 	Cooldown int                `json:"cooldown"`
 }
 type ModelCheckQuote struct {
+	Requests     int       `json:"requests"`
+	Effort       string    `json:"effort"`
 	ID           string    `json:"id"`
 	Estimate     float64   `json:"estimate"`
 	Balance      float64   `json:"balance"`
@@ -291,6 +306,10 @@ func (s *ChannelMonitorV2Service) CheckHistory(ctx context.Context, user int64, 
 			out.Reason = "key"
 		}
 	}
+	out.Pending, err = s.checks.pending(ctx, user, target)
+	if err != nil {
+		return nil, err
+	}
 	for _, list := range []struct {
 		key  string
 		dest *[]ModelCheckReport
@@ -367,6 +386,8 @@ func (s *ChannelMonitorV2Service) planCheck(ctx context.Context, user int64, inp
 	// Conservative input allowance. A quote is an estimate, never a second debit.
 	plan.quote.InputTokens = (64 + ((len(plan.prompt)+127)/128)*128) * plan.requests
 	plan.quote.Balance = key.User.Balance
+	plan.quote.Requests = plan.requests
+	plan.quote.Effort = NormalizeMaxReasoningEffort(cfg.ReasoningEffort)
 	resolver := s.checks.prices
 	if resolver == nil || resolver.billingService == nil {
 		return nil, errCheckUnavailable
@@ -408,8 +429,8 @@ func (s *ChannelMonitorV2Service) CheckQuote(ctx context.Context, user int64, in
 
 // The store performs this check atomically so duplicate confirmations cannot
 // consume the same quote or bypass the per-user cooldown.
-func (m *modelChecks) claim(ctx context.Context, user int64, id, version string, cooldown int) error {
-	n, err := m.store.Claim(ctx, checkTicket(user, id), fmt.Sprintf("%scooldown:%d", checkPrefix, user), version, cooldown)
+func (m *modelChecks) claim(ctx context.Context, user int64, id, version string, cooldown int, activeKey, activeData string) error {
+	n, err := m.store.Claim(ctx, checkTicket(user, id), fmt.Sprintf("%scooldown:%d", checkPrefix, user), version, cooldown, activeKey, activeData)
 	if err != nil {
 		return errCheckUnavailable
 	}
@@ -420,89 +441,6 @@ func (m *modelChecks) claim(ctx context.Context, user int64, id, version string,
 		return errCheckChanged
 	}
 	return nil
-}
-
-func (s *ChannelMonitorV2Service) RunModelCheck(ctx context.Context, user int64, ip string, input ModelCheckInput) (*ModelCheckReport, error) {
-	if _, err := uuid.Parse(input.QuoteID); err != nil || !input.Confirm {
-		return nil, errCheckChanged
-	}
-	p, err := s.planCheck(ctx, user, input)
-	if err != nil {
-		return nil, err
-	}
-	if err = s.checks.claim(ctx, user, input.QuoteID, p.version(input), p.config.Cooldown); err != nil {
-		return nil, err
-	}
-	// The gateway is the sole billing authority. The three fingerprint calls are
-	// the bounded A6-style flow. SVG gets the longer five-minute window because
-	// animation generation is materially slower than text checks.
-	timeout := 155 * time.Second
-	if input.Kind == svgKind {
-		timeout = 5 * time.Minute
-	}
-	run, cancel := context.WithTimeout(context.WithoutCancel(ctx), timeout)
-	defer cancel()
-	started := time.Now()
-	report := &ModelCheckReport{ID: uuid.NewString(), ModelCheckTarget: input.ModelCheckTarget, Status: "failed", KeyID: input.KeyID, Attempts: p.requests}
-	var evidence [][]CheckEvidence
-	for attempt := 0; attempt < p.requests; attempt++ {
-		body, path := modelCheckRequest(p, input)
-		req, requestErr := http.NewRequestWithContext(run, http.MethodPost, "http://localhost"+path, bytes.NewReader(body))
-		if requestErr != nil {
-			return nil, errCheckUnavailable
-		}
-		res, requestErr := s.probe.localProbeRequest(req, input.KeyID, input.GroupID, &paidProbe{user, p.key.Key, ip})
-		if requestErr != nil || res == nil {
-			continue
-		}
-		if res.StatusCode >= 200 && res.StatusCode < 300 {
-			attemptReport := &ModelCheckReport{ModelCheckTarget: input.ModelCheckTarget, Status: "failed"}
-			attemptReport.evaluate(res.Body, p.challenge)
-			_ = res.Body.Close()
-			if len(attemptReport.Evidence) > 0 {
-				evidence = append(evidence, attemptReport.Evidence)
-			}
-			if attemptReport.SVG != "" && report.SVG == "" {
-				report.SVG = attemptReport.SVG
-			}
-		} else {
-			_ = res.Body.Close()
-		}
-	}
-	if input.Kind == svgKind {
-		if report.SVG != "" {
-			report.Status = "ready"
-		} else {
-			report.Status = "incomplete"
-		}
-	} else {
-		report.Evidence = mergeCheckEvidence(evidence)
-		valid := len(evidence)
-		allPass := len(report.Evidence) == 5
-		for _, item := range report.Evidence {
-			if item.Verdict != "pass" {
-				allPass = false
-				break
-			}
-		}
-		switch {
-		case valid < p.requests || len(report.Evidence) != 5:
-			report.Status = "limited"
-		case allPass:
-			report.Status = "matched"
-		default:
-			report.Status = "different"
-		}
-	}
-	report.At = time.Now().UTC()
-	report.Duration = time.Since(started).Milliseconds()
-	save, done := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
-	defer done()
-	reportSaved := s.checks.save(save, user, *report)
-	if reportSaved != nil {
-		report.ID = ""
-	}
-	return report, nil
 }
 
 func modelCheckRequest(p *checkPlan, input ModelCheckInput) ([]byte, string) {
@@ -537,55 +475,19 @@ func modelCheckRequest(p *checkPlan, input ModelCheckInput) ([]byte, string) {
 	return body, "/v1/chat/completions"
 }
 
-func mergeCheckEvidence(attempts [][]CheckEvidence) []CheckEvidence {
-	if len(attempts) == 0 {
-		return nil
-	}
-	counts := make([]map[string]int, 5)
-	dimensions := make([]string, 5)
-	for i := range counts {
-		counts[i] = map[string]int{}
-	}
-	for _, evidence := range attempts {
-		for i, item := range evidence {
-			if i >= len(counts) {
-				break
-			}
-			if dimensions[i] == "" {
-				dimensions[i] = item.Dimension
-			}
-			counts[i][item.Verdict]++
-		}
-	}
-	result := make([]CheckEvidence, 0, 5)
-	for i, values := range counts {
-		if dimensions[i] == "" {
-			continue
-		}
-		verdict := "unknown"
-		best := 0
-		for _, candidate := range []string{"pass", "miss", "unknown"} {
-			if values[candidate] > best {
-				best = values[candidate]
-				verdict = candidate
-			}
-		}
-		result = append(result, CheckEvidence{Dimension: dimensions[i], Verdict: verdict})
-	}
-	return result
-}
-
 func (m *modelChecks) save(ctx context.Context, user int64, r ModelCheckReport) error {
 	privateData, err := json.Marshal(r)
 	if err != nil {
 		return err
 	}
 	sharedKey, sharedData, latestKey := "", []byte(nil), ""
-	if r.Kind == fingerprintKind && r.Status != "failed" && r.Status != "incomplete" {
-		shared := r
+	if r.Kind == fingerprintKind && r.Valid > 0 && (r.Status == "matched" || r.Status == "limited" || r.Status == "different") {
+		shared := ModelCheckReport{ModelCheckTarget: r.ModelCheckTarget, Status: r.Status, At: r.At, Duration: r.Duration, Evidence: r.Evidence, Attempts: r.Attempts, Valid: r.Valid, Candidates: r.Candidates}
+		for _, sample := range r.Samples {
+			shared.Samples = append(shared.Samples, CheckSample{Valid: sample.Valid, Echo: sample.Echo, Family: sample.Family, Blind: sample.Blind, Format: sample.Format, Protocol: sample.Protocol})
+		}
 		// Never share an SVG, raw reply, prompt, API key, account or user identifier.
 		shared.ID = uuid.NewString()
-		shared.SVG = ""
 		sharedData, err = json.Marshal(shared)
 		if err != nil {
 			return err
@@ -593,5 +495,5 @@ func (m *modelChecks) save(ctx context.Context, user int64, r ModelCheckReport) 
 		sharedKey = r.shared()
 		latestKey = checkPrefix + "latest:" + checkPair(r.GroupID, r.Model)
 	}
-	return m.store.SaveReport(ctx, r.mine(user), privateData, sharedKey, sharedData, latestKey, r.Status, checkTTL)
+	return m.store.SaveReport(ctx, r.mine(user), privateData, sharedKey, sharedData, latestKey, r.Status, checkTTL, r.active(user), r.runningData)
 }

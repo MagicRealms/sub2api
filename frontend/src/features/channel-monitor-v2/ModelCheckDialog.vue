@@ -13,6 +13,7 @@ import {
 } from '@/api/modelChecks'
 import { useAuthStore } from '@/stores/auth'
 import { extractApiErrorMessage } from '@/utils/apiError'
+import CheckEvidencePanel from './CheckEvidencePanel.vue'
 import type { MarketRow } from './market'
 
 const props = defineProps<{ row: MarketRow; initial: CheckKind }>()
@@ -31,13 +32,30 @@ const shared = ref(false)
 const records = computed(() => (shared.value ? data.value?.shared : data.value?.mine) ?? [])
 const loading = ref(false)
 const quoting = ref(false)
-const running = ref(false)
+const submitting = ref(false)
+const pending = ref<CheckReport>()
+const running = computed(() => submitting.value || !!pending.value)
+const elapsed = ref(0)
+const charges = computed(() => report.value?.samples?.flatMap((s) => s.charges ?? []) ?? [])
+const confirmed = computed(
+  () =>
+    charges.value.length > 0 &&
+    charges.value.every((c) => c.state !== 'unconfirmed') &&
+    report.value?.samples?.every((s) => s.charges?.length)
+)
+const totalCost = computed(() => charges.value.reduce((sum, c) => sum + c.cost, 0))
+const totalInput = computed(() => charges.value.reduce((sum, c) => sum + c.input_tokens, 0))
+const totalOutput = computed(() => charges.value.reduce((sum, c) => sum + c.output_tokens, 0))
+const effort = computed(() =>
+  [...new Set(charges.value.flatMap((c) => (c.effort ? [c.effort] : [])))].join(' / ')
+)
 const error = ref('')
 const playback = ref(0)
 const image = computed(() =>
   report.value?.svg ? 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(report.value.svg) : ''
 )
-const money = (value: number) => '$' + value.toFixed(value >= 0.00001 ? 6 : 9)
+const money = (value: number) =>
+  '$' + (value === 0 ? '0.00' : value.toFixed(9).replace(/0+$/, '').replace(/\.$/, ''))
 function stamp(date: string) {
   return new Date(date).toLocaleString(locale.value, {
     month: '2-digit',
@@ -55,11 +73,77 @@ function cancelQuote() {
   quote.value = undefined
   clearTimeout(timer)
 }
+let pollTimer: ReturnType<typeof setTimeout> | undefined
+let clock: ReturnType<typeof setInterval> | undefined
+function stopPolling() {
+  clearTimeout(pollTimer)
+  clearInterval(clock)
+  pending.value = undefined
+}
 function close() {
-  if (!running.value) emit('close')
+  if (!submitting.value) emit('close')
+}
+function complete(result: CheckReport) {
+  stopPolling()
+  if (!data.value) return
+  error.value = result.id ? '' : label('notSaved')
+  report.value = result
+  shared.value = false
+  data.value.mine = [result, ...data.value.mine.filter((r) => r.id !== result.id)].slice(0, 6)
+  if (result.kind === 'fingerprint' && result.evidence && result.valid !== 0) {
+    emit('completed', result)
+    // Only the server can project a private report to a public summary.
+    const active = reader
+    if (active)
+      void modelChecks
+        .history(target.value, active.signal)
+        .then((next) => {
+          if (!active.signal.aborted && data.value) data.value.shared = next.shared
+        })
+        .catch(() => undefined)
+  }
+  void auth.refreshUser().catch(() => undefined)
+}
+function track(job: CheckReport) {
+  stopPolling()
+  const active = reader
+  if (!active || active.signal.aborted) return
+  pending.value = job
+  const start = Date.parse(job.at)
+  const tick = () => {
+    elapsed.value = Math.max(0, Math.floor((Date.now() - start) / 1000))
+  }
+  tick()
+  clock = setInterval(tick, 1000)
+  let failures = 0
+  const poll = async () => {
+    if (active.signal.aborted || pending.value?.id !== job.id) return
+    try {
+      const next = await modelChecks.job(target.value, job.id, active.signal)
+      if (active.signal.aborted || pending.value?.id !== job.id) return
+      if (next.status !== 'running') {
+        complete(next)
+        return
+      }
+      failures = 0
+      error.value = ''
+    } catch (e) {
+      if (active.signal.aborted) return
+      const status = (e as { status?: number }).status ?? 0
+      if ([401, 403, 404].includes(status) || ++failures >= 5) {
+        stopPolling()
+        error.value = label('timeout')
+        return
+      }
+      error.value = label('reconnecting')
+    }
+    pollTimer = setTimeout(poll, failures ? 6000 : 3000)
+  }
+  pollTimer = setTimeout(poll, 1500)
 }
 async function read() {
-  if (running.value || quoting.value) return
+  if (submitting.value || quoting.value) return
+  stopPolling()
   reader?.abort()
   const active = new AbortController()
   reader = active
@@ -73,6 +157,7 @@ async function read() {
     if (!next.keys.some((k) => k.id === keyId.value)) keyId.value = next.keys[0]?.id
     shared.value = tab.value === 'fingerprint' && !next.mine.length && next.shared.length > 0
     report.value = records.value[0]
+    if (next.pending && !next.mine.some((r) => r.id === next.pending?.id)) track(next.pending)
   } catch {
     if (!active.signal.aborted) error.value = label('noCharge')
   } finally {
@@ -80,7 +165,7 @@ async function read() {
   }
 }
 watch(
-  tab,
+  target,
   () => {
     data.value = undefined
     report.value = undefined
@@ -92,6 +177,7 @@ watch(
 watch(keyId, cancelQuote)
 onBeforeUnmount(() => {
   closed = true
+  stopPolling()
   reader?.abort()
   cancelQuote()
 })
@@ -114,26 +200,23 @@ async function confirm() {
   if (!quote.value || running.value || !keyId.value || !data.value?.enabled) return
   const ticket = quote.value.id
   cancelQuote()
-  running.value = true
+  submitting.value = true
+  const active = reader
   error.value = ''
   try {
     const result = await modelChecks.run(target.value, keyId.value, ticket)
-    if (closed) return
-    report.value = result
-    shared.value = false
-    if (!result.id) error.value = label('notSaved')
-    data.value.mine = [result, ...data.value.mine].slice(0, 6)
-    if (tab.value === 'fingerprint' && result.evidence) {
-      data.value.shared = [result, ...data.value.shared].slice(0, 6)
-      emit('completed', result)
+    if (closed || active?.signal.aborted) return
+    if (result.status === 'running') {
+      track(result)
+    } else {
+      complete(result)
     }
-    void auth.refreshUser().catch(() => undefined)
   } catch (e) {
     const status = (e as { status?: number }).status ?? 0
     error.value =
       status >= 400 && status < 500 ? extractApiErrorMessage(e, label('timeout')) : label('timeout')
   } finally {
-    running.value = false
+    submitting.value = false
   }
 }
 function history(next: boolean) {
@@ -147,8 +230,8 @@ function history(next: boolean) {
     show
     width="extra-wide"
     :title="label('title')"
-    :show-close-button="!running"
-    :close-on-escape="!running"
+    :show-close-button="!submitting"
+    :close-on-escape="!submitting"
     @close="close"
   >
     <div class="market-theme checks" data-testid="model-check">
@@ -165,7 +248,7 @@ function history(next: boolean) {
           v-for="type in tabs"
           :key="type"
           type="button"
-          :disabled="running || quoting"
+          :disabled="submitting || quoting"
           :aria-pressed="type === tab"
           @click="tab = type"
         >
@@ -177,7 +260,7 @@ function history(next: boolean) {
           type="button"
           class="ml-auto"
           :aria-label="t('common.refresh')"
-          :disabled="loading || running || quoting"
+          :disabled="loading || submitting || quoting"
           @click="read"
         >
           <Icon name="refresh" size="sm" :class="{ 'animate-spin': loading }" />
@@ -187,10 +270,16 @@ function history(next: boolean) {
         <section class="pane evidence">
           <div class="flex flex-wrap items-center gap-2">
             <b>{{ label(tab === 'fingerprint' ? 'details' : 'animation') }}</b>
-            <span v-if="report" class="tag" :data-result="report.status">{{ label(report.status) }}</span>
+            <span v-if="report && !running" class="tag" :data-result="report.status">{{
+              label(report.status)
+            }}</span>
           </div>
           <div v-if="running" class="empty-state" role="status">
-            <Icon name="refresh" class="animate-spin" size="lg" />{{ label('running') }}
+            <Icon name="refresh" class="animate-spin text-sky-500" size="lg" />
+            <strong
+              >{{ label('running') }} <span v-if="pending">{{ elapsed }}s</span></strong
+            >
+            <span v-if="pending" class="text-center px-4 text-xs">{{ label('background') }}</span>
           </div>
           <div v-else-if="!report" class="empty-state">
             <Icon :name="tab === 'fingerprint' ? 'shield' : 'eye'" size="xl" />
@@ -199,14 +288,11 @@ function history(next: boolean) {
           <template v-else>
             <div class="muted flex flex-wrap gap-2">
               {{ stamp(report.at) }} · {{ (report.duration_ms / 1000).toFixed(1) }}s
+              <span v-if="report.requested_effort"
+                >· {{ label('reasoning') }} {{ report.requested_effort }}</span
+              >
             </div>
-            <div v-if="report.evidence" class="signals">
-              <div v-for="(signal, i) in report.evidence" :key="signal.dimension">
-                <small>{{ String(i + 1).padStart(2, '0') }}</small>
-                {{ label(signal.dimension) }}
-                <span class="tag ml-auto" :data-result="signal.verdict">{{ label(signal.verdict) }}</span>
-              </div>
-            </div>
+            <CheckEvidencePanel v-if="report.evidence" :report="report" :admin="auth.isAdmin && !shared" />
             <template v-else-if="image">
               <img :key="playback" class="art" :src="image" :alt="label('animation')" />
               <button
@@ -218,7 +304,31 @@ function history(next: boolean) {
                 <Icon name="refresh" size="sm" />{{ label('replay') }}
               </button>
             </template>
-            <p v-else class="caution">{{ label('checkFailed') }}</p>
+            <p v-else class="caution">
+              {{ label(report.reason || 'checkFailed') }}
+              <span v-if="report.samples?.[0]?.http"> · HTTP {{ report.samples[0].http }}</span>
+            </p>
+            <details v-if="!shared && report.samples?.length" class="receipt">
+              <summary>
+                {{ label('actual') }} <b>{{ confirmed ? money(totalCost) : label('unconfirmed') }}</b>
+                <span v-if="charges.length" class="muted">
+                  · {{ label('inputOutput') }} {{ totalInput }} / {{ totalOutput }} Token</span
+                >
+                <span v-if="effort"> · {{ effort }}</span>
+              </summary>
+              <div v-for="(sample, i) in report.samples" :key="i">
+                <strong>#{{ i + 1 }} · {{ ((sample.duration_ms ?? 0) / 1000).toFixed(1) }}s</strong>
+                <div v-if="!sample.charges?.length">{{ label('unconfirmed') }}</div>
+                <div v-for="charge in sample.charges" :key="charge.request_id">
+                  {{ label(charge.state) }} {{ charge.state === 'unconfirmed' ? '' : money(charge.cost) }} ·
+                  {{ charge.input_tokens }} / {{ charge.output_tokens }} Token {{ charge.effort }}
+                  <code class="block select-all">{{ charge.request_id }}</code>
+                </div>
+              </div>
+            </details>
+            <div v-if="charges.some((c) => c.state === 'waived')" class="text-emerald-600 text-xs">
+              {{ label('waived') }}
+            </div>
           </template>
         </section>
         <div class="check-side">
@@ -248,6 +358,14 @@ function history(next: boolean) {
               </div>
               <template v-if="quote">
                 <div class="price" data-testid="check-quote">
+                  <div v-if="quote.requests">
+                    {{
+                      t('channelMonitorV2.checks.requestPlan', {
+                        count: quote.requests,
+                        effort: quote.effort
+                      })
+                    }}
+                  </div>
                   <div>
                     {{ label('estimate') }} <b>{{ money(quote.estimate) }}</b>
                   </div>
@@ -327,7 +445,7 @@ function history(next: boolean) {
       </div>
     </div>
     <template #footer>
-      <button type="button" class="btn btn-secondary" :disabled="running" @click="close">
+      <button type="button" class="btn btn-secondary" :disabled="submitting" @click="close">
         {{ t('common.close') }}
       </button>
     </template>
@@ -343,7 +461,6 @@ function history(next: boolean) {
 .check-tabs,
 .check-tabs button,
 .history,
-.signals > div,
 .record-list button,
 .price > div {
   display: flex;
@@ -433,12 +550,10 @@ button[aria-pressed='true'],
   color: var(--blue);
   font-size: 18px;
 }
-.signals,
 .record-list {
   display: grid;
   gap: 8px;
 }
-.signals > div,
 .record-list button {
   padding: 12px;
   background: var(--wash);
@@ -446,11 +561,24 @@ button[aria-pressed='true'],
   border: 1px solid transparent;
   font-size: 13px;
 }
-.signals small {
+.receipt {
+  background: var(--wash);
+  border-radius: 10px;
+  padding: 10px 12px;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.receipt summary {
+  cursor: pointer;
+}
+.receipt > div {
+  margin-top: 8px;
+  border-top: 1px solid var(--line);
+  padding-top: 6px;
+}
+.receipt code {
   color: var(--muted);
-  font:
-    12px ui-monospace,
-    monospace;
 }
 .tag {
   display: inline-block;
@@ -490,7 +618,7 @@ button[aria-pressed='true'],
 }
 .art {
   width: 100%;
-  aspect-ratio: 16/9;
+  aspect-ratio: 4/3;
   object-fit: contain;
   background: white;
   border-radius: 10px;

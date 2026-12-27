@@ -71,7 +71,11 @@ func (h *ChannelMonitorV2Handler) checkAction(c *gin.Context, action string) {
 	var err error
 	switch action {
 	case "read":
-		data, err = h.service.CheckHistory(ctx, subject.UserID, in.ModelCheckTarget)
+		if job := c.Query("job_id"); job != "" {
+			data, err = h.service.CheckJob(ctx, subject.UserID, in.ModelCheckTarget, job)
+		} else {
+			data, err = h.service.CheckHistory(ctx, subject.UserID, in.ModelCheckTarget)
+		}
 	case "quote":
 		data, err = h.service.CheckQuote(ctx, subject.UserID, in)
 	case "run":

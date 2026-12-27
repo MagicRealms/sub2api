@@ -1,0 +1,164 @@
+import { flushPromises, mount } from '@vue/test-utils'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createI18n } from 'vue-i18n'
+import messages from '@/i18n/locales/zh/channelMonitorV2'
+import type { CheckReport } from '@/api/modelChecks'
+import type { MarketRow } from '../market'
+import ModelCheckDialog from '../ModelCheckDialog.vue'
+
+const api = vi.hoisted(() => ({ history: vi.fn(), run: vi.fn(), quote: vi.fn(), job: vi.fn() }))
+vi.mock('@/api/modelChecks', () => ({ modelChecks: api }))
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ refreshUser: async () => {}, isAdmin: false }) }))
+const row = { group_id: 6, group_name: 'Demo', model: 'gpt-test' } as MarketRow
+const job: CheckReport = {
+  ...row,
+  kind: 'svg',
+  id: 'one',
+  status: 'running',
+  at: new Date().toISOString(),
+  duration_ms: 0
+}
+const data = { enabled: true, keys: [{ id: 4, name: 'QA' }], mine: [], shared: [], cooldown: 30 }
+function render(initial: 'svg' | 'fingerprint' = 'svg') {
+  return mount(ModelCheckDialog, {
+    props: { row, initial },
+    global: {
+      plugins: [
+        createI18n({
+          legacy: false,
+          locale: 'zh',
+          messages: {
+            zh: { ...messages, common: { close: '关闭', cancel: '取消', refresh: '刷新', loading: '加载' } }
+          }
+        })
+      ],
+      stubs: {
+        BaseDialog: { template: '<div><slot/><slot name="footer"/></div>' },
+        Icon: true,
+        ModelIcon: true,
+        RouterLink: true
+      }
+    }
+  })
+}
+
+describe('Model check dialog', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    vi.resetAllMocks()
+    api.history.mockResolvedValue(data)
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('confirms once, restores an ongoing check and never resubmits on poll, reconnect or replay', async () => {
+    api.quote.mockResolvedValue({
+      id: 'ticket',
+      estimate: 0.125,
+      balance: 3,
+      input_tokens: 128,
+      output_tokens: 32000,
+      requests: 1,
+      effort: 'max'
+    })
+    api.run.mockResolvedValue(job)
+    const first = render()
+    await flushPromises()
+    await first.get('[data-testid="check-estimate"]').trigger('click')
+    await flushPromises()
+    expect(first.text()).toContain('max')
+    expect(api.run).not.toHaveBeenCalled()
+    await first.get('[data-testid="check-confirm"]').trigger('click')
+    await flushPromises()
+    expect(first.text()).toContain('后台运行')
+    first.unmount()
+    api.history.mockResolvedValue({ ...data, pending: job })
+    api.job
+      .mockRejectedValueOnce({ status: 502 })
+      .mockResolvedValueOnce(job)
+      .mockResolvedValueOnce({
+        ...job,
+        status: 'ready',
+        svg: '<svg/>',
+        samples: [{ charges: [{ state: 'settled', cost: 0.125, input_tokens: 128, output_tokens: 900 }] }]
+      })
+    const reopened = render()
+    await flushPromises()
+    await vi.advanceTimersByTimeAsync(1500)
+    expect(reopened.text()).toContain('重新连接')
+    await vi.advanceTimersByTimeAsync(9000)
+    expect(reopened.text()).toContain('$0.125')
+    await reopened.get('[data-testid="check-replay"]').trigger('click')
+    expect(api.run).toHaveBeenCalledTimes(1)
+    expect(api.job).toHaveBeenCalledTimes(3)
+    reopened.unmount()
+  })
+
+  it('renders every blind answer, keeps uncalibrated identity distinct and prevents stale tab writes', async () => {
+    const sample = {
+      valid: true,
+      echo: 'gpt-test',
+      family: 'gpt',
+      protocol: 'Responses',
+      format: true,
+      blind: ['pass', 'pass', 'miss', 'pass']
+    }
+    const record = {
+      ...job,
+      kind: 'fingerprint',
+      status: 'different',
+      valid: 3,
+      samples: [sample, sample, sample],
+      evidence: ['identity', 'family', 'blind', 'echo', 'feature'].map((dimension) => ({
+        dimension,
+        verdict: dimension === 'identity' ? 'unknown' : 'pass'
+      }))
+    }
+    api.history
+      .mockResolvedValueOnce({ ...data, pending: job })
+      .mockResolvedValueOnce({ ...data, shared: [record] })
+    let resolve!: (result: CheckReport) => void
+    api.job.mockImplementation(
+      () =>
+        new Promise((r) => {
+          resolve = r
+        })
+    )
+    const dialog = render()
+    await flushPromises()
+    await vi.advanceTimersByTimeAsync(1500)
+    await dialog.get('.check-tabs button').trigger('click')
+    await flushPromises()
+    resolve({ ...job, status: 'ready', svg: '<svg/>' })
+    await flushPromises()
+    expect(dialog.findAll('.signals > div')).toHaveLength(5)
+    expect(dialog.findAll('.questions [data-result]')).toHaveLength(12)
+    expect(dialog.text()).toContain('未校准')
+    expect(dialog.text()).toContain('9 / 12')
+    expect(dialog.find('.receipt').exists()).toBe(false)
+    expect(dialog.find('img.art').exists()).toBe(false)
+    expect(api.run).not.toHaveBeenCalled()
+    dialog.unmount()
+  })
+
+  it('shows local processing failures and a confirmed waiver without loading the SVG', async () => {
+    api.history.mockResolvedValue({
+      ...data,
+      mine: [
+        {
+          ...job,
+          status: 'incomplete',
+          reason: 'tooLarge',
+          samples: [{ charges: [{ cost: 0, state: 'waived', input_tokens: 1, output_tokens: 2 }] }]
+        }
+      ]
+    })
+    const dialog = render()
+    await flushPromises()
+    expect(dialog.text()).toContain('超出预览容量')
+    expect(dialog.text()).toContain('免扣余额')
+    expect(dialog.find('img').exists()).toBe(false)
+    dialog.unmount()
+  })
+})

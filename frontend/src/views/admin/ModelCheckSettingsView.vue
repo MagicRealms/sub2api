@@ -40,8 +40,13 @@ async function save() {
     busy.value = false
   }
 }
+function addReference() {
+  if (!form.value) return
+  form.value.references ??= []
+  if (form.value.references.length < 32) form.value.references.push({ model: '', signature: '' })
+}
 function restore() {
-  if (defaults.value) form.value = { ...defaults.value }
+  if (defaults.value) form.value = { ...defaults.value, references: form.value?.references }
 }
 onMounted(load)
 </script>
@@ -76,7 +81,10 @@ onMounted(load)
         </label>
         <div class="flex flex-wrap items-center gap-3 text-sm">
           <span>{{ label('reasoning') }}</span>
-          <strong class="rounded-lg bg-sky-50 px-3 py-1.5 font-mono text-sky-700 dark:bg-sky-950/40 dark:text-sky-300">{{ form.reasoning_effort || 'max' }}</strong>
+          <strong
+            class="rounded-lg bg-sky-50 px-3 py-1.5 font-mono text-sky-700 dark:bg-sky-950/40 dark:text-sky-300"
+            >{{ form.reasoning_effort || 'max' }}</strong
+          >
           <span class="text-xs text-gray-500 dark:text-dark-400">{{ label('reasoningHint') }}</span>
         </div>
       </section>
@@ -109,13 +117,56 @@ onMounted(load)
               class="input max-w-28"
               type="number"
               :min="kind === 'svg' ? 1024 : 128"
-              :max="kind === 'svg' ? 16384 : 2048"
+              :max="kind === 'svg' ? 32000 : 4096"
               required
               :disabled="busy"
             />
           </label>
         </section>
       </div>
+      <section class="card">
+        <div class="flex flex-wrap gap-3 items-center justify-between">
+          <h3 class="font-semibold">{{ label('references') }}</h3>
+          <button
+            type="button"
+            class="btn btn-secondary"
+            :disabled="busy || (form.references?.length ?? 0) >= 32"
+            @click="addReference"
+          >
+            {{ label('addReference') }}
+          </button>
+        </div>
+        <p>{{ label('referenceHint') }}</p>
+        <div v-for="(reference, i) in form.references" :key="i" class="flex flex-col sm:flex-row gap-2">
+          <input
+            v-model.trim="reference.model"
+            :placeholder="label('declared')"
+            :aria-label="label('declared')"
+            class="input sm:max-w-56"
+            maxlength="96"
+            required
+            :disabled="busy"
+          />
+          <input
+            v-model.trim="reference.signature"
+            :placeholder="label('referenceCode')"
+            :aria-label="label('referenceCode')"
+            class="input font-mono min-w-0 flex-1"
+            pattern="[0-9a-f]{64}"
+            maxlength="64"
+            required
+            :disabled="busy"
+          />
+          <button
+            type="button"
+            class="btn btn-secondary"
+            :disabled="busy"
+            @click="form.references?.splice(i, 1)"
+          >
+            {{ t('common.delete') }}
+          </button>
+        </div>
+      </section>
       <p>{{ label('adminHint') }}</p>
       <footer class="flex flex-wrap gap-3">
         <button class="btn btn-secondary mr-auto" type="button" :disabled="busy" @click="legacy = true">

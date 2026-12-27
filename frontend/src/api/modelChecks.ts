@@ -6,6 +6,26 @@ export interface CheckTarget {
   model: string
   kind: CheckKind
 }
+export interface CheckCharge {
+  request_id: string
+  input_tokens: number
+  output_tokens: number
+  cost: number
+  state: 'settled' | 'waived' | 'unconfirmed'
+  effort?: string
+}
+export interface CheckSample {
+  valid: boolean
+  reason?: string
+  http?: number
+  echo?: string
+  family?: string
+  protocol?: string
+  format: boolean
+  blind?: string[]
+  duration_ms?: number
+  charges?: CheckCharge[]
+}
 export interface CheckReport extends CheckTarget {
   id: string
   status: string
@@ -13,8 +33,16 @@ export interface CheckReport extends CheckTarget {
   duration_ms: number
   evidence?: { dimension: string; verdict: string }[]
   svg?: string
+  attempts?: number
+  valid?: number
+  samples?: CheckSample[]
+  candidates?: { model: string; hits: number }[]
+  reference?: string
+  requested_effort?: string
+  reason?: string
 }
 export interface CheckHistory {
+  pending?: CheckReport
   keys: { id: number; name: string }[]
   mine: CheckReport[]
   shared: CheckReport[]
@@ -24,6 +52,8 @@ export interface CheckHistory {
 }
 export interface CheckQuote {
   id: string
+  requests?: number
+  effort?: string
   estimate: number
   balance: number
   input_tokens: number
@@ -40,6 +70,7 @@ export interface CheckSettings {
   svg_tokens: number
   cooldown: number
   reasoning_effort?: string
+  references?: { model: string; signature: string }[]
 }
 const checks = '/channel-monitor-v2/checks'
 const settings = '/admin/channel-iq/checks'
@@ -47,12 +78,17 @@ export const modelChecks = {
   async history(target: CheckTarget, signal: AbortSignal) {
     return (await apiClient.get<CheckHistory>(checks, { params: target, signal })).data
   },
+  async job(target: CheckTarget, id: string, signal: AbortSignal) {
+    return (
+      await apiClient.get<CheckReport>(checks, { params: { ...target, job_id: id }, signal, timeout: 12000 })
+    ).data
+  },
   async quote(target: CheckTarget, key: number) {
     return (await apiClient.post<CheckQuote>(checks + '/quote', { ...target, key_id: key })).data
   },
   async run(target: CheckTarget, key: number, quote: string) {
     const data = { ...target, key_id: key, quote_id: quote, confirm: true }
-    return (await apiClient.post<CheckReport>(checks + '/run', data, { timeout: 310000 })).data
+    return (await apiClient.post<CheckReport>(checks + '/run', data, { timeout: 30000 })).data
   },
   async settings() {
     return (await apiClient.get<{ settings: CheckSettings; defaults: CheckSettings }>(settings)).data

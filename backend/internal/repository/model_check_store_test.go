@@ -1,0 +1,48 @@
+//go:build unit || integration
+
+package repository
+
+import (
+	"context"
+	"github.com/alicebob/miniredis/v2"
+	"github.com/redis/go-redis/v9"
+	"github.com/stretchr/testify/require"
+	"testing"
+	"time"
+)
+
+func TestModelCheckRedisExclusiveLeaseAndTerminalHistory(t *testing.T) {
+	mock := miniredis.RunT(t)
+	rdb := redis.NewClient(&redis.Options{Addr: mock.Addr()})
+	t.Cleanup(func() { _ = rdb.Close() })
+	store := NewModelCheckStore(rdb)
+	ctx := context.Background()
+	for _, ticket := range []string{"ticket-1", "ticket-2"} {
+		require.NoError(t, store.Put(ctx, ticket, "version", 2*time.Minute))
+	}
+	claim := func(ticket, job string) int {
+		n, err := store.Claim(ctx, ticket, "cooldown", "version", 10, "pending", job)
+		require.NoError(t, err)
+		return n
+	}
+	require.Equal(t, 1, claim("ticket-1", "one"))
+	require.Zero(t, claim("ticket-1", "again"))
+	mock.FastForward(time.Minute)
+	require.Equal(t, -1, claim("ticket-2", "two"))
+	finish := func(id string) {
+		require.NoError(t, store.SaveReport(ctx, "private", []byte(id), "public", []byte("summary"), "latest", "limited", time.Hour, "pending", id))
+	}
+	finish("one")
+	require.False(t, mock.Exists("pending"))
+	require.Equal(t, 1, claim("ticket-2", "two"))
+	finish("stale")
+	value, _ := mock.Get("pending")
+	require.Equal(t, "two", value)
+	finish("two")
+	require.False(t, mock.Exists("pending"))
+	list, err := store.List(ctx, "private", 0, 0)
+	require.NoError(t, err)
+	require.Equal(t, []string{"two"}, list)
+	mock.FastForward(2 * time.Hour)
+	require.Empty(t, mock.Keys())
+}

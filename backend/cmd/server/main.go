@@ -23,6 +23,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/server/drain"
 	"github.com/Wei-Shaw/sub2api/internal/server/graceful"
 	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
+	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/Wei-Shaw/sub2api/internal/setup"
 	"github.com/Wei-Shaw/sub2api/internal/web"
 
@@ -321,6 +322,7 @@ func shutdownServer(server *http.Server, cfg config.ServerConfig, sig graceful.S
 		}
 		// Wait for tracked gateway WebSockets when graceful drain or extended timeout is configured.
 		if drainDelay > 0 || cfg.ShutdownTimeoutSeconds > 5 {
+			service.WaitModelChecks(ctx)
 			if open := drain.WaitWebSocketSessions(ctx); open > 0 {
 				log.Printf("Shutdown timeout reached with %d WebSocket sessions still open", open)
 			}
@@ -366,6 +368,7 @@ func shutdownServer(server *http.Server, cfg config.ServerConfig, sig graceful.S
 	if err := server.Shutdown(ctx); err != nil {
 		log.Printf("Retiring worker forced to close HTTP connections: %v", err)
 	}
+	service.WaitModelChecks(ctx)
 	if open := drain.WaitWebSocketSessions(ctx); open > 0 {
 		log.Printf("Retiring worker drain timeout reached with %d WebSocket sessions still open", open)
 	}

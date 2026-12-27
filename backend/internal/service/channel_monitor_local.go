@@ -275,6 +275,7 @@ type paidProbe struct {
 	owner      int64
 	credential string
 	ip         string
+	svg        bool
 }
 
 func CanUsePinnedMonitorRoute(ctx context.Context, key *APIKey) bool {
@@ -330,9 +331,12 @@ func (s *ChannelMonitorService) localProbeRequest(req *http.Request, keyID, grou
 	req.Header.Set("x-goog-api-key", key.Key)
 	req.Header.Set("anthropic-version", monitorAnthropicAPIVersion)
 	response := &localMonitorResponse{header: make(http.Header)}
+	if paid != nil && paid.svg {
+		response.limit = 2 << 20
+	}
 	cfg.handler.ServeHTTP(response, req)
 	if response.overflow {
-		return nil, fmt.Errorf("local probe response exceeds limit")
+		return nil, errProbeOverflow
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -344,7 +348,10 @@ func (s *ChannelMonitorService) localProbeRequest(req *http.Request, keyID, grou
 	return &http.Response{StatusCode: status, Header: response.header, Body: io.NopCloser(bytes.NewReader(response.body.Bytes())), Request: req}, nil
 }
 
+var errProbeOverflow = fmt.Errorf("local probe response exceeds limit")
+
 type localMonitorResponse struct {
+	limit    int
 	header   http.Header
 	status   int
 	body     bytes.Buffer
@@ -361,9 +368,19 @@ func (w *localMonitorResponse) Write(p []byte) (int, error) {
 	if w.status == 0 {
 		w.status = http.StatusOK
 	}
-	if w.body.Len()+len(p) > int(monitorResponseMaxBytes) {
+	limit := w.limit
+	if limit <= 0 {
+		limit = int(monitorResponseMaxBytes)
+	}
+	if w.overflow || len(p) > limit-w.body.Len() {
 		w.overflow = true
-		return 0, fmt.Errorf("probe response limit exceeded")
+		// The paid SVG collector discards excess bytes but still lets the
+		// gateway finalize its usage. localProbeRequest reports the overflow
+		// to the checker, which then records the viewer's waiver.
+		if w.limit > 0 {
+			return len(p), nil
+		}
+		return 0, errProbeOverflow
 	}
 	return w.body.Write(p)
 }

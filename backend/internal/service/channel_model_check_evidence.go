@@ -1,31 +1,36 @@
 package service
 
 import (
+	"crypto/sha256"
 	"encoding/json"
-	"encoding/xml"
 	"fmt"
 	"io"
 	"math/rand/v2"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/Wei-Shaw/sub2api/internal/util/errorprivacy"
 )
 
-type blindCheck struct{ tag, number, order string }
+type blindCheck struct{ tag, number, order, phrase string }
 
 func makeCheckPrompt(kind string, cfg ModelCheckSettings) (string, blindCheck, int) {
 	if kind == svgKind {
-		return cfg.SVGPrompt + "\nReturn one complete SVG document only. Use a self-contained 400x300 viewBox. Animate the wheels, pedals and the pelican's legs with native SVG animation. Do not use scripts, event handlers, external resources, links, images, web fonts, HTML, foreignObject or use. Do not add an explanation or a code fence.", blindCheck{}, cfg.SVGTokens
+		return cfg.SVGPrompt + "\nReply with one complete SVG document only. Include xmlns=\"http://www.w3.org/2000/svg\" and viewBox=\"0 0 400 300\". Use inline presentation attributes and native animate, animateTransform or animateMotion with explicit durations like 1.5s and repeatCount=\"indefinite\". Draw visible shapes directly with compact reusable geometry, smooth coordinated motion and clear silhouettes. Keep the drawing under 48 KiB, at most 80 animations. No CSS, scripts, event handlers, external resources, links, images, web fonts, filters, HTML, foreignObject, use, explanation or code fence.", blindCheck{}, cfg.SVGTokens
 	}
 	a, b, c := 11+rand.IntN(89), 11+rand.IntN(89), 11+rand.IntN(89)
-	code := fmt.Sprintf("%06d", rand.IntN(1000000))
-	rev := []byte(code)
-	for i, j := 0, len(rev)-1; i < j; i, j = i+1, j-1 {
-		rev[i], rev[j] = rev[j], rev[i]
-	}
-	tag := fmt.Sprintf("X%04d", rand.IntN(10000))
-	return cfg.FingerprintPrompt + fmt.Sprintf("\nReturn one JSON object with exactly three string fields and no code fence. tag must be %s. calc must be the decimal result of %d × %d + %d. reverse must reverse all six characters of %s, preserving zeroes. Do not add any other text.", tag, a, b, c, code),
-		blindCheck{tag, strconv.Itoa(a*b + c), string(rev)}, cfg.FingerprintTokens
+	code := fmt.Sprintf("%08d", rand.IntN(100000000))
+	start := rand.IntN(3)
+	rev := []byte(code[start : start+6])
+	slices.Reverse(rev)
+	tag := fmt.Sprintf("X%06d", rand.IntN(1000000))
+	first, last := rand.IntN(1000), rand.IntN(1000)
+	phrase := fmt.Sprintf("sun%03d sea%03d", first, last)
+	// Use fixed-width fields so the quote is reproducible with a fresh challenge.
+	prompt := fmt.Sprintf("\nReturn only one JSON object with exactly four string fields. tag: copy %s. calc: give the decimal result of %d * %d + %d. reverse: take positions %d through %d inclusive of %s (1-based), then reverse just those six characters, keeping all zeroes. phrase: write SEA%03d after SUN%03d, lowercase, with just one space and no punctuation. Do not wrap in markdown.", tag, a, b, c, start+1, start+6, code, last, first)
+	return cfg.FingerprintPrompt + prompt, blindCheck{tag, strconv.Itoa(a*b + c), string(rev), phrase}, cfg.FingerprintTokens
 }
 
 func checkFamily(name string) string {
@@ -41,167 +46,284 @@ func checkFamily(name string) string {
 	return ""
 }
 
-// Returned model names can be aliased by the gateway. Report observable signals
-// only. Neither a high score nor a name mismatch authenticates a provider.
-func (r *ModelCheckReport) evaluate(body io.Reader, challenge blindCheck) {
-	var reply struct {
-		Model      string `json:"model"`
-		OutputText string `json:"output_text"`
-		Output     []struct {
-			Content []struct {
-				Text string `json:"text"`
-			} `json:"content"`
-		} `json:"output"`
-		Choices []struct {
-			Message struct {
-				Content string `json:"content"`
-			} `json:"message"`
-		} `json:"choices"`
-		Content []struct {
-			Text string `json:"text"`
-		} `json:"content"`
+type CheckSample struct {
+	Valid     bool          `json:"valid"`
+	Reason    string        `json:"reason,omitempty"`
+	HTTP      int           `json:"http,omitempty"`
+	Echo      string        `json:"echo,omitempty"`
+	Family    string        `json:"family,omitempty"`
+	Protocol  string        `json:"protocol,omitempty"`
+	Format    bool          `json:"format"`
+	Blind     []string      `json:"blind,omitempty"`
+	Duration  int64         `json:"duration_ms,omitempty"`
+	Charges   []CheckCharge `json:"charges,omitempty"`
+	signature string
+}
+
+type checkPart struct {
+	Type string `json:"type"`
+	Text string `json:"text"`
+}
+
+type checkEnvelope struct {
+	Model       string `json:"model"`
+	Fingerprint string `json:"system_fingerprint"`
+	Status      string `json:"status"`
+	StopReason  string `json:"stop_reason"`
+	OutputText  string `json:"output_text"`
+	Output      []struct {
+		Type    string      `json:"type"`
+		Role    string      `json:"role"`
+		Status  string      `json:"status"`
+		Content []checkPart `json:"content"`
+	} `json:"output"`
+	Choices []struct {
+		Finish  string `json:"finish_reason"`
+		Message struct {
+			Content json.RawMessage `json:"content"`
+			Refusal string          `json:"refusal"`
+		} `json:"message"`
+	} `json:"choices"`
+	Content []checkPart `json:"content"`
+}
+
+func (e *checkEnvelope) extract(s *CheckSample) string {
+	var out strings.Builder
+	appendParts := func(parts []checkPart) {
+		for _, p := range parts {
+			switch p.Type {
+			case "", "text", "output_text":
+				out.WriteString(p.Text)
+			case "refusal":
+				s.Reason = "refused"
+			}
+		}
 	}
-	r.Status = "incomplete"
-	if json.NewDecoder(body).Decode(&reply) != nil || len(reply.Choices) == 0 {
-		// Responses and Anthropic Messages have different envelopes. They are
-		// parsed below after the Chat Completions shape has been checked.
+	switch {
+	case len(e.Output) > 0 || e.OutputText != "":
+		s.Protocol = "Responses"
+		for _, item := range e.Output {
+			if (item.Type != "" && item.Type != "message") || (item.Role != "" && item.Role != "assistant") {
+				continue
+			}
+			if item.Status == "incomplete" {
+				s.Reason = "truncated"
+			}
+			appendParts(item.Content)
+		}
+		if strings.TrimSpace(e.OutputText) != "" {
+			out.Reset()
+			out.WriteString(e.OutputText)
+		}
+	case len(e.Choices) > 0:
+		s.Protocol = "Chat"
+		choice := e.Choices[0]
+		if choice.Finish == "length" {
+			s.Reason = "truncated"
+		}
+		if choice.Message.Refusal != "" || choice.Finish == "content_filter" {
+			s.Reason = "refused"
+		}
+		var value string
+		if json.Unmarshal(choice.Message.Content, &value) == nil {
+			out.WriteString(value)
+		} else {
+			var parts []checkPart
+			if json.Unmarshal(choice.Message.Content, &parts) == nil {
+				appendParts(parts)
+			}
+		}
+	case len(e.Content) > 0:
+		s.Protocol = "Messages"
+		appendParts(e.Content)
 	}
-	text := strings.TrimSpace(reply.OutputText)
+	if e.Status == "incomplete" || e.StopReason == "max_tokens" {
+		s.Reason = "truncated"
+	}
+	if e.StopReason == "refusal" {
+		s.Reason = "refused"
+	}
+	return strings.TrimSpace(out.String())
+}
+
+var checkEchoName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$`)
+
+func readCheckSample(body io.Reader, t ModelCheckTarget, c blindCheck) (s CheckSample, art string) {
+	var e checkEnvelope
+	decoder := json.NewDecoder(body)
+	if decoder.Decode(&e) != nil || decoder.Decode(new(any)) != io.EOF {
+		s.Reason = "badResponse"
+		return
+	}
+	if model := strings.TrimSpace(e.Model); strings.EqualFold(model, t.Model) || (checkFamily(model) != "" && checkEchoName.MatchString(model) && errorprivacy.ScrubText(model) == model) {
+		s.Echo = model
+		s.Family = checkFamily(model)
+	}
+	text := e.extract(&s)
+	if s.Reason != "" {
+		return
+	}
 	if text == "" {
-		for _, item := range reply.Output {
-			for _, part := range item.Content {
-				if strings.TrimSpace(part.Text) != "" {
-					text = strings.TrimSpace(part.Text)
-					break
+		s.Reason = "emptyOutput"
+		return
+	}
+	if t.Kind == svgKind {
+		first, last := strings.Index(text, "<svg"), strings.LastIndex(text, "</svg>")
+		switch {
+		case first < 0:
+			s.Reason = "missingSVG"
+		case last <= first:
+			s.Reason = "truncated"
+		case last+6-first > maxAnimationBytes:
+			s.Reason = "tooLarge"
+		default:
+			art, s.Valid = checkAnimation(text)
+			if !s.Valid {
+				s.Reason = "previewBlocked"
+			}
+		}
+		return
+	}
+	if len(e.Fingerprint) > 0 && len(e.Fingerprint) <= 256 && strings.TrimSpace(e.Fingerprint) != "" {
+		s.signature = fmt.Sprintf("%x", sha256.Sum256([]byte(s.Protocol+"\x00"+e.Fingerprint)))
+	}
+	s.grade(text, c)
+	return
+}
+
+func (s *CheckSample) grade(text string, c blindCheck) {
+	fenced := strings.HasPrefix(text, "```") && strings.HasSuffix(text, "```")
+	if fenced {
+		text = strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(strings.TrimPrefix(text, "```"), "json"), "```"))
+	}
+	var answers map[string]json.RawMessage
+	if json.Unmarshal([]byte(text), &answers) != nil || answers == nil {
+		s.Reason = "badAnswer"
+		return
+	}
+	s.Format = !fenced && len(answers) == 4
+	s.Valid = true
+	for i, want := range []string{c.tag, c.number, c.order, c.phrase} {
+		raw := answers[[]string{"tag", "calc", "reverse", "phrase"}[i]]
+		var answer string
+		if json.Unmarshal(raw, &answer) != nil {
+			s.Format = false
+			if i == 1 {
+				if _, err := strconv.Atoi(string(raw)); err == nil {
+					answer = string(raw)
 				}
 			}
-			if text != "" {
-				break
-			}
 		}
-	}
-	if text == "" && len(reply.Choices) > 0 {
-		text = strings.TrimSpace(reply.Choices[0].Message.Content)
-	}
-	if text == "" && len(reply.Content) > 0 {
-		text = strings.TrimSpace(reply.Content[0].Text)
-	}
-	if text == "" {
-		return
-	}
-	if r.Kind == svgKind {
-		if art, ok := checkAnimation(text); ok {
-			r.SVG = art
-			r.Status = "ready"
+		verdict := "miss"
+		if answer == "" {
+			s.Valid = false
+			s.Format = false
+			verdict = "unknown"
+		} else if answer == want {
+			verdict = "pass"
 		}
-		return
+		s.Blind = append(s.Blind, verdict)
 	}
-	var answers map[string]string
-	parsed := json.Unmarshal([]byte(text), &answers) == nil
-	passed := 0
-	add := func(dimension string, known, yes bool) {
-		verdict := "unknown"
-		if known {
-			verdict = "miss"
-			if yes {
-				passed++
-				verdict = "pass"
-			}
-		}
-		r.Evidence = append(r.Evidence, CheckEvidence{dimension, verdict})
-	}
-	expected, observed := checkFamily(r.Model), checkFamily(reply.Model)
-	// Keep the five dimensions used by the A6 model-detection dialog. The
-	// first two observe the returned identity, the third combines the blind
-	// answer set, and the last two retain the concrete response signals.
-	add("identity", reply.Model != "", strings.EqualFold(r.Model, reply.Model))
-	add("family", expected != "" && observed != "", observed == expected)
-	blindOK := parsed && len(answers) == 3 && answers["tag"] == challenge.tag && answers["calc"] == challenge.number && answers["reverse"] == challenge.order
-	add("blind", parsed, blindOK)
-	add("echo", reply.Model != "", strings.EqualFold(r.Model, reply.Model))
-	add("feature", parsed, len(answers) == 3 && answers["tag"] == challenge.tag)
-	switch {
-	case passed == 5:
-		r.Status = "matched"
-	case !parsed || observed == "" || expected == "":
-		r.Status = "limited"
-	default:
-		r.Status = "different"
+	if !s.Valid {
+		s.Reason = "badAnswer"
 	}
 }
 
-const svgNS = "http://www.w3.org/2000/svg"
+// References are opt-in, independently verified operator baselines. Only hashes
+// of native response fingerprints qualify. A model name and quiz pass rate are
+// never substituted for an identity, and match counts are not probabilities.
+type CheckReference struct {
+	Model     string `json:"model"`
+	Signature string `json:"signature"`
+}
+type CheckCandidate struct {
+	Model string `json:"model"`
+	Hits  int    `json:"hits"`
+}
 
-var (
-	checkSVGTags     = regexp.MustCompile(`^(svg|g|path|rect|circle|ellipse|line|polygon|polyline|animate|animateTransform|desc|title|defs|linearGradient|radialGradient|stop|clipPath)$`)
-	checkSVGAttr     = regexp.MustCompile(`^(id|viewBox|width|height|preserveAspectRatio|x|y|x1|y1|x2|y2|cx|cy|r|rx|ry|fx|fy|d|points|transform|fill|fill-rule|fill-opacity|stroke|stroke-width|stroke-opacity|stroke-linecap|stroke-linejoin|stroke-dasharray|stroke-dashoffset|stroke-miterlimit|opacity|clip-path|offset|stop-color|stop-opacity|gradientUnits|gradientTransform|attributeName|type|values|keyTimes|keySplines|calcMode|from|to|by|dur|begin|repeatCount|additive|pathLength|vector-effect)$`)
-	checkAnimateAttr = regexp.MustCompile(`^(transform|x|y|cx|cy|x1|y1|x2|y2|r|rx|ry|d|points|opacity|stroke-dashoffset|fill-opacity|stroke-opacity)$`)
-	checkSVGRef      = regexp.MustCompile(`^url\(#[A-Za-z_][A-Za-z0-9_-]*\)$`)
-	checkDuration    = regexp.MustCompile(`^([0-9]+(?:\.[0-9]*)?|\.[0-9]+)(m?s)$`)
-)
+var signaturePattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
-// Only a bounded, self-contained SVG subset can be replayed. The UI additionally
-// renders it in an image context, never as HTML or an interactive document.
-func checkAnimation(text string) (string, bool) {
-	first, last := strings.Index(text, "<svg"), strings.LastIndex(text, "</svg>")
-	if first < 0 || last <= first || last-first > 96000 {
-		return "", false
+func validCheckReferences(refs []CheckReference) bool {
+	if len(refs) > 32 {
+		return false
 	}
-	art := text[first : last+6]
-	d := xml.NewDecoder(strings.NewReader(art))
-	depth, nodes, motion := 0, 0, 0
-	for {
-		tok, err := d.Token()
-		if err == io.EOF {
-			break
+	seen := map[CheckReference]bool{}
+	for _, r := range refs {
+		if !checkEchoName.MatchString(r.Model) || checkFamily(r.Model) == "" || errorprivacy.ScrubText(r.Model) != r.Model || !signaturePattern.MatchString(r.Signature) || seen[r] {
+			return false
 		}
-		if err != nil {
-			return "", false
+		seen[r] = true
+	}
+	return true
+}
+
+func (r *ModelCheckReport) summarize(refs []CheckReference, admin bool) {
+	counts := map[string]int{}
+	family := checkFamily(r.Model)
+	allValid := r.Valid == 3
+	var sameSignature string
+	familyKnown, echoKnown := allValid && family != "", allValid
+	familyOK, echoOK, blindOK, featureOK := true, true, true, true
+	for i, s := range r.Samples {
+		if !s.Valid {
+			continue
 		}
-		switch v := tok.(type) {
-		case xml.StartElement:
-			tag := v.Name.Local
-			nodes++
-			if nodes > 1200 || depth > 32 || !checkSVGTags.MatchString(tag) || v.Name.Space != svgNS || (tag == "svg") != (nodes == 1) || (depth == 0 && nodes > 1) {
-				return "", false
+		if i == 0 {
+			sameSignature = s.signature
+		}
+		if s.signature != sameSignature {
+			sameSignature = ""
+		}
+		if s.Family == "" {
+			familyKnown = false
+		}
+		if s.Echo == "" {
+			echoKnown = false
+		}
+		familyOK = familyOK && family == s.Family
+		echoOK = echoOK && strings.EqualFold(s.Echo, r.Model)
+		blindOK = blindOK && len(s.Blind) == 4 && !slices.Contains(s.Blind, "miss")
+		featureOK = featureOK && s.Format && s.Protocol != "" && s.Protocol == r.Samples[0].Protocol
+		for _, ref := range refs {
+			if s.signature != "" && ref.Signature == s.signature {
+				counts[ref.Model]++
 			}
-			depth++
-			var attr, dur string
-			for _, a := range v.Attr {
-				name, value := a.Name.Local, strings.TrimSpace(a.Value)
-				if name == "xmlns" && a.Name.Space == "" && value == svgNS {
-					continue
-				}
-				if a.Name.Space != "" || !checkSVGAttr.MatchString(name) || strings.ContainsAny(value, `\:<>@`) || strings.Contains(value, "/*") || (strings.Contains(strings.ToLower(value), "url") && !checkSVGRef.MatchString(value)) {
-					return "", false
-				}
-				if name == "attributeName" {
-					attr = value
-				}
-				if name == "dur" {
-					dur = value
-				}
-			}
-			if tag == "animate" || tag == "animateTransform" {
-				units := checkDuration.FindStringSubmatch(dur)
-				if len(units) != 3 || !checkAnimateAttr.MatchString(attr) {
-					return "", false
-				}
-				seconds, err := strconv.ParseFloat(units[1], 64)
-				if units[2] == "ms" {
-					seconds /= 1000
-				}
-				if err != nil || seconds < 0.05 || seconds > 120 {
-					return "", false
-				}
-				motion++
-			}
-		case xml.EndElement:
-			depth--
-		case xml.CharData, xml.Comment:
-		default:
-			return "", false
 		}
 	}
-	return art, depth == 0 && motion > 0 && motion <= 80
+	if admin && allValid && blindOK && featureOK {
+		r.Reference = sameSignature
+	}
+	for model, hits := range counts {
+		r.Candidates = append(r.Candidates, CheckCandidate{model, hits})
+	}
+	slices.SortFunc(r.Candidates, func(a, b CheckCandidate) int {
+		if a.Hits != b.Hits {
+			return b.Hits - a.Hits
+		}
+		return strings.Compare(a.Model, b.Model)
+	})
+	if len(r.Candidates) > 3 {
+		r.Candidates = r.Candidates[:3]
+	}
+	identified := allValid && len(r.Candidates) == 1 && r.Candidates[0].Hits == 3
+	identityOK := identified && strings.EqualFold(r.Candidates[0].Model, r.Model)
+	r.Status = "matched"
+	add := func(name string, known, ok bool) {
+		verdict := "pass"
+		if !known {
+			verdict = "unknown"
+			if r.Status != "different" {
+				r.Status = "limited"
+			}
+		} else if !ok {
+			verdict = "miss"
+			r.Status = "different"
+		}
+		r.Evidence = append(r.Evidence, CheckEvidence{name, verdict})
+	}
+	add("identity", identified, identityOK)
+	add("family", familyKnown, familyOK)
+	add("blind", allValid, blindOK)
+	add("echo", echoKnown, echoOK)
+	add("feature", allValid, featureOK)
 }

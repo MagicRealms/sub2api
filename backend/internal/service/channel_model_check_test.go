@@ -21,6 +21,10 @@ import (
 const modelCheckTestConsumeScript = `
 if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end
 if redis.call('EXISTS', KEYS[2]) == 1 then return -1 end
+if ARGV[3] ~= '' then
+  if redis.call('EXISTS', KEYS[3]) == 1 then return -1 end
+  redis.call('SET', KEYS[3], ARGV[3], 'EX', 480)
+end
 redis.call('DEL', KEYS[1])
 redis.call('SET', KEYS[2], 1, 'EX', ARGV[2])
 return 1`
@@ -46,10 +50,10 @@ func (s *modelCheckTestStore) List(ctx context.Context, key string, start, stop 
 func (s *modelCheckTestStore) Put(ctx context.Context, key, value string, ttl time.Duration) error {
 	return s.rdb.Set(ctx, key, value, ttl).Err()
 }
-func (s *modelCheckTestStore) Claim(ctx context.Context, ticket, cooldownKey, version string, cooldown int) (int, error) {
-	return redis.NewScript(modelCheckTestConsumeScript).Run(ctx, s.rdb, []string{ticket, cooldownKey}, version, strconv.Itoa(cooldown)).Int()
+func (s *modelCheckTestStore) Claim(ctx context.Context, ticket, cooldownKey, version string, cooldown int, activeKey, activeData string) (int, error) {
+	return redis.NewScript(modelCheckTestConsumeScript).Run(ctx, s.rdb, []string{ticket, cooldownKey, activeKey}, version, strconv.Itoa(cooldown), activeData).Int()
 }
-func (s *modelCheckTestStore) SaveReport(ctx context.Context, privateKey string, privateData []byte, sharedKey string, sharedData []byte, latestKey, status string, ttl time.Duration) error {
+func (s *modelCheckTestStore) SaveReport(ctx context.Context, privateKey string, privateData []byte, sharedKey string, sharedData []byte, latestKey, status string, ttl time.Duration, activeKey, activeData string) error {
 	_, err := s.rdb.TxPipelined(ctx, func(pipe redis.Pipeliner) error {
 		add := func(key string, data []byte) {
 			pipe.LPush(ctx, key, data)
@@ -57,6 +61,9 @@ func (s *modelCheckTestStore) SaveReport(ctx context.Context, privateKey string,
 			pipe.Expire(ctx, key, ttl)
 		}
 		add(privateKey, privateData)
+		if activeData != "" {
+			pipe.Eval(ctx, `if redis.call('GET',KEYS[1]) == ARGV[1] then return redis.call('DEL',KEYS[1]) end return 0`, []string{activeKey}, activeData)
+		}
 		if sharedKey != "" && len(sharedData) > 0 {
 			add(sharedKey, sharedData)
 			pipe.Set(ctx, latestKey, status, ttl)
@@ -80,15 +87,15 @@ func TestModelCheckSingleUseAndViewerIsolation(t *testing.T) {
 	ctx := context.Background()
 	ticket := checkTicket(10, "test")
 	require.NoError(t, testRedisStore(m).Set(ctx, ticket, "original", time.Minute).Err())
-	require.ErrorIs(t, m.claim(ctx, 11, "test", "original", 10), errCheckChanged)
-	require.ErrorIs(t, m.claim(ctx, 10, "test", "changed", 10), errCheckChanged)
+	require.ErrorIs(t, m.claim(ctx, 11, "test", "original", 10, "", ""), errCheckChanged)
+	require.ErrorIs(t, m.claim(ctx, 10, "test", "changed", 10, "", ""), errCheckChanged)
 	var n atomic.Int32
 	var wg sync.WaitGroup
 	for range 12 {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			if m.claim(ctx, 10, "test", "original", 10) == nil {
+			if m.claim(ctx, 10, "test", "original", 10, "", "") == nil {
 				n.Add(1)
 			}
 		}()
@@ -96,12 +103,12 @@ func TestModelCheckSingleUseAndViewerIsolation(t *testing.T) {
 	wg.Wait()
 	require.Equal(t, int32(1), n.Load())
 	require.NoError(t, testRedisStore(m).Set(ctx, ticket, "next", time.Minute).Err())
-	require.Error(t, m.claim(ctx, 10, "test", "next", 10))
+	require.Error(t, m.claim(ctx, 10, "test", "next", 10, "", ""))
 	mr.FastForward(11 * time.Second)
-	require.NoError(t, m.claim(ctx, 10, "test", "next", 10))
+	require.NoError(t, m.claim(ctx, 10, "test", "next", 10, "", ""))
 	require.NoError(t, testRedisStore(m).Set(ctx, ticket, "expired", time.Minute).Err())
 	mr.FastForward(2 * time.Minute)
-	require.ErrorIs(t, m.claim(ctx, 10, "test", "expired", 10), errCheckChanged)
+	require.ErrorIs(t, m.claim(ctx, 10, "test", "expired", 10, "", ""), errCheckChanged)
 }
 func TestModelCheckVersion(t *testing.T) {
 	p := checkPlan{key: &APIKey{Key: "demo"}, config: DefaultModelCheckSettings(), quote: ModelCheckQuote{Estimate: .05}}
@@ -137,6 +144,7 @@ func TestModelCheckHistoryAndPrivacy(t *testing.T) {
 	require.Zero(t, testRedisStore(m).LLen(ctx, r.shared()).Val())
 	r.Kind = fingerprintKind
 	r.Status = "matched"
+	r.Valid = 3
 	require.NoError(t, m.save(ctx, 7, r))
 	summary, err := testRedisStore(m).LIndex(ctx, r.shared(), 0).Result()
 	require.NoError(t, err)
@@ -172,15 +180,20 @@ func TestModelCheckBlindEvidence(t *testing.T) {
 	prompt, c, limit := makeCheckPrompt(fingerprintKind, cfg)
 	require.Equal(t, cfg.FingerprintTokens, limit)
 	require.Contains(t, prompt, c.tag)
-	good := fmt.Sprintf(`{"tag":"%s","calc":"%s","reverse":"%s"}`, c.tag, c.number, c.order)
+	good := fmt.Sprintf(`{"tag":"%s","calc":"%s","reverse":"%s","phrase":"%s"}`, c.tag, c.number, c.order, c.phrase)
 	for _, tc := range []struct{ model, text, status string }{
 		{"gpt-test", good, "matched"}, {"claude-test", good, "different"}, {"gpt-test", "not json", "limited"},
 		{"gpt-test", strings.Replace(good, c.tag, "incorrect", 1), "different"}, {"", good, "limited"},
 	} {
-		b, err := json.Marshal(map[string]any{"model": tc.model, "choices": []any{map[string]any{"message": map[string]string{"content": tc.text}}}})
+		b, err := json.Marshal(map[string]any{"model": tc.model, "system_fingerprint": "test-marker", "choices": []any{map[string]any{"message": map[string]string{"content": tc.text}}}})
 		require.NoError(t, err)
 		report := ModelCheckReport{ModelCheckTarget: ModelCheckTarget{Model: "gpt-test", Kind: fingerprintKind}}
-		report.evaluate(strings.NewReader(string(b)), c)
+		sample, _ := readCheckSample(strings.NewReader(string(b)), report.ModelCheckTarget, c)
+		report.Samples = []CheckSample{sample, sample, sample}
+		if sample.Valid {
+			report.Valid = 3
+		}
+		report.summarize([]CheckReference{{Model: "gpt-test", Signature: sample.signature}}, false)
 		require.Len(t, report.Evidence, 5)
 		require.Equal(t, tc.status, report.Status)
 	}
