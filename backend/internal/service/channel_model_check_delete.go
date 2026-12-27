@@ -21,7 +21,8 @@ type ModelCheckRemoval struct {
 // As for CheckJob, the handler has already checked group visibility. Neither
 // scope accepts an owner ID. Moderating a public copy never reads private data.
 func (s *ChannelMonitorV2Service) DeleteCheck(ctx context.Context, user int64, admin bool, t ModelCheckTarget, scope, id string) error {
-	if _, err := uuid.Parse(id); err != nil || !t.valid() || user <= 0 || !(scope == "mine" || scope == "shared" && admin) {
+	allowed := scope == "mine" || (scope == "shared" && admin)
+	if _, err := uuid.Parse(id); err != nil || !t.valid() || user <= 0 || !allowed {
 		return errCheckScope
 	}
 	if s.checks == nil || s.checks.store == nil {

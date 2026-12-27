@@ -74,11 +74,11 @@ func (s *checkStyles) apply(attrs map[string]string) (*xml.StartElement, bool) {
 			return nil, false
 		}
 		for _, class := range classes {
-			declarations.WriteString(s.rules["."+class])
+			_, _ = declarations.WriteString(s.rules["."+class])
 		}
-		declarations.WriteString(s.rules["#"+attrs["id"]])
+		_, _ = declarations.WriteString(s.rules["#"+attrs["id"]])
 	}
-	declarations.WriteString(attrs["style"])
+	_, _ = declarations.WriteString(attrs["style"])
 	delete(attrs, "style")
 	if declarations.Len() > 4096 {
 		return nil, false

@@ -71,7 +71,7 @@ func normalizeAnimation(src string) (string, string) {
 					if !ok || css.Len()+len(data) > 16384 {
 						return "", "svgStyle"
 					}
-					css.Write(data)
+					_, _ = css.Write(data)
 				}
 				if !scene.styles.parse(css.String()) {
 					return "", "svgStyle"
@@ -93,7 +93,8 @@ func normalizeAnimation(src string) (string, string) {
 				if a.Name.Space == "xmlns" && key == "xlink" && value == "http://www.w3.org/1999/xlink" {
 					continue
 				}
-				if a.Name.Space != "" && !(tag == "use" && key == "href" && (a.Name.Space == "http://www.w3.org/1999/xlink" || a.Name.Space == "xlink")) {
+				localHref := tag == "use" && key == "href" && (a.Name.Space == "http://www.w3.org/1999/xlink" || a.Name.Space == "xlink")
+				if a.Name.Space != "" && !localHref {
 					return "", "svgAttribute"
 				}
 				if _, dup := node.attrs[key]; dup {
