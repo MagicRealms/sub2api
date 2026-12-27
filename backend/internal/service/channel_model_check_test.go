@@ -198,7 +198,7 @@ func TestModelCheckBlindEvidence(t *testing.T) {
 	good := fmt.Sprintf(`{"tag":"%s","calc":"%s","reverse":"%s","phrase":"%s"}`, c.tag, c.number, c.order, c.phrase)
 	for _, tc := range []struct{ model, text, status string }{
 		{"gpt-test", good, "matched"}, {"claude-test", good, "different"}, {"gpt-test", "not json", "limited"},
-		{"gpt-test", strings.Replace(good, c.tag, "incorrect", 1), "different"}, {"", good, "limited"},
+		{"gpt-test", strings.Replace(good, c.tag, "incorrect", 1), "matched"}, {"", good, "limited"},
 	} {
 		b, err := json.Marshal(map[string]any{"model": tc.model, "system_fingerprint": "test-marker", "choices": []any{map[string]any{"message": map[string]string{"content": tc.text}}}})
 		require.NoError(t, err)

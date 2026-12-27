@@ -97,6 +97,7 @@ func (s *checkStyles) apply(attrs map[string]string) (*xml.StartElement, bool) {
 		case name == "animation":
 			animation = value
 		case name == "transform" || name == "clip-path" || presentationName.MatchString(name):
+			value = localPaint(value)
 			if !presentationValue.MatchString(value) && !checkSVGRef.MatchString(value) {
 				return nil, false
 			}

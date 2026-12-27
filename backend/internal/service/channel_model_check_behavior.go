@@ -154,9 +154,9 @@ func (r *ModelCheckReport) assessConsistency() {
 		r.Valid != 3 || r.Attempts != 3 || len(r.Samples) != 3 || len(r.Candidates) > 0 {
 		return
 	}
-	if !slices.Equal(r.Evidence, []CheckEvidence{
-		{"identity", "unknown"}, {"family", "pass"}, {"blind", "pass"}, {"echo", "pass"}, {"feature", "pass"},
-	}) {
+	if len(r.Evidence) != 5 || r.Evidence[0] != (CheckEvidence{"identity", "unknown"}) ||
+		r.Evidence[1] != (CheckEvidence{"family", "pass"}) || r.Evidence[3] != (CheckEvidence{"echo", "pass"}) ||
+		r.Evidence[4] != (CheckEvidence{"feature", "pass"}) {
 		return
 	}
 	identity := r.Identity
@@ -201,15 +201,27 @@ func (r *ModelCheckReport) assessConsistency() {
 		// Do not override weak, ambiguous or conflicting comparisons.
 		return
 	}
+	blind := CheckEvidence{"blind", "pass"}
 	for _, s := range r.Samples {
 		if !s.Valid || !s.Format || s.Reason != "" || s.Protocol == "" || s.Protocol != r.Samples[0].Protocol ||
-			!strings.EqualFold(s.Echo, r.Model) || s.Family == "" || s.Family != checkFamily(r.Model) ||
-			!slices.Equal(s.Blind, []string{"pass", "pass", "pass", "pass"}) {
+			!strings.EqualFold(s.Echo, r.Model) || s.Family == "" || s.Family != checkFamily(r.Model) || len(s.Blind) != 4 {
 			return
 		}
+		for _, answer := range s.Blind {
+			switch answer {
+			case "miss":
+				blind.Verdict = "miss"
+			case "pass":
+			default:
+				return
+			}
+		}
+	}
+	if r.Evidence[2] != blind {
+		return // inconsistent or incomplete stored report
 	}
 	if b.Status == "behaviorUnstable" {
-		// Family, controls, echo and format stand on their own. Variable
+		// Family, echo and format stand on their own. Variable
 		// preferences never count as a stable run or an identity match.
 		r.Status = corePassed
 		return
@@ -247,7 +259,7 @@ func (r *ModelCheckReport) assessBehavior(cfg ModelCheckSettings, admin bool) {
 		r.CanEnroll = true
 		r.capture = &behaviorCapture{Version: version, Pattern: pattern}
 	}
-	if !controlsPassed {
+	if r.Evidence[4].Verdict != "pass" {
 		result.Status = "behaviorControls"
 		return
 	}
@@ -284,9 +296,7 @@ func (r *ModelCheckReport) assessBehavior(cfg ModelCheckSettings, admin bool) {
 		}
 		if strings.EqualFold(best.Model, r.Model) {
 			r.Evidence[0].Verdict = "pass"
-			if !slices.ContainsFunc(r.Evidence, func(e CheckEvidence) bool { return e.Verdict != "pass" }) {
-				r.Status = "matched"
-			}
+			r.Status = r.fingerprintVerdict()
 		}
 	}
 }
@@ -317,7 +327,22 @@ func (b *BehaviorResult) classify() {
 // include this very run). Do not infer a winner from a truncated shortlist.
 func (r *ModelCheckReport) projectFingerprint() {
 	b := r.Behavior
-	if r.Kind != fingerprintKind || b == nil {
+	if r.Kind != fingerprintKind {
+		return
+	}
+	// Old reports stopped before ranking when a blind answer was wrong.
+	// Only use the saved aggregate. Never reconstruct a comparison against
+	// today's library, promote a baseline or rewrite a user's stored answers.
+	if r.Status == "different" && r.Reason == "" && r.Valid == 3 && r.Attempts == 3 &&
+		len(r.Samples) == 3 && len(r.Evidence) == 5 &&
+		(r.Evidence[2] == (CheckEvidence{"blind", "miss"}) || r.Evidence[4] == (CheckEvidence{"feature", "miss"})) {
+		r.Status = r.fingerprintVerdict()
+		if b != nil && b.Status == "behaviorControls" && r.Evidence[4] == (CheckEvidence{"feature", "pass"}) &&
+			b.Samples == 3 && !b.HasReference && len(b.Candidates) == 0 {
+			b.classify()
+		}
+	}
+	if b == nil {
 		return
 	}
 	if b.Family == "" {

@@ -174,7 +174,7 @@ func TestModelCheckSampleEvidenceAndCalibration(t *testing.T) {
 	samples[0].Blind[2] = "miss"
 	r = ModelCheckReport{ModelCheckTarget: target, Valid: 3, Samples: samples}
 	r.summarize(refs[:1], false)
-	require.Equal(t, "different", r.Status)
+	require.Equal(t, "matched", r.Status)
 	require.Equal(t, "miss", r.Evidence[2].Verdict)
 	require.Empty(t, r.Identity.Reason)
 	require.Equal(t, "pass", r.Evidence[0].Verdict)

@@ -34,7 +34,7 @@ func animationPrompt(platform string, cfg ModelCheckSettings) string {
 	case PlatformMiniMax, PlatformGemini:
 		return cfg.SVGPrompt + compactDrawingInstructions
 	default:
-		return cfg.SVGPrompt + drawingInstructions
+		return cfg.SVGPrompt + drawingInstructions + " Nest each animation inside the shape or group it moves. Do not use href, xlink or metadata. Put all control points directly in the path or animation."
 	}
 }
 
@@ -411,17 +411,12 @@ func (r *ModelCheckReport) summarize(refs []CheckReference, admin bool) {
 		}
 	}
 	identityOK := identified && strings.EqualFold(r.Candidates[0].Model, r.Model)
-	r.Status = "matched"
 	add := func(name string, known, ok bool) {
 		verdict := "pass"
 		if !known {
 			verdict = "unknown"
-			if r.Status != "different" {
-				r.Status = "limited"
-			}
 		} else if !ok {
 			verdict = "miss"
-			r.Status = "different"
 		}
 		r.Evidence = append(r.Evidence, CheckEvidence{name, verdict})
 	}
@@ -430,4 +425,22 @@ func (r *ModelCheckReport) summarize(refs []CheckReference, admin bool) {
 	add("blind", allValid, blindOK)
 	add("echo", echoKnown, echoOK)
 	add("feature", allValid, featureOK)
+	r.Status = r.fingerprintVerdict()
+}
+
+// A wrong quiz answer measures instruction following. A format difference
+// limits comparison when there is no identity match. Neither contradicts
+// an otherwise matching model. Keep all five observations in the report.
+func (r *ModelCheckReport) fingerprintVerdict() string {
+	if len(r.Evidence) != 5 {
+		return "limited"
+	}
+	identity, family, echo := r.Evidence[0], r.Evidence[1], r.Evidence[3]
+	if identity.Verdict == "miss" || family.Verdict == "miss" || echo.Verdict == "miss" {
+		return "different"
+	}
+	if identity.Verdict == "pass" && echo.Verdict == "pass" && family.Verdict == "pass" {
+		return "matched"
+	}
+	return "limited"
 }

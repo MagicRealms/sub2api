@@ -15,7 +15,7 @@ var (
 	checkSVGTags     = regexp.MustCompile(`^(svg|g|path|rect|circle|ellipse|line|polygon|polyline|animate|animateTransform|animateMotion|set|desc|title|defs|linearGradient|radialGradient|stop|clipPath)$`)
 	checkSVGAttr     = regexp.MustCompile(`^(id|version|class|role|aria-label|aria-hidden|focusable|viewBox|width|height|preserveAspectRatio|x|y|x1|y1|x2|y2|cx|cy|r|rx|ry|fx|fy|d|points|transform|fill|fill-rule|fill-opacity|stroke|stroke-width|stroke-opacity|stroke-linecap|stroke-linejoin|stroke-dasharray|stroke-dashoffset|stroke-miterlimit|opacity|clip-path|offset|stop-color|stop-opacity|gradientUnits|gradientTransform|attributeName|attributeType|path|rotate|type|values|keyPoints|keyTimes|keySplines|calcMode|from|to|by|dur|begin|repeatCount|repeatDur|accumulate|additive|pathLength|vector-effect|clip-rule|clipPathUnits|color|paint-order|shape-rendering|spreadMethod|transform-origin|transform-box)$`)
 	checkAnimateAttr = regexp.MustCompile(`^(transform|x|y|cx|cy|x1|y1|x2|y2|r|rx|ry|d|points|opacity|stroke-dasharray|stroke-dashoffset|fill-opacity|stroke-opacity|stroke-width|fill|stroke|visibility|color|stop-color|stop-opacity|offset|gradientTransform)$`)
-	checkSVGRef      = regexp.MustCompile(`^url\(#[A-Za-z_][A-Za-z0-9_-]*\)$`)
+	checkSVGRef      = regexp.MustCompile(`^url\(#[A-Za-z_][A-Za-z0-9_.-]*\)$`)
 	checkDuration    = regexp.MustCompile(`^([0-9]+(?:\.[0-9]*)?|\.[0-9]+)(m?s)$`)
 )
 
@@ -161,7 +161,7 @@ func validateAnimation(art string) string {
 				if name == "xmlns" && a.Name.Space == "" && value == svgNS {
 					continue
 				}
-				if a.Name.Space != "" || !checkSVGAttr.MatchString(name) || strings.ContainsAny(value, `\:<>@`) || strings.Contains(value, "/*") || (strings.Contains(strings.ToLower(value), "url") && !checkSVGRef.MatchString(value)) {
+				if a.Name.Space != "" || !checkSVGAttr.MatchString(name) || strings.ContainsAny(value, `\:<>@`) || strings.Contains(value, "/*") || (svgURLToken.MatchString(value) && !checkSVGRef.MatchString(value)) {
 					return "svgAttribute"
 				}
 				if name == "begin" && value != "" && !checkDuration.MatchString(strings.TrimPrefix(value, "-")) {

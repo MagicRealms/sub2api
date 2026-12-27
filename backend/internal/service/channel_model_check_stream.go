@@ -222,10 +222,25 @@ func (a *checkSVGStream) result(deadlineExceeded bool) (CheckSample, string) {
 	if a.sample.Reason != "" {
 		return a.sample, ""
 	}
+	// A completed response can repeat only the beginning of the drawing
+	// in its final snapshot. Use a complete copy from the same output when
+	// it extends that exact prefix. Never join documents or override a
+	// rejection, a refusal, a size limit or an incomplete stream.
+	var prefix string
 	for _, text := range []string{a.final, a.doneItem.String(), a.done.String(), a.delta.String()} {
-		if strings.TrimSpace(text) != "" {
-			return checkSVGText(text, a.sample)
+		text = strings.TrimSpace(text)
+		if text == "" || !strings.HasPrefix(text, prefix) || text == prefix {
+			continue
 		}
+		sample, art := checkSVGText(text, a.sample)
+		if sample.Reason != "truncated" {
+			return sample, art
+		}
+		prefix = text
+	}
+	if prefix != "" {
+		a.sample.Reason = "truncated"
+		return a.sample, ""
 	}
 	a.sample.Reason = "emptyOutput"
 	return a.sample, ""

@@ -18,6 +18,7 @@ type checkDrawing struct {
 
 type checkScene struct {
 	ids    map[string]*checkDrawing
+	linked []*checkDrawing
 	styles checkStyles
 	count  int
 	out    strings.Builder
@@ -28,7 +29,91 @@ var (
 	checkFragment = regexp.MustCompile(`^#[a-zA-Z_][a-zA-Z0-9_.-]*$`)
 	checkGeometry = regexp.MustCompile(`^(g|path|line|circle|ellipse|rect|polygon|polyline)$`)
 	checkNumber   = regexp.MustCompile(`^[+-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)$`)
+	svgURLToken   = regexp.MustCompile(`(?i)url\s*\(`)
+	svgLocalPaint = regexp.MustCompile(`(?i)^url\(\s*(?:'(#[a-z_][a-z0-9_.-]*)'|"(#[a-z_][a-z0-9_.-]*)"|(#[a-z_][a-z0-9_.-]*))\s*\)$`)
+	svgMotionTag  = regexp.MustCompile(`^(animate|animateTransform|animateMotion|set)$`)
+	svgGradient   = regexp.MustCompile(`^(linearGradient|radialGradient)$`)
 )
+
+// Resolve same-document references after parsing, including forward references.
+// Only leaf animation nodes can be moved, and only onto drawable geometry.
+// No href or external lookup is needed in the resulting image.
+func (s *checkScene) attachMotion() string {
+	for _, motion := range s.linked {
+		target := s.ids[strings.TrimPrefix(motion.attrs["href"], "#")]
+		if target == nil || !checkGeometry.MatchString(target.tag) || len(motion.children) != 0 {
+			return "svgReference"
+		}
+		delete(motion.attrs, "href")
+		target.children = append(target.children, motion)
+	}
+	return ""
+}
+
+func localPaint(value string) string {
+	if match := svgLocalPaint.FindStringSubmatch(value); match != nil {
+		return "url(" + match[1] + match[2] + match[3] + ")"
+	}
+	return value
+}
+
+// A gradient can reuse another gradient's stops. Copy a single, bounded
+// level of plain stops, without copying IDs or following chains of hrefs.
+func (s *checkScene) gradientSource(n *checkDrawing, attrs map[string]string) (*checkDrawing, string) {
+	base := s.ids[strings.TrimPrefix(attrs["href"], "#")]
+	if base == nil || base == n || !svgGradient.MatchString(base.tag) || base.attrs["href"] != "" {
+		return nil, "svgReference"
+	}
+	delete(attrs, "href")
+	for _, name := range []string{"gradientUnits", "gradientTransform", "spreadMethod", "x1", "y1", "x2", "y2", "cx", "cy", "r", "fx", "fy"} {
+		if value := base.attrs[name]; value != "" && attrs[name] == "" {
+			attrs[name] = value
+		}
+	}
+	if len(n.children) > 0 {
+		return nil, ""
+	}
+	for _, stop := range base.children {
+		if stop.tag != "stop" || len(stop.children) > 0 {
+			return nil, "svgReference"
+		}
+	}
+	return base, ""
+}
+
+// Rebuild from the preview vocabulary. Omit non-rendering metadata and
+// unsupported presentation hints, never pass arbitrary attributes through.
+func drawingAttribute(tag, key, value string) (keep bool, issue string) {
+	lower := strings.ToLower(key)
+	if strings.HasPrefix(lower, "on") || lower == "src" || lower == "base" {
+		return false, "svgResource"
+	}
+	if key == "xmlns" || key == "style" {
+		return true, "" // namespace and styles are checked separately
+	}
+	if strings.HasPrefix(lower, "aria-") || strings.HasPrefix(lower, "data-") || lower == "role" {
+		return false, ""
+	}
+	if lower == "href" {
+		if key != "href" || !checkFragment.MatchString(value) {
+			return false, "svgResource"
+		}
+		if tag != "use" && !svgMotionTag.MatchString(tag) && !svgGradient.MatchString(tag) {
+			return false, "svgReference"
+		}
+		return true, ""
+	}
+	if svgURLToken.MatchString(value) && !checkSVGRef.MatchString(value) {
+		return false, "svgResource"
+	}
+	if !checkSVGAttr.MatchString(key) {
+		if strings.ContainsAny(value, `\:<>@`) || strings.Contains(value, "/*") || strings.Contains(value, "//") {
+			return false, "svgAttribute"
+		}
+		return false, ""
+	}
+	return true, ""
+}
 
 func normalizeAnimation(src string) (string, string) {
 	scene := checkScene{ids: map[string]*checkDrawing{}}
@@ -87,15 +172,20 @@ func normalizeAnimation(src string) (string, string) {
 				if a.Name.Space == "http://www.w3.org/XML/1998/namespace" && key == "space" && (value == "preserve" || value == "default") {
 					continue
 				}
-				if a.Name.Space == "" && (key == "aria-labelledby" || key == "aria-describedby" || key == "data-name") {
-					continue
-				}
 				if a.Name.Space == "xmlns" && key == "xlink" && value == "http://www.w3.org/1999/xlink" {
 					continue
 				}
-				localHref := tag == "use" && key == "href" && (a.Name.Space == "http://www.w3.org/1999/xlink" || a.Name.Space == "xlink")
+				localHref := key == "href" && (a.Name.Space == "http://www.w3.org/1999/xlink" || a.Name.Space == "xlink")
 				if a.Name.Space != "" && !localHref {
 					return "", "svgAttribute"
+				}
+				if key == "clip-path" || key == "fill" || key == "stroke" {
+					value = localPaint(value)
+				}
+				if keep, issue := drawingAttribute(tag, key, value); issue != "" {
+					return "", issue
+				} else if !keep {
+					continue
 				}
 				if _, dup := node.attrs[key]; dup {
 					return "", "svgXML"
@@ -110,6 +200,8 @@ func normalizeAnimation(src string) (string, string) {
 			}
 			if len(stack) == 0 {
 				root = node
+			} else if svgMotionTag.MatchString(tag) && node.attrs["href"] != "" {
+				scene.linked = append(scene.linked, node)
 			} else {
 				parent := stack[len(stack)-1]
 				parent.children = append(parent.children, node)
@@ -124,6 +216,9 @@ func normalizeAnimation(src string) (string, string) {
 	}
 	if root == nil || len(stack) != 0 {
 		return "", "svgXML"
+	}
+	if issue := scene.attachMotion(); issue != "" {
+		return "", issue
 	}
 	scene.enc = xml.NewEncoder(&scene.out)
 	if issue := scene.write(root, 0, false); issue != "" {
@@ -152,6 +247,17 @@ func (s *checkScene) write(n *checkDrawing, depth int, copying bool) string {
 		delete(attrs, "id")
 	}
 	tag := n.tag
+	children := n.children
+	if svgGradient.MatchString(tag) && attrs["href"] != "" {
+		base, issue := s.gradientSource(n, attrs)
+		if issue != "" {
+			return issue
+		}
+		if base != nil {
+			children = base.children
+			copying = true
+		}
+	}
 	var ref *checkDrawing
 	var position string
 	if tag == "use" {
@@ -212,7 +318,7 @@ func (s *checkScene) write(n *checkDrawing, depth int, copying bool) string {
 			return "svgXML"
 		}
 	}
-	for _, child := range n.children {
+	for _, child := range children {
 		if issue := s.write(child, depth+1, copying); issue != "" {
 			return issue
 		}

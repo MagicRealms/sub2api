@@ -390,3 +390,100 @@ func TestModelCheckLegacyFamilyScope(t *testing.T) {
 	require.Equal(t, "unknown", r.Evidence[0].Verdict)
 	require.Equal(t, consistencyPassed, r.Status)
 }
+
+func TestModelCheckAdvisoryBlindAnswers(t *testing.T) {
+	const model = "deepseek-v4.1-flash-1214"
+	pattern := threePicks("A")
+	pattern[2] = "AAAAAAAAABBB"
+	cfg := DefaultModelCheckSettings()
+	makeReport := func() ModelCheckReport {
+		r := ModelCheckReport{ID: uuid.NewString(), ModelCheckTarget: ModelCheckTarget{GroupID: 27, Model: model, Kind: fingerprintKind}, At: time.Now(), Valid: 3, Attempts: 3}
+		for _, picks := range pattern {
+			r.Samples = append(r.Samples, CheckSample{Valid: true, Echo: model, Family: "deepseek", Protocol: "Chat", Format: true, Blind: []string{"pass", "pass", "pass", "pass"}, picks: picks, shape: "json"})
+		}
+		r.Samples[1].Blind[2] = "miss"
+		return r
+	}
+	r := makeReport()
+	r.summarize(nil, true)
+	r.assessBehavior(cfg, true)
+	require.Equal(t, consistencyPassed, r.Status)
+	require.Equal(t, "miss", r.Evidence[2].Verdict)
+	require.Equal(t, "unknown", r.Evidence[0].Verdict)
+	require.Equal(t, 30, r.Behavior.Pairs)
+	require.False(t, r.CanEnroll)
+	require.Nil(t, r.capture)
+
+	// The original 11/12 report had no comparisons. Project it identically
+	// for its owner, the anonymous history, job polling and the list badge.
+	r.Status, r.Behavior.Status = "different", "behaviorControls"
+	m, mr := checkTestStore(t)
+	ctx := context.Background()
+	require.NoError(t, m.save(ctx, 8, r))
+	svc := &ChannelMonitorV2Service{checks: m}
+	cards := &ChannelMonitorV2GroupCards{ModelItems: []ChannelMonitorV2GroupCard{{ChannelMonitorV2MatrixRow: ChannelMonitorV2MatrixRow{GroupID: &r.GroupID, Model: model}}}}
+	mr.FastForward(time.Hour)
+	ttl := mr.TTL(r.shared())
+	require.Equal(t, consistencyPassed, m.statuses(ctx, cards)[checkPair(r.GroupID, model)])
+	got, err := svc.CheckJob(ctx, 8, r.ModelCheckTarget, r.ID)
+	require.NoError(t, err)
+	require.Equal(t, consistencyPassed, got.Status)
+	for _, key := range []string{r.mine(8), r.shared()} {
+		raw, err := m.store.List(ctx, key, 0, 0)
+		require.NoError(t, err)
+		var saved ModelCheckReport
+		require.NoError(t, json.Unmarshal([]byte(raw[0]), &saved))
+		require.Equal(t, "different", saved.Status)
+		saved.projectFingerprint()
+		require.Equal(t, consistencyPassed, saved.Status)
+		require.Equal(t, "behaviorCollected", saved.Behavior.Status)
+		require.Equal(t, "miss", saved.Samples[1].Blind[2])
+		require.Equal(t, "unknown", saved.Evidence[0].Verdict)
+	}
+	require.Equal(t, ttl, mr.TTL(r.shared()))
+
+	for _, tc := range []struct {
+		name string
+		edit func(*ModelCheckReport)
+		want string
+	}{
+		{"echo conflict", func(r *ModelCheckReport) { r.Samples[1].Echo = "deepseek-other" }, "different"},
+		{"wrong family", func(r *ModelCheckReport) { r.Samples[1].Family = "gpt" }, "different"},
+		{"unknown identity and irregular format", func(r *ModelCheckReport) { r.Samples[1].Format = false }, "limited"},
+		{"matching native", func(r *ModelCheckReport) {
+			for i := range r.Samples {
+				r.Samples[i].signature = "native"
+			}
+		}, "matched"},
+		{"conflicting native", func(r *ModelCheckReport) {
+			for i := range r.Samples {
+				r.Samples[i].signature = "other"
+			}
+		}, "different"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := makeReport()
+			tc.edit(&r)
+			r.summarize([]CheckReference{{Model: model, Signature: "native"}, {Model: "deepseek-other", Signature: "other"}}, true)
+			r.assessBehavior(cfg, true)
+			require.Equal(t, tc.want, r.Status)
+			require.Empty(t, r.Reference)
+			require.False(t, r.CanEnroll)
+			r.projectFingerprint()
+			require.Equal(t, tc.want, r.Status)
+		})
+	}
+	for _, name := range []string{model, "deepseek-other"} {
+		picks := threePicks("D")
+		if name == model {
+			picks = pattern
+		}
+		cfg.profiles = append(cfg.profiles, behaviorProfile{Model: name, behaviorCapture: behaviorCapture{Version: cfg.behaviorVersion(), Pattern: picks}})
+	}
+	r = makeReport()
+	r.summarize(nil, false)
+	r.assessBehavior(cfg, false)
+	require.Equal(t, "behaviorClosest", r.Behavior.Status)
+	require.Equal(t, "matched", r.Status)
+	require.Equal(t, "miss", r.Evidence[2].Verdict)
+}

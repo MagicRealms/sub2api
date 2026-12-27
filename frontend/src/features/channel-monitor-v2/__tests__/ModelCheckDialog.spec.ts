@@ -279,28 +279,31 @@ describe('Model check dialog', () => {
       behavior: { samples: 3, pairs: 30, total: 36, unanimous: 9, status: 'behaviorCollected' },
       identity: { native_samples: 0, native_agreement: 0, shape_agreement: 3, reason: 'missingFingerprint' },
       evidence: ['identity', 'family', 'blind', 'echo', 'feature'].map((dimension) => ({
-        dimension, verdict: dimension === 'identity' ? 'unknown' : 'pass'
+        dimension, verdict: dimension === 'identity' ? 'unknown' : dimension === 'blind' ? 'miss' : 'pass'
       })),
-      samples: Array.from({ length: 3 }, () => ({
+      samples: Array.from({ length: 3 }, (_, i) => ({
         valid: true, echo: row.model, family: 'gpt', protocol: 'Responses', format: true,
-        blind: ['pass', 'pass', 'pass', 'pass']
+        blind: ['pass', 'pass', i === 1 ? 'miss' : 'pass', 'pass']
       }))
     }
     api.history.mockResolvedValue({ ...data, mine: [record], shared: [{ ...record, id: 'public' }] })
     const view = render('fingerprint')
     await flushPromises()
-    expect(view.get('[data-result="consistencyPassed"]').text()).toBe('指纹一致性通过')
-    expect(view.get('.summary').text()).toContain('4 项通过')
-    expect(view.get('.run-summary').text()).toContain('型号身份待核验')
-    expect(view.get('.signals [data-verdict="unknown"] header').text()).toContain('待核验')
+    expect(view.get('[data-result="consistencyPassed"]').text()).toBe('特征一致')
+    expect(view.get('.summary').text()).toContain('100%')
+    expect(view.get('.run-summary').text()).toContain('尚未独立核验型号身份')
+    expect(view.get('.signals [data-verdict="unknown"] header').text()).toContain('行为稳定')
     expect(view.get('.pair-score').text()).toContain('30 / 36')
     expect(view.get('.pair-score').text()).toContain('83.3%')
     expect(view.get('.echo strong').text()).toBe('100%')
+    expect(view.get('[data-verdict="reference"]').text()).toContain('仅供参考')
+    expect(view.get('[data-verdict="reference"]').text()).toContain('11 / 12')
+    expect(view.findAll('.questions [data-result="miss"]')).toHaveLength(1)
     expect(view.text()).not.toContain('证据有限')
     expect(view.text()).not.toContain('5 / 5')
-    expect(view.get('.record-list').text()).toContain('一致性通过')
+    expect(view.get('.record-list').text()).toContain('特征一致')
     await view.get('.history button[aria-pressed="false"]').trigger('click')
-    expect(view.get('.run-summary').text()).toContain('型号身份待核验')
+    expect(view.get('.run-summary').text()).toContain('尚未独立核验型号身份')
     expect(api.run).not.toHaveBeenCalled()
     expect(api.quote).not.toHaveBeenCalled()
     view.unmount()
@@ -447,7 +450,7 @@ describe('Behavior evidence', () => {
 
   it.each([
     ['corePassed', 23, 6, 'behaviorUnstable', '63.9%', '不足 24 对'],
-    ['consistencyPassed', 27, 8, 'behaviorCollected', '75%', '四项检查通过']
+    ['consistencyPassed', 27, 8, 'behaviorCollected', '75%', '型号回显、回答结构与行为表现一致']
   ] as const)('reports DeepSeek checks separately from identity (%s)', (status, pairs, unanimous, state, percent, message) => {
     const model = 'deepseek-v4.1-flash-1214'
     const view = panel({
@@ -462,9 +465,9 @@ describe('Behavior evidence', () => {
     })
     expect(view.get('.scope').text()).toContain('DeepSeek')
     expect(view.get('.scope').text()).toContain('暂无可用的型号基准')
-    expect(view.get('.summary').text()).toContain('4 项通过')
+    expect(view.get('.summary').text()).toContain('100%')
     expect(view.get('.run-summary').text()).toContain(message)
-    expect(view.get('.signals header').text()).toContain('待核验')
+    expect(view.get('.signals header').text()).toContain(status === 'corePassed' ? '待核验' : '行为稳定')
     expect(view.get('.pair-score').text()).toContain(percent)
     expect(view.get('.echo strong').text()).toBe('100%')
     expect(view.text()).not.toContain('gpt-6.3-astra')

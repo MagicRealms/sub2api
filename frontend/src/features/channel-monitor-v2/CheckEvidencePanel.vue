@@ -40,11 +40,13 @@ async function enroll() {
   }
 }
 function verdictName(dimension: string, verdict: string) {
+  if (dimension === 'blind') return 'referenceOnly'
   if (dimension !== 'identity') return verdict
   if (verdict === 'pass' && !props.report.candidates?.length && behavior.value?.status === 'behaviorClosest') {
     return 'similarBehavior'
   }
   if (verdict !== 'unknown') return verdict
+  if (props.report.status === 'consistencyPassed') return 'behaviorStable'
   if (summaryHint.value) return 'unverified'
   return behavior.value?.samples === 3 ? 'behaviorOnly' : 'unverified'
 }
@@ -80,7 +82,6 @@ const families = computed(() => [
   ...new Set(samples.value.map((s) => s.family?.toUpperCase()).filter(Boolean))
 ])
 const protocols = computed(() => [...new Set(samples.value.map((s) => s.protocol).filter(Boolean))])
-const passCount = computed(() => props.report.evidence?.filter((row) => row.verdict === 'pass').length ?? 0)
 const correct = computed(() =>
   samples.value.reduce((count, s) => count + (s.blind?.filter((v) => v === 'pass').length ?? 0), 0)
 )
@@ -97,20 +98,19 @@ const correct = computed(() =>
       ><strong>{{ report.valid ?? 0 }} / 3</strong>
     </div>
     <div>
-      <small>{{ label('consistent') }}</small>
-      <strong v-if="summaryHint" class="passed-count">
-        {{ t('channelMonitorV2.checks.passedDimensions', { count: passCount }) }}
+      <small>{{ label('modelShare') }}</small>
+      <strong :class="{ 'passed-count': echoSummary.total && echoSummary.hits === echoSummary.total }">
+        {{ echoSummary.total ? echoSummary.percent + '%' : '—' }}
       </strong>
-      <strong v-else>{{ passCount }} / 5</strong>
     </div>
   </div>
   <div v-if="report.reason" class="notice">{{ label(report.reason) }}</div>
   <div class="signals">
-    <div v-for="(signal, i) in report.evidence" :key="signal.dimension" :data-verdict="signal.verdict">
+    <div v-for="(signal, i) in report.evidence" :key="signal.dimension" :data-verdict="signal.dimension === 'blind' ? 'reference' : signal.verdict">
       <header>
         <small>{{ String(i + 1).padStart(2, '0') }}</small>
         <b>{{ label(signal.dimension) }}</b>
-        <span :data-result="signal.verdict">{{
+        <span :data-result="signal.dimension === 'blind' ? 'reference' : signal.verdict">{{
           label(verdictName(signal.dimension, signal.verdict))
         }}</span>
       </header>

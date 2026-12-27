@@ -313,7 +313,7 @@ function history(next: boolean) {
           <div class="flex flex-wrap items-center gap-2">
             <b>{{ label(tab === 'fingerprint' ? 'details' : 'animation') }}</b>
             <span v-if="report && !running" class="tag" :data-result="report.status">{{
-              label(report.status === 'consistencyPassed' ? 'consistencyTitle' : report.status)
+              label(report.status)
             }}</span>
           </div>
           <div v-if="running" class="empty-state" role="status">

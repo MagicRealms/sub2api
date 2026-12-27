@@ -241,7 +241,7 @@ func (m *modelChecks) statuses(ctx context.Context, cards *ChannelMonitorV2Group
 	for key, text := range values {
 		pair := strings.TrimPrefix(key, checkPrefix+"latest:")
 		statuses[pair] = text
-		if text == "limited" || text == "matched" {
+		if text == "limited" || text == "matched" || text == "different" {
 			pending = append(pending, summaryKey(pair, fingerprintKind))
 		}
 	}

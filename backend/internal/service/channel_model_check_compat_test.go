@@ -233,3 +233,39 @@ func TestModelCheckGeminiAnimationUpstreamThinking(t *testing.T) {
 		require.Equal(t, tc.want, gjson.GetBytes(upstream.capturedBody[i], "generationConfig.thinkingConfig.thinkingLevel").String())
 	}
 }
+
+func TestModelCheckRebuildDrawingAttributes(t *testing.T) {
+	const doc = `<svg viewBox="0 0 400 300" xmlns:xlink="http://www.w3.org/1999/xlink" overflow="hidden" aria-label="Pelican: riding">
+<defs><linearGradient id="sky.blue" href="#ocean"/><linearGradient id="ocean"><stop id="tint" offset="0" stop-color="#086"/></linearGradient></defs>
+<animateTransform xlink:href="#wheel" type="rotate" from="0 80 170" to="360 80 170" dur="2s" repeatCount="indefinite"/>
+<g id="wheel" data-artist="private" pointer-events="none"><circle cx="80" cy="170" r="50" fill="url( '#sky.blue' )"/><path stroke="white" d="M30 170h100"/></g>
+<circle id="sun" r="12" cy="32" style="fill:url(&quot;#sky.blue&quot;)"/>
+<animate href="#sun" attributeName="cx" values="80;300;80" dur="2s" repeatCount="indefinite"/>
+</svg>`
+	s, art := checkSVGText(doc, CheckSample{})
+	require.True(t, s.Valid, s.PreviewIssue)
+	for _, drawing := range []string{art, publicAnimation(art)} {
+		require.NotEmpty(t, drawing)
+		require.Empty(t, validateAnimation(drawing))
+		require.NotContains(t, drawing, "href")
+		require.NotContains(t, drawing, "private")
+		require.NotContains(t, drawing, "pointer-events")
+		require.Equal(t, 2, strings.Count(drawing, "<stop "))
+		require.Equal(t, 1, strings.Count(drawing, `id="tint"`))
+		require.Contains(t, drawing, `</path><animateTransform`)
+		require.Contains(t, drawing, `id="sun" r="12"><animate `)
+		require.Equal(t, 2, strings.Count(drawing, "url(#sky.blue)"))
+	}
+	for _, change := range []struct{ from, to string }{
+		{"#wheel", "#unknown"}, {"#wheel", "https://example.invalid/wheel"}, {"#wheel", "#sky.blue"},
+		{"#sun", "#wheel/child"}, {"#sun", "//example.invalid/shape"},
+		{"#ocean", "#sky.blue"}, {"#ocean", "#sun"}, {"#ocean", "https://example.invalid/sky"},
+		{"overflow", "onload"}, {"overflow", "ONCLICK"}, {"'#sky.blue'", "'//example.invalid'"},
+		{"attributeName=\"cx\"", "attributeName=\"href\""}, {"pointer-events=\"none\"", "unknown=\"url(https://example.invalid)\""},
+	} {
+		s, art := checkSVGText(strings.Replace(doc, change.from, change.to, 1), CheckSample{})
+		require.False(t, s.Valid, change)
+		require.Equal(t, "previewBlocked", s.Reason)
+		require.Empty(t, art)
+	}
+}
