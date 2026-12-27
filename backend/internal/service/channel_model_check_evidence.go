@@ -168,6 +168,13 @@ func readCheckSample(body io.Reader, t ModelCheckTarget, c blindCheck) (s CheckS
 		s.Echo = model
 		s.Family = checkFamily(model)
 	}
+	if t.Kind == svgKind {
+		switch e.Status {
+		case "failed", "cancelled", "canceled", "in_progress", "queued":
+			s.Reason = "truncated"
+			return
+		}
+	}
 	text := e.extract(&s)
 	if s.Reason != "" {
 		return

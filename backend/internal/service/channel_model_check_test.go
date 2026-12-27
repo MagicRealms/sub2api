@@ -23,7 +23,7 @@ if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end
 if redis.call('EXISTS', KEYS[2]) == 1 then return -1 end
 if ARGV[3] ~= '' then
   if redis.call('EXISTS', KEYS[3]) == 1 then return -1 end
-  redis.call('SET', KEYS[3], ARGV[3], 'EX', 480)
+  redis.call('SET', KEYS[3], ARGV[3], 'EX', ARGV[4])
 end
 redis.call('DEL', KEYS[1])
 redis.call('SET', KEYS[2], 1, 'EX', ARGV[2])
@@ -50,8 +50,8 @@ func (s *modelCheckTestStore) List(ctx context.Context, key string, start, stop 
 func (s *modelCheckTestStore) Put(ctx context.Context, key, value string, ttl time.Duration) error {
 	return s.rdb.Set(ctx, key, value, ttl).Err()
 }
-func (s *modelCheckTestStore) Claim(ctx context.Context, ticket, cooldownKey, version string, cooldown int, activeKey, activeData string) (int, error) {
-	return redis.NewScript(modelCheckTestConsumeScript).Run(ctx, s.rdb, []string{ticket, cooldownKey, activeKey}, version, strconv.Itoa(cooldown), activeData).Int()
+func (s *modelCheckTestStore) Claim(ctx context.Context, ticket, cooldownKey, version string, cooldown int, activeKey, activeData string, leaseTTL time.Duration) (int, error) {
+	return redis.NewScript(modelCheckTestConsumeScript).Run(ctx, s.rdb, []string{ticket, cooldownKey, activeKey}, version, strconv.Itoa(cooldown), activeData, int64(leaseTTL/time.Second)).Int()
 }
 func (s *modelCheckTestStore) SaveReport(ctx context.Context, privateKey string, privateData []byte, sharedKey string, sharedData []byte, latestKey, status string, ttl time.Duration, activeKey, activeData string) error {
 	_, err := s.rdb.TxPipelined(ctx, func(pipe redis.Pipeliner) error {
@@ -90,15 +90,15 @@ func TestModelCheckSingleUseAndViewerIsolation(t *testing.T) {
 	ctx := context.Background()
 	ticket := checkTicket(10, "test")
 	require.NoError(t, testRedisStore(m).Set(ctx, ticket, "original", time.Minute).Err())
-	require.ErrorIs(t, m.claim(ctx, 11, "test", "original", 10, "", ""), errCheckChanged)
-	require.ErrorIs(t, m.claim(ctx, 10, "test", "changed", 10, "", ""), errCheckChanged)
+	require.ErrorIs(t, m.claim(ctx, 11, "test", "original", 10, ModelCheckTarget{}, ""), errCheckChanged)
+	require.ErrorIs(t, m.claim(ctx, 10, "test", "changed", 10, ModelCheckTarget{}, ""), errCheckChanged)
 	var n atomic.Int32
 	var wg sync.WaitGroup
 	for range 12 {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			if m.claim(ctx, 10, "test", "original", 10, "", "") == nil {
+			if m.claim(ctx, 10, "test", "original", 10, ModelCheckTarget{}, "") == nil {
 				n.Add(1)
 			}
 		}()
@@ -106,12 +106,12 @@ func TestModelCheckSingleUseAndViewerIsolation(t *testing.T) {
 	wg.Wait()
 	require.Equal(t, int32(1), n.Load())
 	require.NoError(t, testRedisStore(m).Set(ctx, ticket, "next", time.Minute).Err())
-	require.Error(t, m.claim(ctx, 10, "test", "next", 10, "", ""))
+	require.Error(t, m.claim(ctx, 10, "test", "next", 10, ModelCheckTarget{}, ""))
 	mr.FastForward(11 * time.Second)
-	require.NoError(t, m.claim(ctx, 10, "test", "next", 10, "", ""))
+	require.NoError(t, m.claim(ctx, 10, "test", "next", 10, ModelCheckTarget{}, ""))
 	require.NoError(t, testRedisStore(m).Set(ctx, ticket, "expired", time.Minute).Err())
 	mr.FastForward(2 * time.Minute)
-	require.ErrorIs(t, m.claim(ctx, 10, "test", "expired", 10, "", ""), errCheckChanged)
+	require.ErrorIs(t, m.claim(ctx, 10, "test", "expired", 10, ModelCheckTarget{}, ""), errCheckChanged)
 }
 func TestModelCheckVersion(t *testing.T) {
 	p := checkPlan{key: &APIKey{Key: "demo"}, config: DefaultModelCheckSettings(), quote: ModelCheckQuote{Estimate: .05}}

@@ -26,9 +26,9 @@ func TestModelCheckJobLeaseAndVisibility(t *testing.T) {
 	for _, ticket := range []string{"one", "two"} {
 		require.NoError(t, m.store.Put(ctx, checkTicket(1, ticket), "v", time.Minute))
 	}
-	require.NoError(t, m.claim(ctx, 1, "one", "v", 5, target.active(1), r.runningData))
+	require.NoError(t, m.claim(ctx, 1, "one", "v", 5, target, r.runningData))
 	mr.FastForward(10 * time.Second)
-	require.Error(t, m.claim(ctx, 1, "two", "v", 5, target.active(1), r.runningData))
+	require.Error(t, m.claim(ctx, 1, "two", "v", 5, target, r.runningData))
 	pending, err := service.CheckJob(ctx, 1, target, r.ID)
 	require.NoError(t, err)
 	require.Equal(t, "running", pending.Status)
@@ -51,7 +51,7 @@ func TestModelCheckJobLeaseAndVisibility(t *testing.T) {
 	for _, secret := range []string{"private-id", r.ID, r.Reference, "charges"} {
 		require.NotContains(t, summary[0], secret)
 	}
-	require.NoError(t, m.claim(ctx, 1, "two", "v", 5, target.active(1), "replacement"))
+	require.NoError(t, m.claim(ctx, 1, "two", "v", 5, target, "replacement"))
 	require.NoError(t, m.save(ctx, 1, r))
 	require.Equal(t, "replacement", testRedisStore(m).Get(ctx, target.active(1)).Val())
 }
@@ -228,4 +228,75 @@ func TestModelCheckIndependentRequestsCompleteInHistory(t *testing.T) {
 		require.Empty(t, result.Candidates)
 	}
 	require.Len(t, prompts, 3)
+}
+
+func TestModelCheckAnimationDeadline(t *testing.T) {
+	target := ModelCheckTarget{7, "gpt-test", svgKind}
+	require.Equal(t, 15*time.Minute, target.timeout())
+	require.Equal(t, 20*time.Minute, target.leaseTTL())
+	fingerprint := ModelCheckTarget{7, "gpt-test", fingerprintKind}
+	require.Equal(t, 5*time.Minute, fingerprint.timeout())
+	require.Equal(t, 8*time.Minute, fingerprint.leaseTTL())
+
+	key := &APIKey{ID: 7, UserID: 9, Key: "fake-key", User: &User{ID: 9}, Quota: 7}
+	svc := &ChannelMonitorV2Service{probe: NewChannelMonitorService(nil, nil)}
+	keys := NewAPIKeyService(localMonitorSelectedKeys{key: key}, nil, nil, nil, nil, nil, nil)
+	const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300"><circle r="20"><animate attributeName="cx" values="0;200;0" dur="3s" repeatCount="indefinite"/></circle></svg>`
+	delta := fmt.Sprintf("data: {\"type\":\"response.output_text.delta\",\"delta\":%q}\n\n", svg)
+	const done = "data: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\",\"output\":[]}}\n\n"
+	for _, tc := range []struct {
+		name, body, reason, state string
+		status                    int
+	}{
+		{"complete SSE", delta + done, "", "settled", 200},
+		{"complete JSON", fmt.Sprintf(`{"output_text":%q}`, svg), "", "settled", 200},
+		{"no terminal", delta, "animationDeadline", "waived", 200},
+		{"partial event", delta + "data: {", "animationDeadline", "waived", 200},
+		{"partial JSON", `{"output_text":`, "animationDeadline", "waived", 200},
+		{"no output", "", "animationDeadline", "waived", 200},
+		{"unsafe", strings.Replace(delta, "<circle", "<script/><circle", 1) + done, "previewBlocked", "waived", 200},
+		{"upstream timeout", "", "timedOut", "settled", 504},
+		{"upstream refusal", delta + "data: {\"type\":\"response.refusal.done\"}\n\n", "refused", "settled", 200},
+		{"upstream failure", delta + "data: {\"type\":\"response.failed\"}\n\n", "truncated", "settled", 200},
+		{"failed JSON", fmt.Sprintf(`{"status":"failed","output_text":%q}`, svg), "truncated", "settled", 200},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var calls, bills int
+			repo := &checkBillingRepo{}
+			svc.probe.SetLocalProbeGateway(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				calls++
+				// Simulate a gateway draining and recording usage after the local deadline.
+				<-r.Context().Done()
+				w.WriteHeader(tc.status)
+				_, _ = fmt.Fprint(w, tc.body)
+				require.True(t, HoldModelCheckUsage(r.Context(), func(ctx context.Context) {
+					bills++
+					params := &postUsageBillingParams{APIKey: key, User: key.User, Cost: &CostBreakdown{ActualCost: .125, TotalCost: 1}, Account: &Account{ID: 1}}
+					u := &UsageLog{ActualCost: .125, TotalCost: 1, InputTokens: 377, CacheReadTokens: 3328, OutputTokens: 23882}
+					applied, err := applyUsageBilling(ctx, "probe", u, params, &billingDeps{deferredService: &DeferredService{}}, repo)
+					require.NoError(t, err)
+					require.True(t, applied)
+					require.Equal(t, float64(1), orderedRouteAccountTotal(params.Cost))
+				}))
+			}), keys)
+			p := &checkPlan{key: key, group: &Group{Platform: PlatformOpenAI}, requests: 1, config: DefaultModelCheckSettings(), quote: ModelCheckQuote{OutputTokens: 32000}}
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Millisecond)
+			defer cancel()
+			sample, art := svc.checkOnce(ctx, 9, "127.0.0.1", p, ModelCheckInput{KeyID: 7, ModelCheckTarget: target})
+			require.Equal(t, 1, calls)
+			require.Equal(t, 1, bills)
+			require.Equal(t, tc.reason, sample.Reason)
+			require.Equal(t, tc.reason == "", art != "")
+			require.Len(t, sample.Charges, 1)
+			require.Equal(t, tc.state, sample.Charges[0].State)
+			require.Equal(t, 3705, sample.Charges[0].Input)
+			require.Equal(t, 23882, sample.Charges[0].Output)
+			if tc.state == "waived" {
+				require.Zero(t, repo.command.BalanceCost)
+				require.Zero(t, repo.command.APIKeyQuotaCost)
+			} else {
+				require.Equal(t, .125, repo.command.BalanceCost)
+			}
+		})
+	}
 }

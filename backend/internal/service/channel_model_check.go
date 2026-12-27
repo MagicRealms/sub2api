@@ -39,7 +39,7 @@ type ModelCheckStore interface {
 	GetMany(context.Context, []string) (map[string]string, error)
 	List(context.Context, string, int64, int64) ([]string, error)
 	Put(context.Context, string, string, time.Duration) error
-	Claim(context.Context, string, string, string, int, string, string) (int, error)
+	Claim(context.Context, string, string, string, int, string, string, time.Duration) (int, error)
 	SaveReport(context.Context, string, []byte, string, []byte, string, string, time.Duration, string, string) error
 }
 
@@ -444,8 +444,8 @@ func (s *ChannelMonitorV2Service) CheckQuote(ctx context.Context, user int64, in
 
 // The store performs this check atomically so duplicate confirmations cannot
 // consume the same quote or bypass the per-user cooldown.
-func (m *modelChecks) claim(ctx context.Context, user int64, id, version string, cooldown int, activeKey, activeData string) error {
-	n, err := m.store.Claim(ctx, checkTicket(user, id), fmt.Sprintf("%scooldown:%d", checkPrefix, user), version, cooldown, activeKey, activeData)
+func (m *modelChecks) claim(ctx context.Context, user int64, id, version string, cooldown int, target ModelCheckTarget, activeData string) error {
+	n, err := m.store.Claim(ctx, checkTicket(user, id), fmt.Sprintf("%scooldown:%d", checkPrefix, user), version, cooldown, target.active(user), activeData, target.leaseTTL())
 	if err != nil {
 		return errCheckUnavailable
 	}

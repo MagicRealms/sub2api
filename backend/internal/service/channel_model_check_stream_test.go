@@ -41,7 +41,7 @@ func TestModelCheckSVGStream(t *testing.T) {
 			}
 			require.True(t, a.started)
 			require.Zero(t, w.body.Len())
-			sample, art := a.result()
+			sample, art := a.result(false)
 			require.Equal(t, tc.reason, sample.Reason)
 			if tc.reason != "" {
 				require.Empty(t, art)
@@ -55,7 +55,7 @@ func TestModelCheckSVGStream(t *testing.T) {
 	for _, wire := range []string{strings.Repeat("a", checkSVGReplyLimit+1), strings.Repeat(fmt.Sprintf("data: {\"type\":\"response.output_text.delta\",\"delta\":%q}\n\n", strings.Repeat("a", 1<<20)), 3)} {
 		var a checkSVGStream
 		a.write([]byte(wire))
-		sample, art := a.result()
+		sample, art := a.result(false)
 		require.Equal(t, "tooLarge", sample.Reason)
 		require.Empty(t, art)
 	}

@@ -341,7 +341,13 @@ func (s *ChannelMonitorService) localProbeRequest(req *http.Request, keyID, grou
 		return nil, errProbeOverflow
 	}
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		// The gateway may continue consuming an animation after the local
+		// deadline to finalize usage. Let the checker inspect those bytes.
+		// Never synthesize success on cancellation or an empty response.
+		if err != context.DeadlineExceeded || paid == nil || paid.animation == nil ||
+			(!paid.animation.started && response.body.Len() == 0 && response.status < 400) {
+			return nil, err
+		}
 	}
 	status := response.status
 	if status == 0 {

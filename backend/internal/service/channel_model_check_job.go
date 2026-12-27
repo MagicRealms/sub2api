@@ -32,6 +32,24 @@ func WaitModelChecks(ctx context.Context) {
 	}
 }
 
+// A single max-effort drawing can stream for several minutes. These budgets
+// apply only to in-process checks, independently of the public HTTP gateway.
+func (t ModelCheckTarget) timeout() time.Duration {
+	if t.Kind == svgKind {
+		return 15 * time.Minute
+	}
+	return 5 * time.Minute
+}
+
+func (t ModelCheckTarget) leaseTTL() time.Duration {
+	if t.Kind == svgKind {
+		// Keep polling and duplicate protection alive during the gateway's
+		// post-deadline drain, settlement, and report persistence.
+		return t.timeout() + 5*time.Minute
+	}
+	return t.timeout() + 3*time.Minute
+}
+
 func (t ModelCheckTarget) active(user int64) string {
 	return fmt.Sprintf("%sactive:%d:%s", checkPrefix, user, t.suffix())
 }
@@ -100,7 +118,7 @@ func (s *ChannelMonitorV2Service) RunModelCheck(ctx context.Context, user int64,
 	report.runningData = string(raw)
 	// The single-use ticket, user cooldown and exclusive per-target lease are
 	// committed together. A lost HTTP response can be recovered from history.
-	if err = s.checks.claim(ctx, user, input.QuoteID, p.version(input), p.config.Cooldown, report.active(user), report.runningData); err != nil {
+	if err = s.checks.claim(ctx, user, input.QuoteID, p.version(input), p.config.Cooldown, input.ModelCheckTarget, report.runningData); err != nil {
 		<-modelCheckSlots
 		return nil, err
 	}
@@ -125,7 +143,7 @@ func (s *ChannelMonitorV2Service) executeCheck(user int64, ip string, p *checkPl
 			log.Printf("model check result unavailable, job=%s user=%d", r.ID, user)
 		}
 	}()
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), input.timeout())
 	defer cancel()
 	for n := 0; n < p.requests; n++ {
 		if ctx.Err() != nil {
@@ -167,10 +185,10 @@ func (s *ChannelMonitorV2Service) checkOnce(ctx context.Context, user int64, ip 
 			art = ""
 		}
 		sample.Duration = time.Since(started).Milliseconds()
-		// A local buffer/preview failure must not debit the customer's balance.
-		// Other outcomes (including refusals and incomplete model output) use the
-		// gateway's real usage, never a separate quote debit or a speculative refund.
-		waive := in.Kind == svgKind && (sample.Reason == "tooLarge" || sample.Reason == "previewBlocked" || sample.Reason == "internalError")
+		// Keep supplier usage. Only failures in the local collector/preview
+		// qualify for a waiver, never an upstream 408/504 or a normal refusal.
+		waive := in.Kind == svgKind && (sample.Reason == "tooLarge" || sample.Reason == "previewBlocked" ||
+			sample.Reason == "internalError" || sample.Reason == "animationDeadline")
 		sample.Charges = usage.settle(user, in.KeyID, waive)
 	}()
 	body, path := modelCheckRequest(p, in)
@@ -188,6 +206,8 @@ func (s *ChannelMonitorV2Service) checkOnce(ctx context.Context, user int64, ip 
 		switch {
 		case errors.Is(err, errProbeOverflow):
 			sample.Reason = "tooLarge"
+		case in.Kind == svgKind && ctx.Err() == context.DeadlineExceeded:
+			sample.Reason = "animationDeadline"
 		case ctx.Err() != nil || errors.Is(err, context.DeadlineExceeded):
 			sample.Reason = "timedOut"
 		default:
@@ -204,8 +224,15 @@ func (s *ChannelMonitorV2Service) checkOnce(ctx context.Context, user int64, ip 
 		}
 		return
 	}
+	// A detached gateway can finish during its usage drain. Validate the
+	// actual response first, even if the job deadline has just elapsed.
+	late := in.Kind == svgKind && ctx.Err() == context.DeadlineExceeded
 	if probe.animation != nil && probe.animation.started {
-		return probe.animation.result()
+		return probe.animation.result(late)
 	}
-	return readCheckSample(res.Body, in.ModelCheckTarget, p.challenge)
+	sample, art = readCheckSample(res.Body, in.ModelCheckTarget, p.challenge)
+	if late && sample.Reason == "badResponse" {
+		sample.Reason = "animationDeadline"
+	}
+	return sample, art
 }

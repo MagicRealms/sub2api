@@ -14,7 +14,7 @@ if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end
 if redis.call('EXISTS', KEYS[2]) == 1 then return -1 end
 if ARGV[3] ~= '' then
   if redis.call('EXISTS', KEYS[3]) == 1 then return -1 end
-  redis.call('SET', KEYS[3], ARGV[3], 'EX', 480)
+  redis.call('SET', KEYS[3], ARGV[3], 'EX', ARGV[4])
 end
 redis.call('DEL', KEYS[1])
 redis.call('SET', KEYS[2], 1, 'EX', ARGV[2])
@@ -50,8 +50,8 @@ func (s *modelCheckStore) Put(ctx context.Context, key, value string, ttl time.D
 	return s.rdb.Set(ctx, key, value, ttl).Err()
 }
 
-func (s *modelCheckStore) Claim(ctx context.Context, ticket, cooldownKey, version string, cooldown int, activeKey, activeData string) (int, error) {
-	return redis.NewScript(modelCheckConsumeScript).Run(ctx, s.rdb, []string{ticket, cooldownKey, activeKey}, version, strconv.Itoa(cooldown), activeData).Int()
+func (s *modelCheckStore) Claim(ctx context.Context, ticket, cooldownKey, version string, cooldown int, activeKey, activeData string, leaseTTL time.Duration) (int, error) {
+	return redis.NewScript(modelCheckConsumeScript).Run(ctx, s.rdb, []string{ticket, cooldownKey, activeKey}, version, strconv.Itoa(cooldown), activeData, int64(leaseTTL/time.Second)).Int()
 }
 
 func (s *modelCheckStore) SaveReport(ctx context.Context, privateKey string, privateData []byte, sharedKey string, sharedData []byte, latestKey, status string, ttl time.Duration, activeKey, activeData string) error {

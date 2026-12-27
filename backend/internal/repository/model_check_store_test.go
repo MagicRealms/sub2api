@@ -18,16 +18,17 @@ func TestModelCheckRedisExclusiveLeaseAndTerminalHistory(t *testing.T) {
 	store := NewModelCheckStore(rdb)
 	ctx := context.Background()
 	for _, ticket := range []string{"ticket-1", "ticket-2"} {
-		require.NoError(t, store.Put(ctx, ticket, "version", 2*time.Minute))
+		require.NoError(t, store.Put(ctx, ticket, "version", 18*time.Minute))
 	}
 	claim := func(ticket, job string) int {
-		n, err := store.Claim(ctx, ticket, "cooldown", "version", 10, "pending", job)
+		n, err := store.Claim(ctx, ticket, "cooldown", "version", 10, "pending", job, 20*time.Minute)
 		require.NoError(t, err)
 		return n
 	}
 	require.Equal(t, 1, claim("ticket-1", "one"))
 	require.Zero(t, claim("ticket-1", "again"))
-	mock.FastForward(time.Minute)
+	require.Equal(t, 20*time.Minute, mock.TTL("pending"))
+	mock.FastForward(17 * time.Minute)
 	require.Equal(t, -1, claim("ticket-2", "two"))
 	finish := func(id string) {
 		require.NoError(t, store.SaveReport(ctx, "private", []byte(id), "public", []byte("summary"), "latest", "limited", time.Hour, "pending", id))

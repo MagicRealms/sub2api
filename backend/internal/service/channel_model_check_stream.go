@@ -100,7 +100,7 @@ func (a *checkSVGStream) dispatch() {
 		event = typ
 	}
 	switch event {
-	case "error", "response.failed", "response.cancelled", "response.incomplete":
+	case "error", "response.failed", "response.cancelled", "response.canceled", "response.incomplete":
 		a.sample.Reason = "truncated"
 	case "response.refusal.delta", "response.refusal.done":
 		a.sample.Reason = "refused"
@@ -178,11 +178,14 @@ func (a *checkSVGStream) dispatch() {
 	}
 }
 
-func (a *checkSVGStream) result() (CheckSample, string) {
+func (a *checkSVGStream) result(deadlineExceeded bool) (CheckSample, string) {
 	if len(a.line) > 0 {
 		a.readLine(bytes.TrimSuffix(a.line, []byte{'\r'}))
 	}
 	a.dispatch()
+	if deadlineExceeded && !a.finished && (a.sample.Reason == "" || a.sample.Reason == "badResponse") {
+		a.sample.Reason = "animationDeadline"
+	}
 	if a.sample.Reason == "" && !a.finished {
 		a.sample.Reason = "truncated"
 	}

@@ -138,6 +138,32 @@ describe('Model check dialog', () => {
     reopened.unmount()
   })
 
+  it('keeps polling through animation settlement without starting another paid request', async () => {
+    api.history.mockResolvedValue({ ...data, pending: { ...job, at: new Date(Date.now() - 899000).toISOString() } })
+    api.job.mockResolvedValueOnce({ ...job, status: 'ready', svg: '<svg/>' })
+    const dialog = render()
+    await flushPromises()
+    expect(dialog.text()).toContain('15 分钟')
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(dialog.text()).toContain('核对最终响应')
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(dialog.find('img.art').exists()).toBe(true)
+    expect(api.run).not.toHaveBeenCalled()
+    dialog.unmount()
+  })
+
+  it('distinguishes a previously billed timeout from an unbilled animation', async () => {
+    const sample = { charges: [{ state: 'settled', cost: 0.307080704, input_tokens: 3705, output_tokens: 23882 }] }
+    const record = { ...job, status: 'incomplete', reason: 'timedOut', samples: [sample] }
+    api.history.mockResolvedValue({ ...data, mine: [record] })
+    const dialog = render()
+    await flushPromises()
+    expect(dialog.text()).toContain('未保存可重播动画')
+    expect(dialog.text()).toContain('$0.307080704')
+    expect(api.run).not.toHaveBeenCalled()
+    dialog.unmount()
+  })
+
   it('renders every blind answer, keeps uncalibrated identity distinct and prevents stale tab writes', async () => {
     const sample = {
       valid: true,

@@ -287,7 +287,9 @@ function history(next: boolean) {
             <strong
               >{{ label('running') }} <span v-if="pending">{{ elapsed }}s</span></strong
             >
-            <span v-if="pending" class="text-center px-4 text-xs">{{ label('background') }}</span>
+            <span v-if="pending" class="text-center px-4 text-xs">{{
+              label(tab === 'svg' ? (elapsed >= 900 ? 'animationFinishing' : 'animationBackground') : 'background')
+            }}</span>
           </div>
           <div v-else-if="!report" class="empty-state">
             <Icon :name="tab === 'fingerprint' ? 'shield' : 'eye'" size="xl" />
@@ -313,7 +315,11 @@ function history(next: boolean) {
               </button>
             </template>
             <p v-else class="caution">
-              {{ label(report.reason || 'checkFailed') }}
+              {{
+                label(report.kind === 'svg' && report.reason === 'timedOut' && confirmed && totalCost > 0
+                  ? 'billedTimeout'
+                  : report.reason || 'checkFailed')
+              }}
               <span v-if="report.samples?.[0]?.http"> · HTTP {{ report.samples[0].http }}</span>
             </p>
             <details v-if="!shared && report.samples?.length" class="receipt">
