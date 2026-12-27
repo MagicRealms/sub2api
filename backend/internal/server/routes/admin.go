@@ -823,6 +823,8 @@ func registerChannelIQRoutes(admin *gin.RouterGroup, h *handler.Handlers) {
 		channelIQ.GET("", h.Admin.ChannelIQ.Get)
 		channelIQ.GET("/checks", h.ChannelMonitorV2.GetCheckSettings)
 		channelIQ.PUT("/checks", h.ChannelMonitorV2.SaveCheckSettings)
+		channelIQ.POST("/checks/profiles", h.ChannelMonitorV2.EnrollBehavior)
+		channelIQ.DELETE("/checks/profiles/:id", h.ChannelMonitorV2.RemoveBehavior)
 		channelIQ.PUT("", h.Admin.ChannelIQ.Save)
 		channelIQ.PUT("/visibility", h.Admin.ChannelIQ.SetVisibility)
 		channelIQ.POST("/run", h.Admin.ChannelIQ.Run)

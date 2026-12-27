@@ -155,6 +155,7 @@ func (s *ChannelMonitorV2Service) executeCheck(user int64, ip string, p *checkPl
 		}
 	}
 	r.summarize(p.config.References, p.key.User.IsAdmin())
+	r.assessBehavior(p.config, p.key.User.IsAdmin())
 }
 
 func (s *ChannelMonitorV2Service) checkOnce(ctx context.Context, user int64, ip string, p *checkPlan, in ModelCheckInput) (sample CheckSample, art string) {

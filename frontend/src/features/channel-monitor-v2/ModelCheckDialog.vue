@@ -300,7 +300,7 @@ function history(next: boolean) {
                 >· {{ label('reasoning') }} {{ report.requested_effort }}</span
               >
             </div>
-            <CheckEvidencePanel v-if="report.evidence" :report="report" :admin="auth.isAdmin && !shared" />
+            <CheckEvidencePanel v-if="report.evidence" :key="report.id" :report="report" :admin="auth.isAdmin && !shared" />
             <template v-else-if="image">
               <img :key="playback" class="art" :src="image" :alt="label('animation')" />
               <button

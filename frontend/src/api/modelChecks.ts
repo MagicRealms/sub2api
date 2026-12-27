@@ -26,7 +26,25 @@ export interface CheckSample {
   duration_ms?: number
   charges?: CheckCharge[]
 }
+export interface BehaviorProfile {
+  id: string
+  model: string
+  at: string
+  active: boolean
+  pairs: number
+  total: number
+}
+
 export interface CheckReport extends CheckTarget {
+  can_enroll?: boolean
+  behavior?: {
+    samples: number
+    pairs: number
+    total: number
+    unanimous: number
+    status: string
+    candidates?: { model: string; family: string; hits: number; stability: number }[]
+  }
   id: string
   status: string
   at: string
@@ -97,7 +115,14 @@ export const modelChecks = {
     return (await apiClient.post<CheckReport>(checks + '/run', data, { timeout: 30000 })).data
   },
   async settings() {
-    return (await apiClient.get<{ settings: CheckSettings; defaults: CheckSettings }>(settings)).data
+    return (await apiClient.get<{ settings: CheckSettings; defaults: CheckSettings; profiles?: BehaviorProfile[] }>(settings)).data
+  },
+  async enroll(report: CheckReport) {
+    const { model, group_id, kind, id } = report
+    await apiClient.post(settings + '/profiles', { model, group_id, kind, job_id: id, confirm: true })
+  },
+  async removeProfile(id: string) {
+    await apiClient.delete(settings + '/profiles/' + encodeURIComponent(id))
   },
   async save(data: CheckSettings) {
     return (await apiClient.put<CheckSettings>(settings, data)).data

@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import type { CheckReport, CheckSample } from '@/api/modelChecks'
+import { modelChecks, type CheckReport, type CheckSample } from '@/api/modelChecks'
 
 const props = defineProps<{ report: CheckReport; admin: boolean }>()
 const { t } = useI18n()
@@ -10,6 +10,28 @@ function responseLabel(sample: CheckSample) {
   if (sample.reason) return label(sample.reason)
   if (!sample.valid) return label('unknown')
   return label(sample.format ? 'valid' : 'normalized')
+}
+const behavior = computed(() => props.report.behavior)
+const nearest = computed(() => behavior.value?.candidates?.[0])
+const registration = ref<'idle' | 'confirm' | 'busy' | 'done' | 'error'>('idle')
+const percent = (value: number, total: number) => total > 0 ? Math.round((value * 1000) / total) / 10 + '%' : '—'
+async function enroll() {
+  if (!props.admin || !props.report.can_enroll || registration.value !== 'confirm') return
+  registration.value = 'busy'
+  try {
+    await modelChecks.enroll(props.report)
+    registration.value = 'done'
+  } catch {
+    registration.value = 'error'
+  }
+}
+function verdictName(dimension: string, verdict: string) {
+  if (dimension !== 'identity') return verdict
+  if (verdict === 'pass' && !props.report.candidates?.length && behavior.value?.status === 'behaviorClosest') {
+    return 'similarBehavior'
+  }
+  if (verdict !== 'unknown') return verdict
+  return behavior.value?.samples === 3 ? 'behaviorOnly' : 'unverified'
 }
 const questions = ['checksum', 'arithmetic', 'reverse', 'phrase']
 const samples = computed(() => props.report.samples ?? [])
@@ -71,11 +93,55 @@ const correct = computed(() =>
         <small>{{ String(i + 1).padStart(2, '0') }}</small>
         <b>{{ label(signal.dimension) }}</b>
         <span :data-result="signal.verdict">{{
-          label(signal.dimension === 'identity' && signal.verdict === 'unknown' ? 'unverified' : signal.verdict)
+          label(verdictName(signal.dimension, signal.verdict))
         }}</span>
       </header>
       <template v-if="samples.length">
         <template v-if="signal.dimension === 'identity'">
+          <div v-if="behavior" class="behavior">
+            <div class="profile-stats">
+              <span>{{ label('behaviorAnswers') }} <b>{{ behavior.samples }} / 3</b></span>
+              <template v-if="behavior.samples === 3">
+                <span>{{ label('unanimous') }} <b>{{ behavior.unanimous }} / 12</b></span>
+                <span>{{ label('repeatability') }} <b>{{ percent(behavior.pairs, behavior.total) }}</b></span>
+              </template>
+            </div>
+            <p class="sub">{{ label(behavior.status) }}</p>
+            <template v-if="behavior.candidates?.length">
+              <div v-for="(item, rank) in behavior.candidates" :key="item.model" class="match-row"
+                :class="{ leading: rank === 0 && behavior.status === 'behaviorClosest' }">
+                <div class="match-name">
+                  <small>#{{ rank + 1 }}</small>
+                  <b>{{ item.model }}</b>
+                  <small v-if="item.model.toLowerCase() === report.model.toLowerCase()" class="declared">
+                    {{ label('declared') }}
+                  </small>
+                </div>
+                <div class="match-score">{{ label('similarity') }} <b>{{ percent(item.hits, behavior.total) }}</b></div>
+                <progress :aria-label="item.model" :max="behavior.total" :value="item.hits"></progress>
+              </div>
+            </template>
+            <details class="sub score-details">
+              <summary>{{ label('behaviorMethod') }}</summary>
+              <p>{{ label('behaviorExplanation') }}</p>
+              <div v-for="item in behavior.candidates" :key="item.model">
+                {{ item.model }} · {{ item.hits }} / {{ behavior.total }} · {{ label('referenceStability') }}
+                {{ percent(item.stability, behavior.total) }}
+              </div>
+            </details>
+            <div v-if="admin && report.can_enroll" class="enroll">
+              <button v-if="registration === 'idle'" class="btn btn-secondary btn-sm" type="button"
+                @click="registration = 'confirm'">{{ label('saveProfile') }}</button>
+              <template v-else-if="registration === 'confirm'">
+                <p>{{ t('channelMonitorV2.checks.confirmProfile', { model: report.model }) }}</p>
+                <div class="flex flex-wrap gap-2 mt-2">
+                  <button type="button" class="btn btn-primary btn-sm" @click="enroll">{{ label('confirmSave') }}</button>
+                  <button type="button" class="btn btn-secondary btn-sm" @click="registration = 'idle'">{{ t('common.cancel') }}</button>
+                </div>
+              </template>
+              <span v-else role="status">{{ registration === 'busy' ? t('common.loading') : label(registration === 'done' ? 'profileSaved' : 'profileError') }}</span>
+            </div>
+          </div>
           <template v-if="report.identity">
             <div class="identity-stats">
               <span>{{ label('nativeSamples') }} <b>{{ report.identity.native_samples }} / {{ report.valid }}</b></span>
@@ -87,7 +153,9 @@ const correct = computed(() =>
                 {{ label('shapeAgreement') }} <b>{{ report.identity.shape_agreement }} / {{ report.valid }}</b>
               </span>
             </div>
-            <div v-if="report.identity.reason" class="sub">{{ label(report.identity.reason) }}</div>
+            <div v-if="report.identity.reason && (!behavior || report.identity.native_samples)" class="sub">
+              {{ label(report.identity.reason) }}
+            </div>
           </template>
           <div v-else-if="!report.candidates?.length" class="sub">{{ label('uncalibrated') }}</div>
           <div v-for="(candidate, n) in report.candidates" :key="candidate.model" class="candidate">
@@ -102,6 +170,9 @@ const correct = computed(() =>
         </template>
         <div v-else-if="signal.dimension === 'family'" class="sub">
           {{ label('observed') }} <strong>{{ families.join(' / ') || '—' }}</strong>
+          <span v-if="nearest && behavior?.status === 'behaviorClosest'">
+            · {{ label('nearestFamily') }} <strong>{{ nearest.family.toUpperCase() }}</strong>
+          </span>
         </div>
         <template v-else-if="signal.dimension === 'blind'">
           <div class="sub">{{ label('passed') }} {{ correct }} / 12</div>
@@ -306,11 +377,82 @@ summary {
   gap: 4px;
   font-size: 12px;
 }
+.match-row progress,
 .candidate progress {
   grid-column: span 2;
   width: 100%;
-  height: 6px;
-  accent-color: var(--blue);
+  height: 5px;
+  appearance: none;
+  border: 0;
+  border-radius: 999px;
+  background: var(--line);
+  overflow: hidden;
+}
+.signals progress::-webkit-progress-bar {
+  background: var(--line);
+}
+.signals progress::-webkit-progress-value {
+  background: var(--blue);
+  border-radius: inherit;
+}
+.signals progress::-moz-progress-bar {
+  background: var(--blue);
+  border-radius: inherit;
+}
+.behavior {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  margin-top: 9px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--line);
+}
+.profile-stats, .match-name, .match-score {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+.profile-stats {
+  gap: 6px 16px;
+}
+.profile-stats b, .match-score b {
+  color: var(--blue);
+  white-space: nowrap;
+}
+.match-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 6px 10px;
+  margin-top: 6px;
+  padding: 8px 10px;
+  border-radius: 9px;
+  background: var(--wash);
+  border: 1px solid var(--line);
+}
+.match-row.leading {
+  border-color: var(--blue);
+  background: var(--soft);
+}
+.declared {
+  border-radius: 6px;
+  background-color: var(--wash);
+  color: var(--blue);
+  padding: 1px 5px;
+}
+.score-details p, .enroll {
+  margin-top: 7px;
+  line-height: 1.65;
+}
+.enroll {
+  color: var(--blue);
+}
+@media (max-width: 520px) {
+  .match-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .match-row progress {
+    grid-column: 1;
+  }
 }
 @media (max-width: 1100px) {
   .questions {
@@ -337,7 +479,7 @@ summary {
     grid-column: 1 / -1;
     padding: 9px 12px;
   }
-  .signals:not(:has(.candidate, .identity-stats)) > div:nth-child(-n + 2) {
+  .signals:not(:has(.candidate, .identity-stats, .behavior)) > div:nth-child(-n + 2) {
     grid-column: span 1;
   }
   .response-lines {

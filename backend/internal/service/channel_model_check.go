@@ -50,6 +50,8 @@ type modelChecks struct {
 }
 
 type ModelCheckSettings struct {
+	profiles           []behaviorProfile
+	profileRaw         string
 	References         []CheckReference `json:"references,omitempty"`
 	Enabled            bool             `json:"enabled"`
 	FingerprintEnabled bool             `json:"fingerprint_enabled"`
@@ -82,7 +84,7 @@ func (s *ChannelMonitorV2Service) CheckSettings(ctx context.Context) (ModelCheck
 	if s.checks == nil || s.checks.settings == nil {
 		return cfg, errCheckUnavailable
 	}
-	m, err := s.checks.settings.settingRepo.GetMultiple(ctx, []string{modelCheckSetting})
+	m, err := s.checks.settings.settingRepo.GetMultiple(ctx, []string{modelCheckSetting, behaviorSetting})
 	if err != nil {
 		return cfg, errCheckUnavailable
 	}
@@ -112,7 +114,7 @@ func (s *ChannelMonitorV2Service) CheckSettings(ctx context.Context) (ModelCheck
 	if NormalizeMaxReasoningEffort(cfg.ReasoningEffort) == "" {
 		cfg.ReasoningEffort = legacy.ReasoningEffort
 	}
-	if !cfg.valid() {
+	if !cfg.valid() || cfg.loadProfiles(m[behaviorSetting]) != nil {
 		return cfg, errCheckUnavailable
 	}
 	return cfg, nil
@@ -144,7 +146,10 @@ type CheckEvidence struct {
 	Verdict   string `json:"verdict"`
 }
 type ModelCheckReport struct {
-	ID string `json:"id"`
+	Behavior  *BehaviorResult `json:"behavior,omitempty"`
+	CanEnroll bool            `json:"can_enroll,omitempty"`
+	capture   *behaviorCapture
+	ID        string `json:"id"`
 	ModelCheckTarget
 	Status          string           `json:"status"`
 	At              time.Time        `json:"at"`
@@ -320,10 +325,15 @@ func (s *ChannelMonitorV2Service) CheckHistory(ctx context.Context, user int64, 
 			return nil, errCheckUnavailable
 		}
 		for _, raw := range records {
-			var report ModelCheckReport
-			if json.Unmarshal([]byte(raw), &report) == nil && report.ModelCheckTarget == target && report.At.After(time.Now().Add(-checkTTL)) {
-				*list.dest = append(*list.dest, report)
+			var record storedCheckReport
+			if json.Unmarshal([]byte(raw), &record) != nil || record.ModelCheckTarget != target || !record.At.After(time.Now().Add(-checkTTL)) {
+				continue
 			}
+			if record.CanEnroll {
+				record.CanEnroll = list.dest == &out.Mine && record.Capture != nil &&
+					record.Capture.Version == cfg.behaviorVersion() && cfg.canAddProfile(record.Model)
+			}
+			*list.dest = append(*list.dest, record.ModelCheckReport)
 		}
 	}
 	return out, nil
@@ -341,7 +351,11 @@ type checkPlan struct {
 
 func (p *checkPlan) version(input ModelCheckInput) string {
 	// Confirmation binds price, settings, user key version and exact model/group.
-	data, _ := json.Marshal([]any{input.ModelCheckTarget, input.KeyID, p.key.Key, p.config, p.quote.Estimate})
+	fields := []any{input.ModelCheckTarget, input.KeyID, p.key.Key, p.config, p.quote.Estimate}
+	if input.Kind == fingerprintKind {
+		fields = append(fields, p.config.behaviorVersion(), p.config.profileRaw)
+	}
+	data, _ := json.Marshal(fields)
 	return fmt.Sprintf("%x", sha256.Sum256(data))
 }
 func (s *ChannelMonitorV2Service) planCheck(ctx context.Context, user int64, input ModelCheckInput) (*checkPlan, error) {
@@ -478,7 +492,7 @@ func modelCheckRequest(p *checkPlan, input ModelCheckInput) ([]byte, string) {
 }
 
 func (m *modelChecks) save(ctx context.Context, user int64, r ModelCheckReport) error {
-	privateData, err := json.Marshal(r)
+	privateData, err := json.Marshal(storedCheckReport{ModelCheckReport: r, Capture: r.capture})
 	if err != nil {
 		return err
 	}
@@ -490,6 +504,7 @@ func (m *modelChecks) save(ctx context.Context, user int64, r ModelCheckReport) 
 	case r.Kind == fingerprintKind && r.Valid > 0 && (r.Status == "matched" || r.Status == "limited" || r.Status == "different"):
 		shared.Evidence, shared.Attempts, shared.Candidates = r.Evidence, r.Attempts, r.Candidates
 		shared.Identity = r.Identity
+		shared.Behavior = r.Behavior
 		for _, sample := range r.Samples {
 			shared.Samples = append(shared.Samples, CheckSample{Valid: sample.Valid, Echo: sample.Echo, Family: sample.Family, Blind: sample.Blind, Format: sample.Format, Protocol: sample.Protocol})
 		}

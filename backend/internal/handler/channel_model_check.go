@@ -18,7 +18,8 @@ func (h *ChannelMonitorV2Handler) GetCheckSettings(c *gin.Context) {
 		response.ErrorFrom(c, err)
 		return
 	}
-	response.Success(c, gin.H{"settings": cfg, "defaults": service.DefaultModelCheckSettings()})
+	c.Header("Cache-Control", "private, no-store")
+	response.Success(c, gin.H{"settings": cfg, "defaults": service.DefaultModelCheckSettings(), "profiles": cfg.BehaviorProfiles()})
 }
 
 func (h *ChannelMonitorV2Handler) SaveCheckSettings(c *gin.Context) {
@@ -86,4 +87,39 @@ func (h *ChannelMonitorV2Handler) checkAction(c *gin.Context, action string) {
 		return
 	}
 	response.Success(c, data)
+}
+
+func (h *ChannelMonitorV2Handler) EnrollBehavior(c *gin.Context) {
+	subject, ok := middleware.GetAuthSubjectFromContext(c)
+	if !ok || subject.UserID <= 0 {
+		response.Unauthorized(c, "Login required")
+		return
+	}
+	var in service.BehaviorProfileInput
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 4096)
+	if c.ShouldBindJSON(&in) != nil {
+		response.BadRequest(c, "Invalid reference")
+		return
+	}
+	var scope service.ChannelMonitorV2Filter
+	if !h.scopeFilter(c, &scope, false) {
+		return
+	}
+	if !slices.Contains(scope.AllowedGroupIDs, in.GroupID) {
+		response.Error(c, 403, "此分组不可用于检测。")
+		return
+	}
+	if err := h.service.EnrollBehavior(c.Request.Context(), subject.UserID, in); err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, gin.H{"saved": true})
+}
+
+func (h *ChannelMonitorV2Handler) RemoveBehavior(c *gin.Context) {
+	if err := h.service.RemoveBehavior(c.Request.Context(), c.Param("id")); err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, gin.H{"removed": true})
 }

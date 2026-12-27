@@ -161,3 +161,22 @@ func (s *SettingRepoSuite) TestSetMultiple_UpdateToEmpty() {
 	s.Require().NoError(err)
 	s.Require().Equal("", got, "value should be updated to empty string")
 }
+
+func (s *SettingRepoSuite) TestModelCheckProfileCompareAndSet() {
+	key := "test_behavior_profiles"
+	ok, err := s.repo.CompareAndSetModelProfiles(s.ctx, key, "", "initial")
+	s.Require().NoError(err)
+	s.True(ok)
+	ok, err = s.repo.CompareAndSetModelProfiles(s.ctx, key, "", "second")
+	s.Require().NoError(err)
+	s.False(ok)
+	ok, err = s.repo.CompareAndSetModelProfiles(s.ctx, key, "initial", "added")
+	s.Require().NoError(err)
+	s.True(ok)
+	ok, err = s.repo.CompareAndSetModelProfiles(s.ctx, key, "initial", "stale")
+	s.Require().NoError(err)
+	s.False(ok)
+	value, err := s.repo.GetValue(s.ctx, key)
+	s.Require().NoError(err)
+	s.Equal("added", value)
+}

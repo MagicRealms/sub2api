@@ -70,7 +70,7 @@ func TestModelCheckMissingNativeEvidence(t *testing.T) {
 			calc = "2"
 		}
 		answer := fmt.Sprintf(`{"tag":"a","calc":%s,"reverse":"b","phrase":"c"}`, calc)
-		s, _ := readCheckSample(strings.NewReader(fmt.Sprintf(`{"model":"gpt-test","output_text":%q}`, answer)), target, blindCheck{"a", "2", "b", "c"})
+		s, _ := readCheckSample(strings.NewReader(fmt.Sprintf(`{"model":"gpt-test","output_text":%q}`, answer)), target, blindCheck{tag: "a", number: "2", order: "b", phrase: "c"})
 		require.True(t, s.Valid)
 		r.Samples = append(r.Samples, s)
 	}

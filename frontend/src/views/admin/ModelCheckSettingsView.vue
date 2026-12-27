@@ -4,7 +4,7 @@ import { useI18n } from 'vue-i18n'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import Toggle from '@/components/common/Toggle.vue'
 import Icon from '@/components/icons/Icon.vue'
-import { modelChecks, type CheckSettings } from '@/api/modelChecks'
+import { modelChecks, type BehaviorProfile, type CheckSettings } from '@/api/modelChecks'
 import { useAppStore } from '@/stores/app'
 
 const Legacy = defineAsyncComponent(() => import('./ChannelIQView.vue'))
@@ -15,6 +15,22 @@ const app = useAppStore()
 const form = ref<CheckSettings>()
 const defaults = ref<CheckSettings>()
 const busy = ref(false)
+const profiles = ref<BehaviorProfile[]>([])
+const removing = ref('')
+async function removeProfile(id: string) {
+  if (busy.value || removing.value !== id) return
+  busy.value = true
+  try {
+    await modelChecks.removeProfile(id)
+    profiles.value = profiles.value.filter((p) => p.id !== id)
+    app.showSuccess(label('profileRemoved'))
+  } catch {
+    app.showError(label('profileError'))
+  } finally {
+    removing.value = ''
+    busy.value = false
+  }
+}
 const types = ['fingerprint', 'svg'] as const
 async function load() {
   busy.value = true
@@ -22,6 +38,7 @@ async function load() {
     const result = await modelChecks.settings()
     form.value = result.settings
     defaults.value = result.defaults
+    profiles.value = result.profiles ?? []
   } catch {
     app.showError(label('saveError'))
   } finally {
@@ -33,6 +50,7 @@ async function save() {
   busy.value = true
   try {
     form.value = await modelChecks.save(form.value)
+    profiles.value = (await modelChecks.settings()).profiles ?? []
     app.showSuccess(label('saved'))
   } catch {
     app.showError(label('saveError'))
@@ -124,6 +142,32 @@ onMounted(load)
           </label>
         </section>
       </div>
+      <section class="card" data-testid="behavior-library">
+        <div class="flex items-center justify-between flex-wrap gap-2">
+          <h3 class="font-semibold">{{ label('profileLibrary') }} · {{ profiles.length }}</h3>
+          <RouterLink to="/monitor" class="btn btn-secondary">
+            {{ label('collect') }} <Icon name="arrowRight" size="sm" />
+          </RouterLink>
+        </div>
+        <p>{{ label('profileGuide') }}</p>
+        <div v-if="profiles.length" class="grid gap-2">
+          <div v-for="profile in profiles" :key="profile.id" class="flex flex-wrap items-center gap-3 border border-gray-200 dark:border-dark-700 rounded-xl px-3 py-2 text-sm">
+            <b class="break-all">{{ profile.model }}</b>
+            <span :class="profile.active ? 'text-emerald-600' : 'text-amber-600'">
+              {{ label(profile.active ? 'profileActive' : 'profileStale') }}
+            </span>
+            <span>{{ label('repeatability') }} {{ Math.round(1000 * profile.pairs / profile.total) / 10 }}%</span>
+            <span class="text-xs text-gray-500">{{ new Date(profile.at).toLocaleString() }}</span>
+            <div class="ml-auto flex gap-2">
+              <template v-if="removing === profile.id">
+                <button type="button" class="btn btn-secondary text-red-500" :disabled="busy" @click="removeProfile(profile.id)">{{ label('confirmRemove') }}</button>
+                <button type="button" class="btn btn-secondary" :disabled="busy" @click="removing = ''">{{ t('common.cancel') }}</button>
+              </template>
+              <button v-else type="button" class="btn btn-secondary" :disabled="busy" @click="removing = profile.id">{{ t('common.delete') }}</button>
+            </div>
+          </div>
+        </div>
+      </section>
       <section class="card">
         <div class="flex flex-wrap gap-3 items-center justify-between">
           <h3 class="font-semibold">{{ label('references') }}</h3>

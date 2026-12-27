@@ -16,7 +16,10 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/util/errorprivacy"
 )
 
-type blindCheck struct{ tag, number, order, phrase string }
+type blindCheck struct {
+	tag, number, order, phrase string
+	ordering                   behaviorOrder
+}
 
 func makeCheckPrompt(kind string, cfg ModelCheckSettings) (string, blindCheck, int) {
 	if kind == svgKind {
@@ -31,8 +34,10 @@ func makeCheckPrompt(kind string, cfg ModelCheckSettings) (string, blindCheck, i
 	first, last := rand.IntN(1000), rand.IntN(1000)
 	phrase := fmt.Sprintf("sun%03d sea%03d", first, last)
 	// Use fixed-width fields so the quote is reproducible with a fresh challenge.
-	prompt := fmt.Sprintf("\nReturn only one JSON object with exactly four string fields. tag: copy %s. calc: give the decimal result of %d * %d + %d. reverse: take positions %d through %d inclusive of %s (1-based), then reverse just those six characters, keeping all zeroes. phrase: write SEA%03d after SUN%03d, lowercase, with just one space and no punctuation. Do not wrap in markdown.", tag, a, b, c, start+1, start+6, code, last, first)
-	return cfg.FingerprintPrompt + prompt, blindCheck{tag, strconv.Itoa(a*b + c), string(rev), phrase}, cfg.FingerprintTokens
+	prompt := fmt.Sprintf("\nReturn only one JSON object with exactly five string fields: tag, calc, reverse, phrase, picks. tag: copy %s. calc: give the decimal result of %d * %d + %d. reverse: take positions %d through %d inclusive of %s (1-based), then reverse just those six characters, keeping all zeroes. phrase: write SEA%03d after SUN%03d, lowercase, with just one space and no punctuation. Do not wrap in markdown.", tag, a, b, c, start+1, start+6, code, last, first)
+	challenge := blindCheck{tag: tag, number: strconv.Itoa(a*b + c), order: string(rev), phrase: phrase}
+	prompt += behaviorPrompt(&challenge)
+	return cfg.FingerprintPrompt + prompt, challenge, cfg.FingerprintTokens
 }
 
 func checkFamily(name string) string {
@@ -61,6 +66,7 @@ type CheckSample struct {
 	Charges   []CheckCharge `json:"charges,omitempty"`
 	signature string
 	shape     string
+	picks     string
 }
 
 type checkPart struct {
@@ -215,13 +221,22 @@ func (s *CheckSample) grade(text string, c blindCheck) {
 	fmt.Fprintf(&shape, "%s/%t/%d", s.Protocol, fenced, len(answers))
 	gjson.Parse(text).ForEach(func(key, value gjson.Result) bool {
 		switch key.String() {
-		case "tag", "calc", "reverse", "phrase":
+		case "tag", "calc", "reverse", "phrase", "picks":
 			fmt.Fprintf(&shape, "/%s=%s", key.String(), value.Type.String())
 		}
 		return true
 	})
 	s.shape = shape.String()
+	// Older compatible providers may omit picks. Keep the original four
+	// controls usable and mark missing behavior evidence separately.
 	s.Format = !fenced && len(answers) == 4
+	if raw, exists := answers["picks"]; exists {
+		var choices string
+		if json.Unmarshal(raw, &choices) == nil {
+			s.picks = c.ordering.decode(choices)
+		}
+		s.Format = !fenced && len(answers) == 5 && s.picks != ""
+	}
 	s.Valid = true
 	for i, want := range []string{c.tag, c.number, c.order, c.phrase} {
 		raw := answers[[]string{"tag", "calc", "reverse", "phrase"}[i]]

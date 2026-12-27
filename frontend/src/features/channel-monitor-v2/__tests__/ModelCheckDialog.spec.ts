@@ -4,9 +4,10 @@ import { createI18n } from 'vue-i18n'
 import messages from '@/i18n/locales/zh/channelMonitorV2'
 import type { CheckReport } from '@/api/modelChecks'
 import type { MarketRow } from '../market'
+import CheckEvidencePanel from '../CheckEvidencePanel.vue'
 import ModelCheckDialog from '../ModelCheckDialog.vue'
 
-const api = vi.hoisted(() => ({ history: vi.fn(), run: vi.fn(), quote: vi.fn(), job: vi.fn() }))
+const api = vi.hoisted(() => ({ history: vi.fn(), run: vi.fn(), quote: vi.fn(), job: vi.fn(), enroll: vi.fn() }))
 vi.mock('@/api/modelChecks', () => ({ modelChecks: api }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ refreshUser: async () => {}, isAdmin: false }) }))
 const row = { group_id: 6, group_name: 'Demo', model: 'gpt-test' } as MarketRow
@@ -256,5 +257,68 @@ describe('Model check dialog', () => {
     expect(dialog.text()).toContain('响应未提供可用的原生指纹')
     expect(api.run).not.toHaveBeenCalled()
     dialog.unmount()
+  })
+})
+
+describe('Behavior evidence', () => {
+  const report: CheckReport = {
+    ...job, kind: 'fingerprint', status: 'limited', valid: 3, can_enroll: true,
+    samples: Array.from({ length: 3 }, () => ({ valid: true, format: true })),
+    evidence: [{ dimension: 'identity', verdict: 'unknown' }],
+    behavior: { samples: 3, pairs: 34, total: 36, unanimous: 11, status: 'behaviorCollected' }
+  }
+  function panel(item: CheckReport, admin = false) {
+    return mount(CheckEvidencePanel, {
+      props: { report: item, admin },
+      global: { plugins: [createI18n({
+        legacy: false, locale: 'zh',
+        messages: { zh: { ...messages, common: { cancel: '取消', loading: '加载' } } }
+      })] }
+    })
+  }
+
+  it('shows stability without a reference, never a fictitious match or a public enrollment control', () => {
+    const view = panel(report)
+    expect(view.get('.behavior').text()).toContain('94.4%')
+    expect(view.text()).toContain('暂无可用的型号基准')
+    expect(view.find('.match-row').exists()).toBe(false)
+    expect(view.find('.enroll').exists()).toBe(false)
+    view.unmount()
+  })
+
+  it('shows measured overlap and keeps ambiguous comparisons inconclusive', () => {
+    const view = panel({
+      ...report, can_enroll: false,
+      behavior: {
+        ...report.behavior!, status: 'behaviorTie',
+        candidates: ['gpt-a', 'gpt-b', 'gpt-c'].map((model, i) => ({ model, family: 'gpt', hits: 35 - i, stability: 32 }))
+      }
+    })
+    const rows = view.findAll('.match-row')
+    expect(rows).toHaveLength(3)
+    expect(rows[0].text()).toContain('gpt-a')
+    expect(rows[0].text()).toContain('97.2%')
+    expect(view.find('.leading').exists()).toBe(false)
+    expect(view.text()).toContain('暂时无法区分型号')
+    view.unmount()
+  })
+
+  it('only stores an eligible private report after manual confirmation without running another check', async () => {
+    vi.resetAllMocks()
+    api.enroll.mockResolvedValue({})
+    const view = panel(report, true)
+    await view.get('.enroll button').trigger('click')
+    await view.get('.enroll .btn-secondary').trigger('click')
+    expect(api.enroll).not.toHaveBeenCalled()
+    await view.get('.enroll button').trigger('click')
+    const save = view.get('.enroll .btn-primary')
+    await Promise.all([save.trigger('click'), save.trigger('click')])
+    await flushPromises()
+    expect(api.enroll).toHaveBeenCalledTimes(1)
+    expect(api.enroll).toHaveBeenCalledWith(report)
+    expect(view.text()).toContain('已存入基准库')
+    expect(api.run).not.toHaveBeenCalled()
+    expect(api.quote).not.toHaveBeenCalled()
+    view.unmount()
   })
 })

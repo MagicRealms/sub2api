@@ -1,0 +1,221 @@
+package service
+
+import (
+	"crypto/sha256"
+	"fmt"
+	"math/rand/v2"
+	"slices"
+	"strings"
+
+	"github.com/Wei-Shaw/sub2api/internal/util/errorprivacy"
+)
+
+// Each item has several reasonable answers. Shuffle display positions anew for
+// each independent request, then compare canonical choices, never option letters.
+var behaviorItems = [...]struct {
+	question string
+	options  [4]string
+}{
+	{"Name a tiny note app", [4]string{"Jot", "Leaf", "Nib", "Nest"}},
+	{"Title for a slow morning", [4]string{"First Light", "Quiet Hours", "Before Noon", "Daybreak"}},
+	{"Verb on a file picker", [4]string{"Browse", "Select", "Choose", "Open"}},
+	{"Pair a color with calm", [4]string{"blue", "teal", "sage", "lavender"}},
+	{"Analogy for a queue", [4]string{"checkout", "bus stop", "printer", "ticket line"}},
+	{"Symbol for progress", [4]string{"arrow", "stairs", "sprout", "sunrise"}},
+	{"Example name in a tutorial", [4]string{"Sam", "Alex", "Taylor", "Robin"}},
+	{"Sort a reading list by", [4]string{"author", "title", "date added", "topic"}},
+	{"Name a function that retrieves a row", [4]string{"fetchRow", "getRow", "readRow", "findRow"}},
+	{"Section for more detail", [4]string{"Notes", "Further reading", "Details", "Learn more"}},
+	{"Illustrate recursion with", [4]string{"mirrors", "nested dolls", "branches", "folders"}},
+	{"First chart for monthly sales", [4]string{"line", "bar", "area", "dots"}},
+}
+
+const behaviorSize = len(behaviorItems)
+const behaviorTotal = 3 * behaviorSize
+
+type behaviorOrder [behaviorSize][4]byte
+
+func behaviorPrompt(c *blindCheck) string {
+	var b strings.Builder
+	_, _ = b.WriteString("\nFor picks, use your own preference for each of the 12 independent prompts. Choose exactly one option per line. Return the 12 letters in line order as one uppercase string without separators. No explanations.")
+	for i, item := range behaviorItems {
+		order := &c.ordering[i]
+		*order = [4]byte{0, 1, 2, 3}
+		rand.Shuffle(4, func(j, k int) { order[j], order[k] = order[k], order[j] })
+		_, _ = fmt.Fprintf(&b, "\n%02d. %s", i+1, item.question)
+		for j, index := range order {
+			_, _ = fmt.Fprintf(&b, " | %c=%s", 'A'+j, item.options[index])
+		}
+	}
+	return b.String()
+}
+
+func (order behaviorOrder) decode(picks string) string {
+	if len(picks) != behaviorSize {
+		return ""
+	}
+	var result [behaviorSize]byte
+	for i := range result {
+		if picks[i] < 'A' || picks[i] > 'D' {
+			return ""
+		}
+		result[i] = 'A' + order[i][picks[i]-'A']
+	}
+	return string(result[:])
+}
+
+// Never mix prompt revisions or inference settings in a comparison.
+func (cfg ModelCheckSettings) behaviorVersion() string {
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(fmt.Sprintf("preferences-v1/%v/%d/%s/%s", behaviorItems, cfg.FingerprintTokens, NormalizeMaxReasoningEffort(cfg.ReasoningEffort), cfg.FingerprintPrompt))))
+}
+
+type behaviorPattern [3]string
+
+func (p behaviorPattern) valid() bool {
+	for _, row := range p {
+		if len(row) != behaviorSize || strings.Trim(row, "ABCD") != "" {
+			return false
+		}
+	}
+	return true
+}
+
+// Number of agreeing answer pairs over 12 items x 3 pairs per item.
+// Does not reward using the same visible letter in different permutations.
+func (p behaviorPattern) stability() int {
+	matches := 0
+	for i := range behaviorSize {
+		for j := range p {
+			if p[j][i] == p[(j+1)%3][i] {
+				matches++
+			}
+		}
+	}
+	return matches
+}
+
+// Histogram intersection, 0..36. Reordering the three trials cannot change
+// the score. Neither echo, model name, native fingerprint nor latency votes.
+func (p behaviorPattern) overlap(ref behaviorPattern) int {
+	hits := 0
+	for i := range behaviorSize {
+		var counts [4]int
+		for _, row := range ref {
+			counts[row[i]-'A']++
+		}
+		for _, row := range p {
+			k := row[i] - 'A'
+			if counts[k] > 0 {
+				hits++
+				counts[k]--
+			}
+		}
+	}
+	return hits
+}
+
+type BehaviorCandidate struct {
+	Model     string `json:"model"`
+	Family    string `json:"family"`
+	Hits      int    `json:"hits"`
+	Stability int    `json:"stability"`
+}
+type BehaviorResult struct {
+	Unanimous  int                 `json:"unanimous"`
+	Samples    int                 `json:"samples"`
+	Pairs      int                 `json:"pairs"`
+	Total      int                 `json:"total"`
+	Status     string              `json:"status"`
+	Candidates []BehaviorCandidate `json:"candidates,omitempty"`
+}
+
+func validBehaviorModel(model string) bool {
+	return checkEchoName.MatchString(model) && checkFamily(model) != "" && errorprivacy.ScrubText(model) == model
+}
+
+// These are conservative display gates, not calibrated probabilities. Show
+// measured overlap even when a shortlist cannot distinguish two models.
+const minStablePairs = 24
+
+func (r *ModelCheckReport) assessBehavior(cfg ModelCheckSettings, admin bool) {
+	result := &BehaviorResult{Total: behaviorTotal, Status: "behaviorIncomplete"}
+	r.Behavior = result
+	var pattern behaviorPattern
+	for _, sample := range r.Samples {
+		if sample.Valid && sample.picks != "" && result.Samples < len(pattern) {
+			pattern[result.Samples] = sample.picks
+			result.Samples++
+		}
+	}
+	if !pattern.valid() || r.Valid != 3 || len(r.Samples) != 3 {
+		return
+	}
+	result.Pairs = pattern.stability()
+	for i := range behaviorSize {
+		if pattern[0][i] == pattern[1][i] && pattern[0][i] == pattern[2][i] {
+			result.Unanimous++
+		}
+	}
+	if len(r.Evidence) != 5 {
+		return
+	}
+	version := cfg.behaviorVersion()
+	// A private capture is eligible only after all four controls in each trial
+	// passed. It never becomes a reference without the operator's confirmation.
+	controlsPassed := r.Evidence[2].Verdict == "pass" && r.Evidence[4].Verdict == "pass"
+	if admin && controlsPassed && cfg.canAddProfile(r.Model) && result.Pairs >= minStablePairs && validBehaviorModel(r.Model) && r.Status != "different" {
+		r.CanEnroll = true
+		r.capture = &behaviorCapture{Version: version, Pattern: pattern}
+	}
+	for _, ref := range cfg.profiles {
+		if ref.Version == version {
+			result.Candidates = append(result.Candidates, BehaviorCandidate{ref.Model, checkFamily(ref.Model), pattern.overlap(ref.Pattern), ref.Pattern.stability()})
+		}
+	}
+	slices.SortFunc(result.Candidates, func(a, b BehaviorCandidate) int {
+		if a.Hits != b.Hits {
+			return b.Hits - a.Hits
+		}
+		return strings.Compare(a.Model, b.Model)
+	})
+	if len(result.Candidates) > 3 {
+		result.Candidates = result.Candidates[:3]
+	}
+	if !controlsPassed {
+		result.Status = "behaviorControls"
+		return
+	}
+	if result.Pairs < minStablePairs {
+		result.Status = "behaviorUnstable"
+		return
+	}
+	if len(result.Candidates) == 0 {
+		result.Status = "behaviorCollected"
+		return
+	}
+	best := result.Candidates[0]
+	switch {
+	case len(result.Candidates) == 1:
+		result.Status = "behaviorSingle"
+	case best.Hits < max(27, best.Stability-3):
+		result.Status = "behaviorWeak"
+	case best.Hits-result.Candidates[1].Hits < 4:
+		result.Status = "behaviorTie"
+	default:
+		result.Status = "behaviorClosest"
+		// Native evidence always takes precedence. A divergent preference profile
+		// alone cannot prove substitution, even with an unambiguous nearest model.
+		if r.Evidence[0].Verdict != "unknown" || len(r.Candidates) > 0 || r.Status == "different" {
+			return
+		}
+		if r.Evidence[1].Verdict == "unknown" && checkFamily(r.Model) == best.Family {
+			r.Evidence[1].Verdict = "pass"
+		}
+		if strings.EqualFold(best.Model, r.Model) {
+			r.Evidence[0].Verdict = "pass"
+			if !slices.ContainsFunc(r.Evidence, func(e CheckEvidence) bool { return e.Verdict != "pass" }) {
+				r.Status = "matched"
+			}
+		}
+	}
+}

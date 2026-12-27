@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"time"
 
@@ -145,4 +146,20 @@ func (r *settingRepository) GetAll(ctx context.Context) (map[string]string, erro
 func (r *settingRepository) Delete(ctx context.Context, key string) error {
 	_, err := r.client.Setting.Delete().Where(setting.KeyEQ(key)).Exec(ctx)
 	return err
+}
+
+// CompareAndSetModelProfiles prevents concurrent admin changes from silently
+// replacing one another. Normal model check settings use a separate row.
+func (r *settingRepository) CompareAndSetModelProfiles(ctx context.Context, key, previous, next string) (bool, error) {
+	client := clientFromContext(ctx, r.client)
+	if previous == "" {
+		err := client.Setting.Create().SetKey(key).SetValue(next).SetUpdatedAt(time.Now()).OnConflictColumns(setting.FieldKey).DoNothing().Exec(ctx)
+		// Postgres returns no ID on an INSERT ... DO NOTHING conflict.
+		if errors.Is(err, sql.ErrNoRows) {
+			return false, nil
+		}
+		return err == nil, err
+	}
+	n, err := client.Setting.Update().Where(setting.KeyEQ(key), setting.ValueEQ(previous)).SetValue(next).SetUpdatedAt(time.Now()).Save(ctx)
+	return n == 1, err
 }
