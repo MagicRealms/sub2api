@@ -19,14 +19,14 @@ import type { MarketRow } from './market'
 
 const props = defineProps<{ row: MarketRow; initial: CheckKind }>()
 const emit = defineEmits<{ close: []; completed: [report: Pick<CheckReport, 'group_id' | 'model' | 'status'>] }>()
-const { t, locale } = useI18n()
+const { t, te, locale } = useI18n()
 const auth = useAuthStore()
 const label = (key: string) => t('channelMonitorV2.checks.' + key)
 const tabs: CheckKind[] = ['fingerprint', 'svg']
 const tab = ref(props.initial)
 const target = computed(() => ({ model: props.row.model, group_id: props.row.group_id, kind: tab.value }))
 const data = ref<CheckHistory>()
-const prioritizeOutput = ref(false)
+const prioritizeOutput = ref(true)
 const canPrioritize = computed(() => tab.value === 'svg' && data.value?.can_prioritize_output)
 const paidTarget = computed(() =>
   canPrioritize.value && prioritizeOutput.value ? { ...target.value, prioritize_output: true } : target.value
@@ -67,9 +67,19 @@ const image = computed(() =>
 const previewFailed = ref(false)
 watch([report, playback], () => { previewFailed.value = false })
 const showPriorityHint = computed(() =>
-  canPrioritize.value && data.value?.enabled && !shared.value &&
+  canPrioritize.value && !prioritizeOutput.value && data.value?.enabled && !shared.value &&
   ['outputLimit', 'outputLimitEmpty', 'truncated'].includes(report.value?.reason ?? '')
 )
+function failureLabel(result: CheckReport) {
+  if (result.kind === 'svg' && result.reason === 'timedOut' && confirmed.value && totalCost.value > 0) {
+    return label('billedTimeout')
+  }
+  // A newer server may return an issue code absent from the current language bundle.
+  for (const code of [result.samples?.[0]?.preview_issue, result.reason]) {
+    if (code && te('channelMonitorV2.checks.' + code)) return label(code)
+  }
+  return label('checkFailed')
+}
 const money = (value: number) =>
   '$' + (value === 0 ? '0.00' : value.toFixed(9).replace(/0+$/, '').replace(/\.$/, ''))
 function stamp(date: string) {
@@ -169,7 +179,6 @@ async function removeRecord() {
     await modelChecks.remove(current, id, scope)
     if (closed || target.value !== current) return
     // Discard stale history, including a private record's anonymous copy.
-    prioritizeOutput.value = false
     data.value = undefined
     report.value = undefined
     await read(true)
@@ -212,8 +221,8 @@ async function read(afterDelete = false) {
 }
 watch(
   target,
-  () => {
-    prioritizeOutput.value = false
+  (next, previous) => {
+    if (next.model !== previous?.model || next.group_id !== previous?.group_id) prioritizeOutput.value = true
     data.value = undefined
     report.value = undefined
     shared.value = false
@@ -353,11 +362,7 @@ function history(next: boolean) {
               </button>
             </template>
             <p v-else class="caution">
-              {{
-                label(report.kind === 'svg' && report.reason === 'timedOut' && confirmed && totalCost > 0
-                  ? 'billedTimeout'
-                  : report.samples?.[0]?.preview_issue || report.reason || 'checkFailed')
-              }}
+              {{ failureLabel(report) }}
               <span v-if="report.samples?.[0]?.http"> · HTTP {{ report.samples[0].http }}</span>
               <span v-if="showPriorityHint" class="mt-1 block">{{ label('priorityAfterLimit') }}</span>
             </p>

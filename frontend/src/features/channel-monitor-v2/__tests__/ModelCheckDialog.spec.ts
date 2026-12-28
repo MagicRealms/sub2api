@@ -134,13 +134,16 @@ describe('Model check dialog', () => {
     dialog.unmount()
   })
 
-  it.each(['outputLimitEmpty', 'outputLimit', 'truncated'])('offers an explicit option after %s without resubmitting', async (reason) => {
+  it.each(['outputLimitEmpty', 'outputLimit', 'truncated'])('prioritizes animation after %s without resubmitting', async (reason) => {
     api.history.mockResolvedValue({ ...data, can_prioritize_output: true, mine: [{ ...job, status: 'incomplete', reason }] })
     const dialog = render()
     await flushPromises()
-    expect(dialog.text()).toContain('重新检测会单独计费')
+    expect(dialog.text()).not.toContain('可勾选')
     if (reason !== 'truncated') expect(dialog.text()).toContain('输出上限')
-    expect(dialog.get<HTMLInputElement>('[data-testid="check-prioritize-output"]').element.checked).toBe(false)
+    const priority = dialog.get<HTMLInputElement>('[data-testid="check-prioritize-output"]')
+    expect(priority.element.checked).toBe(true)
+    await priority.setValue(false)
+    expect(dialog.text()).toContain('重新检测会单独计费')
     expect(api.quote).not.toHaveBeenCalled()
     expect(api.run).not.toHaveBeenCalled()
     dialog.unmount()
@@ -158,7 +161,18 @@ describe('Model check dialog', () => {
     dialog.unmount()
   })
 
-  it('keeps the default effort until opted in, then requotes before one paid request', async () => {
+  it('uses a translated failure message when the server sends a newer preview issue', async () => {
+    api.history.mockResolvedValue({ ...data, mine: [{
+      ...job, status: 'incomplete', reason: 'outputLimitEmpty', samples: [{ preview_issue: 'newIssue' }]
+    }] })
+    const dialog = render()
+    await flushPromises()
+    expect(dialog.text()).toContain('已达到输出上限')
+    expect(dialog.text()).not.toContain('channelMonitorV2.checks.')
+    dialog.unmount()
+  })
+
+  it.each([true, false])('uses the same animation priority (%s) for the quote and confirmed request', async (enabled) => {
     api.history.mockResolvedValue({ ...data, can_prioritize_output: true })
     api.quote.mockResolvedValue({ id: 'ticket', estimate: 0.1, balance: 3 })
     api.run.mockResolvedValue(job)
@@ -167,18 +181,46 @@ describe('Model check dialog', () => {
     const target = { model: row.model, group_id: 6, kind: 'svg' }
     await dialog.get('[data-testid="check-estimate"]').trigger('click')
     await flushPromises()
-    expect(api.quote).toHaveBeenCalledWith(target, 4)
-    await dialog.get('[data-testid="check-prioritize-output"]').setValue(true)
-    expect(dialog.find('[data-testid="check-confirm"]').exists()).toBe(false)
-    expect(api.run).not.toHaveBeenCalled()
-    await dialog.get('[data-testid="check-estimate"]').trigger('click')
-    await flushPromises()
     const preferred = { ...target, prioritize_output: true }
-    expect(api.quote).toHaveBeenLastCalledWith(preferred, 4)
+    expect(api.quote).toHaveBeenCalledWith(preferred, 4)
+    if (!enabled) {
+      await dialog.get('[data-testid="check-prioritize-output"]').setValue(false)
+      expect(dialog.find('[data-testid="check-confirm"]').exists()).toBe(false)
+      await dialog.get('[data-testid="check-estimate"]').trigger('click')
+      await flushPromises()
+      expect(api.quote).toHaveBeenLastCalledWith(target, 4)
+    }
+    expect(api.run).not.toHaveBeenCalled()
     await dialog.get('[data-testid="check-confirm"]').trigger('click')
     await flushPromises()
     expect(api.run).toHaveBeenCalledTimes(1)
-    expect(api.run).toHaveBeenCalledWith(preferred, 4, 'ticket')
+    expect(api.run).toHaveBeenCalledWith(enabled ? preferred : target, 4, 'ticket')
+    dialog.unmount()
+  })
+
+  it('keeps a manual opt-out across tabs and deletion only for the current model', async () => {
+    const supported = { ...data, can_prioritize_output: true }
+    api.history.mockResolvedValue(supported)
+    const dialog = render()
+    const priority = '[data-testid="check-prioritize-output"]'
+    await flushPromises()
+    await dialog.get(priority).setValue(false)
+    await dialog.get('.check-tabs button:first-child').trigger('click')
+    await flushPromises()
+    expect(dialog.find(priority).exists()).toBe(false)
+    api.history.mockResolvedValueOnce({ ...supported, mine: [{ ...job, status: 'incomplete' }] })
+    await dialog.get('.check-tabs button:nth-child(2)').trigger('click')
+    await flushPromises()
+    expect(dialog.get<HTMLInputElement>(priority).element.checked).toBe(false)
+    await dialog.get('.record-delete').trigger('click')
+    await dialog.get('.record-confirm .btn-danger').trigger('click')
+    await flushPromises()
+    expect(api.remove).toHaveBeenCalledOnce()
+    expect(dialog.get<HTMLInputElement>(priority).element.checked).toBe(false)
+    await dialog.setProps({ row: { ...row, model: 'another' } })
+    await flushPromises()
+    expect(dialog.get<HTMLInputElement>(priority).element.checked).toBe(true)
+    expect(api.run).not.toHaveBeenCalled()
     dialog.unmount()
   })
 
@@ -197,7 +239,8 @@ describe('Model check dialog', () => {
     await flushPromises()
     expect(dialog.find('[data-testid="check-confirm"]').exists()).toBe(false)
     await dialog.get('[data-testid="check-estimate"]').trigger('click')
-    expect(api.quote).toHaveBeenLastCalledWith(expect.any(Object), 8)
+    expect(dialog.find('[data-testid="check-prioritize-output"]').exists()).toBe(false)
+    expect(api.quote).toHaveBeenLastCalledWith({ model: row.model, group_id: 6, kind: 'svg' }, 8)
     expect(api.run).not.toHaveBeenCalled()
     dialog.unmount()
   })
@@ -205,6 +248,7 @@ describe('Model check dialog', () => {
   it('shows only the quoted amount for fingerprint checks and hides effort on shared reports', async () => {
     api.history.mockResolvedValue({
       ...data,
+      can_prioritize_output: true,
       shared: [{ ...job, kind: 'fingerprint', status: 'limited', requested_effort: 'max' }]
     })
     api.quote.mockResolvedValue({
@@ -216,6 +260,7 @@ describe('Model check dialog', () => {
     await dialog.get('[data-testid="check-estimate"]').trigger('click')
     await flushPromises()
     expect(dialog.get('[data-testid="check-quote"]').text()).toBe('预估扣费 $0.00496')
+    expect(api.quote).toHaveBeenCalledWith({ model: row.model, group_id: 6, kind: 'fingerprint' }, 4)
     expect(dialog.text()).not.toMatch(/思考强度|max|4096|25\.4|最多 3 次请求/)
     expect(dialog.text()).toContain('确认扣费并检测')
     expect(api.run).not.toHaveBeenCalled()
