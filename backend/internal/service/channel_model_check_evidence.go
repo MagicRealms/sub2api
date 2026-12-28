@@ -29,7 +29,22 @@ const compactDrawingInstructions = `
 Return a single compact SVG only. Start writing the SVG immediately. Use a simple side view, flat colors and approximate coordinates. No simulation, math derivations or elaborate scenery. Fit the entire drawing in 3000–3800 bytes, about 35 shapes. Finish the pelican and the bicycle before any decoration.
 Use <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300">. Draw with g, path, circle, ellipse, rect and line. Make the spokes rotate around each hub. Move the legs with the pedals, flap a wing and slide the road using just a few animateTransform elements with attributeName="transform", dur="2s" and repeatCount="indefinite". Use short paths and inline colors. Use only this SVG subset. No scripts, links, CSS, resources, comments, text or markdown. Close all tags and end with </svg>.`
 
-func animationPrompt(platform string, cfg ModelCheckSettings) string {
+// Give the two long-thinking routes a short geometry plan. The reasoning
+// tier and the administrator's output ceiling are still bound to the quote.
+const riderInstructions = `
+Return only the finished SVG. Use this simple side-view layout directly, without deriving precise kinematics. Start drawing immediately. Use flat colors, clear outlines, about 40 shapes and at most 8 animations in under 5 KiB.
+Start with <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300">. Slide road dashes left. Place spoked wheels at (104,216) and (296,216), radius 55. Rotate each wheel group around its hub. Connect the frame to the hubs, saddle and handlebar. Use a crank at (196,216), radius 17. Four approximate poses plus the first pose suffice for a loop of both legs following the pedals. Give the rider a big white body, a flapping wing, a bright orange pouch and a long beak. Finish the main scene first and close </svg> promptly.
+Use only g, path, circle, ellipse, line, rect and nested animateTransform or animate. Use inline fill and stroke, short numeric paths, dur="2s" and repeatCount="indefinite". No CSS, IDs, references, metadata, namespaces other than SVG, events, scripts, external resources, comments, text or Markdown.`
+
+func (t ModelCheckTarget) compactRider(platform string) bool {
+	return platform == PlatformDeepseek && checkFamily(t.Model) == "deepseek" ||
+		(platform == PlatformOpenAI || platform == PlatformComposite) && strings.EqualFold(t.Model, "gpt-6.2-sol")
+}
+
+func (t ModelCheckTarget) animationPrompt(platform string, cfg ModelCheckSettings) string {
+	if t.compactRider(platform) {
+		return cfg.SVGPrompt + riderInstructions
+	}
 	switch platform {
 	case PlatformMiniMax, PlatformGemini:
 		return cfg.SVGPrompt + compactDrawingInstructions
@@ -108,12 +123,16 @@ type checkPart struct {
 }
 
 type checkEnvelope struct {
-	Model       string `json:"model"`
-	Fingerprint string `json:"system_fingerprint"`
-	Status      string `json:"status"`
-	StopReason  string `json:"stop_reason"`
-	OutputText  string `json:"output_text"`
-	Output      []struct {
+	Model             string          `json:"model"`
+	Fingerprint       string          `json:"system_fingerprint"`
+	Status            string          `json:"status"`
+	StopReason        string          `json:"stop_reason"`
+	Error             json.RawMessage `json:"error"`
+	IncompleteDetails struct {
+		Reason string `json:"reason"`
+	} `json:"incomplete_details"`
+	OutputText string `json:"output_text"`
+	Output     []struct {
 		Type    string      `json:"type"`
 		Role    string      `json:"role"`
 		Status  string      `json:"status"`
@@ -129,7 +148,16 @@ type checkEnvelope struct {
 	Content []checkPart `json:"content"`
 }
 
-func (e *checkEnvelope) extract(s *CheckSample) string {
+// Only an explicit length stop can still contain a complete animation. A
+// failed request, refusal or unspecified incomplete status is never usable.
+func (e *checkEnvelope) outputLimited() bool {
+	if e.Status == "incomplete" {
+		return e.IncompleteDetails.Reason == "max_output_tokens"
+	}
+	return e.StopReason == "max_tokens" || len(e.Choices) > 0 && e.Choices[0].Finish == "length"
+}
+
+func (e *checkEnvelope) extract(s *CheckSample, allowLengthStop bool) string {
 	var out strings.Builder
 	appendParts := func(parts []checkPart) {
 		for _, p := range parts {
@@ -148,7 +176,7 @@ func (e *checkEnvelope) extract(s *CheckSample) string {
 			if (item.Type != "" && item.Type != "message") || (item.Role != "" && item.Role != "assistant") {
 				continue
 			}
-			if item.Status == "incomplete" {
+			if item.Status == "incomplete" && !allowLengthStop && s.Reason == "" {
 				s.Reason = "truncated"
 			}
 			appendParts(item.Content)
@@ -160,10 +188,10 @@ func (e *checkEnvelope) extract(s *CheckSample) string {
 	case len(e.Choices) > 0:
 		s.Protocol = "Chat"
 		choice := e.Choices[0]
-		if choice.Finish == "length" {
+		if choice.Finish == "length" && !allowLengthStop {
 			s.Reason = "truncated"
 		}
-		if choice.Message.Refusal != "" || choice.Finish == "content_filter" {
+		if choice.Message.Refusal != "" || choice.Finish == "content_filter" || choice.Finish == "refusal" {
 			s.Reason = "refused"
 		}
 		var value string
@@ -179,10 +207,10 @@ func (e *checkEnvelope) extract(s *CheckSample) string {
 		s.Protocol = "Messages"
 		appendParts(e.Content)
 	}
-	if e.Status == "incomplete" || e.StopReason == "max_tokens" {
+	if !allowLengthStop && (e.Status == "incomplete" || e.StopReason == "max_tokens") && s.Reason == "" {
 		s.Reason = "truncated"
 	}
-	if e.StopReason == "refusal" {
+	if e.StopReason == "refusal" || e.StopReason == "content_filter" || e.IncompleteDetails.Reason == "content_filter" {
 		s.Reason = "refused"
 	}
 	return strings.TrimSpace(out.String())
@@ -202,22 +230,27 @@ func readCheckSample(body io.Reader, t ModelCheckTarget, c blindCheck) (s CheckS
 		s.Family = checkFamily(model)
 	}
 	if t.Kind == svgKind {
+		if len(e.Error) != 0 && string(e.Error) != "null" {
+			s.Reason = "truncated"
+			return
+		}
 		switch e.Status {
 		case "failed", "cancelled", "canceled", "in_progress", "queued":
 			s.Reason = "truncated"
 			return
 		}
 	}
-	text := e.extract(&s)
+	limited := t.Kind == svgKind && e.outputLimited()
+	text := e.extract(&s, limited)
 	if s.Reason != "" {
 		return
+	}
+	if t.Kind == svgKind {
+		return checkSVGOutputs(s, limited, text)
 	}
 	if text == "" {
 		s.Reason = "emptyOutput"
 		return
-	}
-	if t.Kind == svgKind {
-		return checkSVGText(text, s)
 	}
 	if len(e.Fingerprint) > 0 && len(e.Fingerprint) <= 256 && strings.TrimSpace(e.Fingerprint) != "" {
 		s.signature = fmt.Sprintf("%x", sha256.Sum256([]byte(s.Protocol+"\x00"+e.Fingerprint)))

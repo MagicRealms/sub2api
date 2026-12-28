@@ -64,6 +64,12 @@ const playback = ref(0)
 const image = computed(() =>
   report.value?.svg ? 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(report.value.svg) : ''
 )
+const previewFailed = ref(false)
+watch([report, playback], () => { previewFailed.value = false })
+const showPriorityHint = computed(() =>
+  canPrioritize.value && data.value?.enabled && !shared.value &&
+  ['outputLimit', 'outputLimitEmpty', 'truncated'].includes(report.value?.reason ?? '')
+)
 const money = (value: number) =>
   '$' + (value === 0 ? '0.00' : value.toFixed(9).replace(/0+$/, '').replace(/\.$/, ''))
 function stamp(date: string) {
@@ -335,7 +341,8 @@ function history(next: boolean) {
             </div>
             <CheckEvidencePanel v-if="report.evidence" :key="report.id" :report="report" :admin="auth.isAdmin && !shared" />
             <template v-else-if="image">
-              <img :key="playback" class="art" :src="image" :alt="label('animation')" />
+              <p v-if="previewFailed" class="caution">{{ label('playbackFailed') }}</p>
+              <img v-else :key="playback" class="art" :src="image" :alt="label('animation')" @error="previewFailed = true" />
               <button
                 class="btn btn-secondary self-start"
                 type="button"
@@ -352,6 +359,7 @@ function history(next: boolean) {
                   : report.samples?.[0]?.preview_issue || report.reason || 'checkFailed')
               }}
               <span v-if="report.samples?.[0]?.http"> · HTTP {{ report.samples[0].http }}</span>
+              <span v-if="showPriorityHint" class="mt-1 block">{{ label('priorityAfterLimit') }}</span>
             </p>
             <details v-if="!shared && report.samples?.length" class="receipt">
               <summary>

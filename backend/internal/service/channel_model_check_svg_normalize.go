@@ -5,6 +5,7 @@ import (
 	"io"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -33,7 +34,24 @@ var (
 	svgLocalPaint = regexp.MustCompile(`(?i)^url\(\s*(?:'(#[a-z_][a-z0-9_.-]*)'|"(#[a-z_][a-z0-9_.-]*)"|(#[a-z_][a-z0-9_.-]*))\s*\)$`)
 	svgMotionTag  = regexp.MustCompile(`^(animate|animateTransform|animateMotion|set)$`)
 	svgGradient   = regexp.MustCompile(`^(linearGradient|radialGradient)$`)
+	svgClock      = regexp.MustCompile(`^(-?)(?:([0-9]{2,4}):)?([0-5][0-9]):([0-5][0-9](?:\.[0-9]{1,9})?)$`)
 )
+
+// Translate SMIL clock values into seconds. The validator still enforces
+// duration limits and rejects event-based or linked timing expressions.
+func drawingTime(raw string) string {
+	v := strings.TrimPrefix(raw, "+")
+	if checkNumber.MatchString(v) {
+		return v + "s"
+	}
+	if m := svgClock.FindStringSubmatch(v); m != nil {
+		h, _ := strconv.Atoi(m[2])
+		minutes, _ := strconv.Atoi(m[3])
+		sec, _ := strconv.ParseFloat(m[4], 64)
+		return m[1] + strconv.FormatFloat(float64(3600*h+minutes*60)+sec, 'f', -1, 64) + "s"
+	}
+	return v
+}
 
 // Resolve same-document references after parsing, including forward references.
 // Only leaf animation nodes can be moved, and only onto drawable geometry.
@@ -169,7 +187,18 @@ func normalizeAnimation(src string) (string, string) {
 			node := &checkDrawing{tag: tag, attrs: make(map[string]string, len(v.Attr))}
 			for _, a := range v.Attr {
 				key, value := a.Name.Local, strings.TrimSpace(a.Value)
-				if a.Name.Space == "http://www.w3.org/XML/1998/namespace" && key == "space" && (value == "preserve" || value == "default") {
+				if a.Name.Space == "http://www.w3.org/XML/1998/namespace" {
+					if key == "lang" || key == "space" && (value == "preserve" || value == "default") {
+						continue
+					}
+				}
+				// Editor namespace declarations are not part of the drawing.
+				// Never copy their attributes or accept a foreign element.
+				if a.Name.Space == "xmlns" && (key == "inkscape" && value == "http://www.inkscape.org/namespaces/inkscape" ||
+					key == "sodipodi" && value == "http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd") {
+					continue
+				}
+				if a.Name.Space == "http://www.inkscape.org/namespaces/inkscape" && (key == "label" || key == "groupmode" || key == "version") {
 					continue
 				}
 				if a.Name.Space == "xmlns" && key == "xlink" && value == "http://www.w3.org/1999/xlink" {
@@ -289,11 +318,7 @@ func (s *checkScene) write(n *checkDrawing, depth int, copying bool) string {
 	}
 	for _, key := range []string{"begin", "dur", "repeatDur"} {
 		if v := attrs[key]; v != "" {
-			v = strings.TrimPrefix(v, "+")
-			if checkNumber.MatchString(v) {
-				v += "s"
-			}
-			attrs[key] = v
+			attrs[key] = drawingTime(v)
 		}
 	}
 	start := xml.StartElement{Name: xml.Name{Local: tag}}

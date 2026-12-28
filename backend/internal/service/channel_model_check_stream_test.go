@@ -64,6 +64,51 @@ func TestModelCheckSVGStream(t *testing.T) {
 	}
 }
 
+func TestModelCheckSVGLengthStop(t *testing.T) {
+	const svg = `<svg><circle r="20"><animate attributeName="cx" values="1;2" dur="2s"/></circle></svg>`
+	const limited = `"status":"incomplete","incomplete_details":{"reason":"max_output_tokens"}`
+	const chatStop = "data: {\"choices\":[{\"finish_reason\":\"length\"}]}\n\n"
+	chat := fmt.Sprintf("data: {\"choices\":[{\"delta\":{\"content\":%q}}]}\n\n", svg)
+	for _, tc := range []struct{ name, wire, reason string }{
+		{"chat", chat + chatStop + "data: [DONE]\n\n", ""},
+		{"empty", chatStop, "outputLimitEmpty"},
+		{"partial", strings.Replace(chat, "</svg>", "", 1) + chatStop, "outputLimit"},
+		{"messages", fmt.Sprintf("event: content_block_delta\ndata: {\"delta\":{\"type\":\"text_delta\",\"text\":%q}}\n\nevent: message_delta\ndata: {\"delta\":{\"stop_reason\":\"max_tokens\"}}\n\n", svg), ""},
+		{"responses", fmt.Sprintf(`data: {"type":"response.incomplete","response":{%s,"output":[{"type":"message","status":"incomplete","content":[{"type":"output_text","text":%q}]}]}}`, limited, svg), ""},
+		{"filtered", chat + chatStop + `data: {"choices":[{"finish_reason":"content_filter"}]}`, "refused"},
+		{"refused", chat + `data: {"choices":[{"finish_reason":"length","delta":{"refusal":"no"}}]}`, "refused"},
+		{"failed", chat + chatStop + `data: {"error":{"type":"failed"}}`, "truncated"},
+		{"unsafe", strings.Replace(chat, "<circle", "<script/><circle", 1) + chatStop, "previewBlocked"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var stream checkSVGStream
+			stream.write([]byte(tc.wire))
+			s, art := stream.result(false)
+			require.Equal(t, tc.reason, s.Reason)
+			require.Equal(t, tc.reason == "", s.Valid)
+			require.Equal(t, s.Valid, art != "")
+			if s.Valid {
+				require.NotEmpty(t, publicAnimation(art))
+			}
+		})
+	}
+	for _, tc := range []struct{ body, reason string }{
+		{fmt.Sprintf(`{"choices":[{"finish_reason":"length","message":{"content":%q}}]}`, svg), ""},
+		{fmt.Sprintf(`{%s,"output_text":%q}`, limited, svg), ""},
+		{fmt.Sprintf(`{"stop_reason":"max_tokens","content":[{"type":"text","text":%q}]}`, svg), ""},
+		{fmt.Sprintf(`{"status":"incomplete","output_text":%q}`, svg), "truncated"},
+		{fmt.Sprintf(`{%s,"output_text":%q,"error":{"type":"failed"}}`, limited, svg), "truncated"},
+		{fmt.Sprintf(`{"choices":[{"finish_reason":"length","message":{"refusal":"no","content":%q}}]}`, svg), "refused"},
+		{`{"choices":[{"finish_reason":"length","message":{"content":"<svg><g>"}}]}`, "outputLimit"},
+		{`{"choices":[{"finish_reason":"length","message":{"reasoning_content":"hidden"}}]}`, "outputLimitEmpty"},
+	} {
+		s, art := readCheckSample(strings.NewReader(tc.body), ModelCheckTarget{Kind: svgKind}, blindCheck{})
+		require.Equal(t, tc.reason, s.Reason)
+		require.Equal(t, tc.reason == "", s.Valid)
+		require.Equal(t, s.Valid, art != "")
+	}
+}
+
 func TestModelCheckMissingNativeEvidence(t *testing.T) {
 	target := ModelCheckTarget{2, "gpt-test", fingerprintKind}
 	r := ModelCheckReport{ModelCheckTarget: target, Valid: 3}

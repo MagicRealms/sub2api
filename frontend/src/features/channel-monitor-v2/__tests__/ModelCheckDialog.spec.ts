@@ -134,6 +134,30 @@ describe('Model check dialog', () => {
     dialog.unmount()
   })
 
+  it.each(['outputLimitEmpty', 'outputLimit', 'truncated'])('offers an explicit option after %s without resubmitting', async (reason) => {
+    api.history.mockResolvedValue({ ...data, can_prioritize_output: true, mine: [{ ...job, status: 'incomplete', reason }] })
+    const dialog = render()
+    await flushPromises()
+    expect(dialog.text()).toContain('重新检测会单独计费')
+    if (reason !== 'truncated') expect(dialog.text()).toContain('输出上限')
+    expect(dialog.get<HTMLInputElement>('[data-testid="check-prioritize-output"]').element.checked).toBe(false)
+    expect(api.quote).not.toHaveBeenCalled()
+    expect(api.run).not.toHaveBeenCalled()
+    dialog.unmount()
+  })
+
+  it('replays a failed browser load locally without charging again', async () => {
+    api.history.mockResolvedValue({ ...data, mine: [{ ...job, status: 'ready', svg: '<svg/>' }] })
+    const dialog = render()
+    await flushPromises()
+    await dialog.get('img.art').trigger('error')
+    expect(dialog.text()).toContain('可免费重播')
+    await dialog.get('[data-testid="check-replay"]').trigger('click')
+    expect(dialog.find('img.art').exists()).toBe(true)
+    expect(api.run).not.toHaveBeenCalled()
+    dialog.unmount()
+  })
+
   it('keeps the default effort until opted in, then requotes before one paid request', async () => {
     api.history.mockResolvedValue({ ...data, can_prioritize_output: true })
     api.quote.mockResolvedValue({ id: 'ticket', estimate: 0.1, balance: 3 })

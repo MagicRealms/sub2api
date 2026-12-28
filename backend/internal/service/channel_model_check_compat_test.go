@@ -145,7 +145,7 @@ func TestModelCheckAnimationInstructions(t *testing.T) {
 	cfg := DefaultModelCheckSettings()
 	cfg.SVGPrompt = "Custom subject"
 	for _, platform := range []string{PlatformGemini, PlatformMiniMax, PlatformDeepseek, PlatformOpenAI} {
-		prompt := animationPrompt(platform, cfg)
+		prompt := (ModelCheckTarget{Model: "demo", Kind: svgKind}).animationPrompt(platform, cfg)
 		require.True(t, strings.HasPrefix(prompt, cfg.SVGPrompt))
 		require.Equal(t, platform == PlatformGemini || platform == PlatformMiniMax, strings.Contains(prompt, "3000–3800"))
 		p := &checkPlan{group: &Group{Platform: platform}, key: &APIKey{}, prompt: prompt, config: cfg, requests: 1, quote: ModelCheckQuote{OutputTokens: cfg.SVGTokens}}
@@ -184,6 +184,10 @@ func TestModelCheckOptionalOutputPriority(t *testing.T) {
 		{PlatformGemini, "gemini-4-hydrogen", "medium", ""},
 		{PlatformGemini, "gemini-4-carbon", "max", ""},
 		{PlatformDeepseek, "MiniMax-M4", "max", ""},
+		{PlatformDeepseek, "deepseek-v4.1-flash-1214", "max", "high"},
+		{PlatformDeepseek, "deepseek-v4.1-flash-1214", "high", ""},
+		{PlatformOpenAI, "gpt-6.2-sol", "max", "high"},
+		{PlatformComposite, "GPT-6.2-SOL", "xhigh", "high"},
 		{PlatformOpenAI, "gpt-6.3-astra", "max", ""},
 	} {
 		in := ModelCheckInput{ModelCheckTarget: ModelCheckTarget{Model: tc.model, Kind: fingerprintKind}}
@@ -200,9 +204,52 @@ func TestModelCheckOptionalOutputPriority(t *testing.T) {
 		require.NotEqual(t, initial, p.version(in))
 		p.quote.Effort = effort
 		body, path := modelCheckRequest(p, in)
+		if tc.platform == PlatformOpenAI || tc.platform == PlatformComposite {
+			require.Equal(t, "/v1/responses", path)
+			require.Equal(t, tc.want, gjson.GetBytes(body, "reasoning.effort").String())
+			require.Equal(t, int64(32000), gjson.GetBytes(body, "max_output_tokens").Int())
+			continue
+		}
 		require.Equal(t, "/v1/chat/completions", path)
 		require.Contains(t, string(body), `"reasoning_effort":"`+tc.want+`"`)
 		require.Contains(t, string(body), `"max_tokens":32000`)
+	}
+}
+
+func TestModelCheckRiderPrompt(t *testing.T) {
+	cfg := DefaultModelCheckSettings()
+	for _, tc := range []struct{ platform, model string }{
+		{PlatformDeepseek, "deepseek-v4.1-flash-1214"},
+		{PlatformOpenAI, "gpt-6.2-sol"},
+	} {
+		in := ModelCheckInput{ModelCheckTarget: ModelCheckTarget{Kind: svgKind, Model: tc.model}}
+		p := checkPlan{group: &Group{Platform: tc.platform}, config: cfg, prompt: in.animationPrompt(tc.platform, cfg), requests: 1, quote: ModelCheckQuote{OutputTokens: cfg.SVGTokens}}
+		require.Equal(t, cfg.SVGPrompt+riderInstructions, p.prompt)
+		body, _ := modelCheckRequest(&p, in)
+		require.Contains(t, string(body), `"max"`)
+		require.True(t, gjson.GetBytes(body, "stream").Bool())
+	}
+}
+
+func TestModelCheckSVGClockAndMetadata(t *testing.T) {
+	const drawing = `<svg xml:lang="en" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape">
+<g inkscape:label="wheel"><circle r="20"/><animateTransform type="rotate" from="0" to="360" dur="00:00:01.50" begin="-00:00.25" repeatCount="indefinite"/></g></svg>`
+	sample, art := checkSVGText(drawing, CheckSample{})
+	require.True(t, sample.Valid, sample.PreviewIssue)
+	for _, doc := range []string{art, publicAnimation(art)} {
+		require.Empty(t, validateAnimation(doc))
+		require.Contains(t, doc, `dur="1.5s"`)
+		require.Contains(t, doc, `begin="-0.25s"`)
+		require.NotContains(t, doc, "inkscape")
+		require.NotContains(t, doc, "xml:lang")
+	}
+	for _, attr := range []string{`xml:base="https://example.invalid"`, `inkscape:href="#x"`, `onbegin="load()"`, `fill="url(https://example.invalid)"`} {
+		_, ok := checkAnimation(strings.Replace(drawing, `xml:lang="en"`, attr, 1))
+		require.False(t, ok, attr)
+	}
+	for _, clock := range []string{"00:02:01", "00:00.001", "00:70", "click", "url(#bad)"} {
+		_, ok := checkAnimation(strings.Replace(drawing, "00:00:01.50", clock, 1))
+		require.False(t, ok, clock)
 	}
 }
 

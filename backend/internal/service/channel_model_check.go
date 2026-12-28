@@ -389,7 +389,7 @@ func (t ModelCheckTarget) outputEffort(platform, configured string) string {
 	}
 	tier := NormalizeMaxReasoningEffort(configured)
 	switch {
-	case platform == PlatformMiniMax && strings.EqualFold(t.Model, "minimax-m4") && (tier == "max" || tier == "xhigh"):
+	case (t.compactRider(platform) || platform == PlatformMiniMax && strings.EqualFold(t.Model, "minimax-m4")) && (tier == "max" || tier == "xhigh"):
 		return "high"
 	case platform == PlatformGemini && strings.EqualFold(t.Model, "gemini-4-hydrogen") && (tier == "max" || tier == "xhigh" || tier == "high"):
 		return "medium"
@@ -442,7 +442,7 @@ func (s *ChannelMonitorV2Service) planCheck(ctx context.Context, user int64, inp
 	}
 	plan := &checkPlan{key: key, group: group, config: cfg, requests: 1}
 	if input.Kind == svgKind {
-		plan.prompt = animationPrompt(group.Platform, cfg)
+		plan.prompt = input.animationPrompt(group.Platform, cfg)
 		plan.quote.OutputTokens = cfg.SVGTokens
 	} else {
 		plan.prompt, plan.challenge, plan.quote.OutputTokens = makeFingerprintPrompt(cfg)

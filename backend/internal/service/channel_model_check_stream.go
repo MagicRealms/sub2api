@@ -14,6 +14,7 @@ const checkSVGReplyLimit = 2 << 20
 
 type checkSVGStream struct {
 	started, finished     bool
+	limited               bool
 	received              int
 	line, data            []byte
 	event                 string
@@ -99,8 +100,12 @@ func (a *checkSVGStream) dispatch() {
 	if typ := v.Get("type").String(); typ != "" {
 		event = typ
 	}
+	if err := v.Get("error"); err.Exists() && err.Type != gjson.Null {
+		a.sample.Reason = "truncated"
+		return
+	}
 	switch event {
-	case "error", "response.failed", "response.cancelled", "response.canceled", "response.incomplete":
+	case "error", "response.failed", "response.cancelled", "response.canceled":
 		a.sample.Reason = "truncated"
 	case "response.refusal.delta", "response.refusal.done":
 		a.sample.Reason = "refused"
@@ -115,12 +120,16 @@ func (a *checkSVGStream) dispatch() {
 		if item.Get("type").String() == "message" && item.Get("role").String() == "assistant" {
 			a.sample.Protocol = "Responses"
 			for _, part := range item.Get("content").Array() {
+				if part.Get("type").String() == "refusal" {
+					a.sample.Reason = "refused"
+					return
+				}
 				if part.Get("type").String() == "output_text" {
 					a.appendText(&a.doneItem, part.Get("text").String())
 				}
 			}
 		}
-	case "response.completed", "response.done":
+	case "response.completed", "response.done", "response.incomplete":
 		a.finished = true
 		a.sample.Protocol = "Responses"
 		// Full snapshots repeat prior deltas. An empty terminal snapshot is
@@ -129,16 +138,29 @@ func (a *checkSVGStream) dispatch() {
 		if !resp.Exists() {
 			resp = v
 		}
-		if status := resp.Get("status").String(); status != "" && status != "completed" {
-			a.sample.Reason = "truncated"
-			return
-		}
 		var envelope checkEnvelope
 		if json.Unmarshal([]byte(resp.Raw), &envelope) != nil {
 			a.sample.Reason = "badResponse"
 			return
 		}
-		a.final = envelope.extract(&a.sample)
+		if len(envelope.Error) != 0 && string(envelope.Error) != "null" {
+			a.sample.Reason = "truncated"
+			return
+		}
+		if event == "response.incomplete" || envelope.Status == "incomplete" {
+			if envelope.Status == "" {
+				envelope.Status = "incomplete"
+			}
+			if envelope.Status != "incomplete" || !envelope.outputLimited() {
+				a.sample.Reason = "truncated"
+				return
+			}
+			a.limited = true
+		} else if envelope.Status != "" && envelope.Status != "completed" {
+			a.sample.Reason = "truncated"
+			return
+		}
+		a.final = envelope.extract(&a.sample, a.limited)
 	case "content_block_start":
 		a.sample.Protocol = "Messages"
 		if v.Get("content_block.type").String() == "text" {
@@ -152,18 +174,18 @@ func (a *checkSVGStream) dispatch() {
 	case "message_delta":
 		switch v.Get("delta.stop_reason").String() {
 		case "max_tokens":
-			a.sample.Reason = "truncated"
-		case "refusal":
+			a.limited, a.finished = true, true
+		case "refusal", "content_filter":
 			a.sample.Reason = "refused"
 		}
 	case "message_stop":
 		a.finished = true
 	default:
-		if v.Get("error").Exists() && v.Get("error").Type != gjson.Null {
-			a.sample.Reason = "truncated"
-			return
-		}
 		if choice := v.Get("choices.0"); choice.Exists() {
+			if a.sample.Protocol != "" && a.sample.Protocol != "Chat" {
+				a.sample.Reason = "truncated"
+				return
+			}
 			a.sample.Protocol = "Chat"
 			a.appendChat(&a.delta, choice.Get("delta.content"))
 			if content := choice.Get("message.content"); content.Exists() {
@@ -178,8 +200,8 @@ func (a *checkSVGStream) dispatch() {
 			}
 			switch choice.Get("finish_reason").String() {
 			case "length":
-				a.sample.Reason = "truncated"
-			case "content_filter":
+				a.limited, a.finished = true, true
+			case "content_filter", "refusal":
 				a.sample.Reason = "refused"
 			case "stop":
 				a.finished = true
@@ -222,26 +244,38 @@ func (a *checkSVGStream) result(deadlineExceeded bool) (CheckSample, string) {
 	if a.sample.Reason != "" {
 		return a.sample, ""
 	}
-	// A completed response can repeat only the beginning of the drawing
+	return checkSVGOutputs(a.sample, a.limited, a.final, a.doneItem.String(), a.done.String(), a.delta.String())
+}
+
+func checkSVGOutputs(s CheckSample, limited bool, outputs ...string) (CheckSample, string) {
+	// A terminal response can repeat only the beginning of the drawing
 	// in its final snapshot. Use a complete copy from the same output when
 	// it extends that exact prefix. Never join documents or override a
 	// rejection, a refusal, a size limit or an incomplete stream.
 	var prefix string
-	for _, text := range []string{a.final, a.doneItem.String(), a.done.String(), a.delta.String()} {
+	for _, text := range outputs {
 		text = strings.TrimSpace(text)
 		if text == "" || !strings.HasPrefix(text, prefix) || text == prefix {
 			continue
 		}
-		sample, art := checkSVGText(text, a.sample)
+		sample, art := checkSVGText(text, s)
+		if limited && sample.Reason == "missingSVG" {
+			sample.Reason = "outputLimit"
+		}
 		if sample.Reason != "truncated" {
 			return sample, art
 		}
 		prefix = text
 	}
-	if prefix != "" {
-		a.sample.Reason = "truncated"
-		return a.sample, ""
+	switch {
+	case limited && prefix == "":
+		s.Reason = "outputLimitEmpty"
+	case limited:
+		s.Reason = "outputLimit"
+	case prefix != "":
+		s.Reason = "truncated"
+	default:
+		s.Reason = "emptyOutput"
 	}
-	a.sample.Reason = "emptyOutput"
-	return a.sample, ""
+	return s, ""
 }
