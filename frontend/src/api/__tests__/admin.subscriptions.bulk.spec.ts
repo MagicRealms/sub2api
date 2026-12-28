@@ -1,11 +1,23 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { subscriptionsAPI } from '../admin/subscriptions'
 
-const { post } = vi.hoisted(() => ({ post: vi.fn() }))
-vi.mock('../client', () => ({ apiClient: { post } }))
+const { post, get } = vi.hoisted(() => ({ post: vi.fn(), get: vi.fn() }))
+vi.mock('../client', () => ({ apiClient: { post, get } }))
 
 describe('admin subscription batch APIs', () => {
   beforeEach(() => vi.clearAllMocks())
+
+  it('uses the renewal preview revision as a stable operation key', async () => {
+    const plan = { count: 120, revision: 'rev' }
+    get.mockResolvedValue({ data: plan })
+    post.mockResolvedValue({ data: plan })
+    expect(await subscriptionsAPI.previewRenewal()).toEqual(plan)
+    expect(get).toHaveBeenCalledWith('/admin/subscriptions/renew-all/preview')
+    expect(await subscriptionsAPI.renewAll(plan.revision)).toEqual(plan)
+    expect(post).toHaveBeenCalledWith('/admin/subscriptions/renew-all', { revision: 'rev' }, {
+      headers: { 'Idempotency-Key': 'renew-all-rev' }, timeout: 125000
+    })
+  })
 
   it('sends the explicit operation key and returns partial results', async () => {
     const request = { subscription_ids: [3, 5], action: 'extend' as const, days: 7 }

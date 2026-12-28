@@ -2301,6 +2301,7 @@ export interface UserSubscription {
   daily_window_start: string | null
   weekly_window_start: string | null
   monthly_window_start: string | null
+  monthly_quota_ends_with_term?: boolean
   created_at: string
   updated_at: string
   revoked_at?: string | null

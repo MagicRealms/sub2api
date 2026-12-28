@@ -784,9 +784,10 @@ type UserSubscription struct {
 	ExpiresAt time.Time `json:"expires_at"`
 	Status    string    `json:"status"`
 
-	DailyWindowStart   *time.Time `json:"daily_window_start"`
-	WeeklyWindowStart  *time.Time `json:"weekly_window_start"`
-	MonthlyWindowStart *time.Time `json:"monthly_window_start"`
+	DailyWindowStart         *time.Time `json:"daily_window_start"`
+	WeeklyWindowStart        *time.Time `json:"weekly_window_start"`
+	MonthlyWindowStart       *time.Time `json:"monthly_window_start"`
+	MonthlyQuotaEndsWithTerm bool       `json:"monthly_quota_ends_with_term,omitempty"`
 
 	DailyUsageUSD   float64 `json:"daily_usage_usd"`
 	WeeklyUsageUSD  float64 `json:"weekly_usage_usd"`

@@ -204,6 +204,29 @@ func (h *SubscriptionHandler) BulkAction(c *gin.Context) {
 	})
 }
 
+func (h *SubscriptionHandler) PreviewRenewal(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
+	plan, err := h.subscriptionService.PreviewRenewal(c.Request.Context())
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, plan)
+}
+
+func (h *SubscriptionHandler) RenewAll(c *gin.Context) {
+	var req struct {
+		Revision string `json:"revision" binding:"required,len=64,hexadecimal"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.BadRequest(c, "A valid subscription renewal preview is required")
+		return
+	}
+	executeAdminIdempotentJSONWithTimeout(c, "admin.subscriptions.renew-all", req, service.DefaultWriteIdempotencyTTL(), 2*time.Minute, func(ctx context.Context) (any, error) {
+		return h.subscriptionService.RenewAllSubscriptions(ctx, req.Revision)
+	})
+}
+
 // Extend handles adjusting a subscription (extend or shorten)
 // POST /api/v1/admin/subscriptions/:id/extend
 func (h *SubscriptionHandler) Extend(c *gin.Context) {

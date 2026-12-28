@@ -87,6 +87,46 @@ func (r *userSubscriptionRepository) GetByIDForUpdate(ctx context.Context, id in
 	return userSubscriptionEntityToService(m), nil
 }
 
+// ListForRenewal includes expired terms even after the expiration worker has run.
+// Lock in ID order so concurrent renewals see each other's committed terms.
+func (r *userSubscriptionRepository) ListForRenewal(ctx context.Context, lock bool) ([]service.UserSubscription, error) {
+	q := clientFromContext(ctx, r.client).UserSubscription.Query().
+		Where(
+			usersubscription.DeletedAtIsNil(),
+			usersubscription.StatusIn(service.SubscriptionStatusActive, service.SubscriptionStatusExpired, service.SubscriptionStatusSuspended),
+			usersubscription.HasUserWith(user.DeletedAtIsNil()),
+			usersubscription.HasGroupWith(group.DeletedAtIsNil()),
+		).
+		Order(dbent.Asc(usersubscription.FieldID))
+	if lock {
+		q.ForUpdate()
+	}
+	rows, err := q.Select(
+		usersubscription.FieldID, usersubscription.FieldUserID, usersubscription.FieldGroupID,
+		usersubscription.FieldStartsAt, usersubscription.FieldExpiresAt, usersubscription.FieldStatus,
+		usersubscription.FieldDailyWindowStart, usersubscription.FieldWeeklyWindowStart, usersubscription.FieldMonthlyWindowStart,
+	).All(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return userSubscriptionEntitiesToService(rows), nil
+}
+
+func (r *userSubscriptionRepository) RenewTerms(ctx context.Context, ids []int64, term *service.UserSubscription) (int, error) {
+	return clientFromContext(ctx, r.client).UserSubscription.Update().
+		Where(usersubscription.IDIn(ids...), usersubscription.DeletedAtIsNil()).
+		SetStatus(term.Status).
+		SetStartsAt(term.StartsAt).
+		SetExpiresAt(term.ExpiresAt).
+		SetDailyUsageUsd(0).
+		SetWeeklyUsageUsd(0).
+		SetMonthlyUsageUsd(0).
+		SetNillableDailyWindowStart(term.DailyWindowStart).
+		SetNillableWeeklyWindowStart(term.WeeklyWindowStart).
+		SetNillableMonthlyWindowStart(term.MonthlyWindowStart).
+		Save(ctx)
+}
+
 func (r *userSubscriptionRepository) GetByIDIncludeDeleted(ctx context.Context, id int64) (*service.UserSubscription, error) {
 	client := clientFromContext(ctx, r.client)
 	queryCtx := mixins.SkipSoftDelete(ctx)

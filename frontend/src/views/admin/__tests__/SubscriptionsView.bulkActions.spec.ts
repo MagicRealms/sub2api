@@ -2,13 +2,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import SubscriptionsView from '../SubscriptionsView.vue'
 
-const { list, bulkAction, bulkAssign, listUsers, showError } = vi.hoisted(() => ({
+const { list, bulkAction, bulkAssign, listUsers, showError, previewRenewal, renewAll } = vi.hoisted(() => ({
+  previewRenewal: vi.fn(), renewAll: vi.fn(),
   list: vi.fn(), bulkAction: vi.fn(), bulkAssign: vi.fn(), listUsers: vi.fn(), showError: vi.fn()
 }))
 
 vi.mock('@/api/admin', () => ({
   adminAPI: {
-    subscriptions: { list, bulkAction, bulkAssign },
+    subscriptions: { list, bulkAction, bulkAssign, previewRenewal, renewAll },
     groups: { getAll: vi.fn().mockResolvedValue([]) },
     users: { list: listUsers }
   }
@@ -62,6 +63,50 @@ async function select(ids: number[]) {
 }
 
 describe('subscription bulk operations', () => {
+  const plan = {
+    count: 120, shortened: 1, reactivated: 2, suspended: 1,
+    revision: 'abc', expires_at: '2027-01-01T00:00:00+08:00'
+  }
+
+  it('previews site-wide renewal independently of selection, cancels or submits once and refreshes', async () => {
+    await select([1])
+    previewRenewal.mockResolvedValue(plan)
+    await wrapper.get('[data-test="renew-all"]').trigger('click')
+    await flushPromises()
+    expect(previewRenewal).toHaveBeenCalledWith()
+    expect(wrapper.text()).toContain('2027/01/01 00:00')
+    for (const key of ['scope', 'shorten', 'reactivate', 'suspended']) {
+      expect(wrapper.text()).toContain('admin.subscriptions.renewal.' + key)
+    }
+    await wrapper.get('[data-test="cancel-renewal"]').trigger('click')
+    expect(renewAll).not.toHaveBeenCalled()
+    await wrapper.get('[data-test="renew-all"]').trigger('click')
+    await flushPromises()
+    renewAll.mockResolvedValue(plan)
+    const button = wrapper.get('[data-test="confirm-renewal"]')
+    await Promise.all([button.trigger('click'), button.trigger('click')])
+    await flushPromises()
+    expect(renewAll).toHaveBeenCalledOnce()
+    expect(renewAll).toHaveBeenCalledWith('abc')
+    expect(list).toHaveBeenCalledTimes(2)
+    expect(wrapper.getComponent({ name: 'DataTable' }).props('selectedKeys')).toEqual([])
+    expect(wrapper.find('[data-test="confirm-renewal"]').exists()).toBe(false)
+  })
+
+  it('requires a fresh confirmation on conflict and disables empty renewals', async () => {
+    previewRenewal.mockResolvedValueOnce(plan).mockResolvedValueOnce({ ...plan, count: 0 })
+    renewAll.mockRejectedValueOnce({ status: 409, reason: 'SUBSCRIPTION_RENEWAL_CHANGED' })
+    await wrapper.get('[data-test="renew-all"]').trigger('click')
+    await flushPromises()
+    await wrapper.get('[data-test="confirm-renewal"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('admin.subscriptions.renewal.changed')
+    await wrapper.get('[data-test="preview-again"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-test="confirm-renewal"]').attributes('disabled')).toBeDefined()
+    expect(renewAll).toHaveBeenCalledOnce()
+  })
+
   it('uses eligible selected rows and retains failures and untouched selections after a partial result', async () => {
     bulkAction.mockResolvedValue({ success_count: 1, failed_count: 1, results: [
       { subscription_id: 1, success: true },

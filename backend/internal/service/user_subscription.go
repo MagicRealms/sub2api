@@ -99,10 +99,17 @@ func (s *UserSubscription) NeedsMonthlyReset() bool {
 }
 
 func (s *UserSubscription) NeedsMonthlyResetAt(now time.Time) bool {
-	if s.MonthlyWindowStart == nil {
+	if s.MonthlyWindowStart == nil || s.MonthlyQuotaEndsWithTerm() {
 		return false
 	}
 	return !now.Before(s.MonthlyWindowStart.Add(30 * 24 * time.Hour))
+}
+
+// A term and its quota opened together up to the next Beijing month boundary
+// share one allowance. A rolling 30-day reset would grant it again on the 31st.
+func (s *UserSubscription) MonthlyQuotaEndsWithTerm() bool {
+	return s.MonthlyWindowStart != nil && s.MonthlyWindowStart.Equal(s.StartsAt) &&
+		s.ExpiresAt.Equal(nextSubscriptionMonth(s.StartsAt))
 }
 
 func (s *UserSubscription) canAutomaticallyResetDailyAt(now time.Time) bool {
@@ -134,8 +141,15 @@ func (s *UserSubscription) canAutomaticallyResetWeeklyAt(now time.Time) bool {
 }
 
 func (s *UserSubscription) canAutomaticallyResetMonthlyAt(now time.Time) bool {
-	_, ok := s.automaticWindowStartAt(s.MonthlyWindowStart, 30*24*time.Hour, now)
+	_, ok := s.automaticMonthlyWindowStartAt(now)
 	return ok
+}
+
+func (s *UserSubscription) automaticMonthlyWindowStartAt(now time.Time) (time.Time, bool) {
+	if s.MonthlyQuotaEndsWithTerm() {
+		return time.Time{}, false
+	}
+	return s.automaticWindowStartAt(s.MonthlyWindowStart, 30*24*time.Hour, now)
 }
 
 // windowResetAnchor 返回周/月窗口实际推进所依据的锚点。
@@ -199,6 +213,10 @@ func (s *UserSubscription) WeeklyResetTime() *time.Time {
 func (s *UserSubscription) MonthlyResetTime() *time.Time {
 	if s.MonthlyWindowStart == nil {
 		return nil
+	}
+	if s.MonthlyQuotaEndsWithTerm() {
+		t := s.ExpiresAt
+		return &t
 	}
 	t := s.windowResetAnchor(*s.MonthlyWindowStart).Add(30 * 24 * time.Hour)
 	return &t

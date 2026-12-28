@@ -82,6 +82,42 @@ func (s *UserSubscriptionRepoSuite) mustCreateSubscription(userID, groupID int64
 	return sub
 }
 
+func (s *UserSubscriptionRepoSuite) TestRenewTerms() {
+	user := s.mustCreateUser("renew@example.invalid", service.RoleUser)
+	now := time.Now().Truncate(time.Microsecond)
+	term := s.mustCreateSubscription(user.ID, s.mustCreateGroup("renew").ID, func(b *dbent.UserSubscriptionCreate) {
+		b.SetStatus(service.SubscriptionStatusExpired).SetNotes("keep").
+			SetDailyUsageUsd(1).SetWeeklyUsageUsd(2).SetMonthlyUsageUsd(3)
+	})
+	revoked := s.mustCreateSubscription(user.ID, s.mustCreateGroup("revoked").ID, nil)
+	s.Require().NoError(s.repo.Delete(s.ctx, revoked.ID))
+	rows, err := s.repo.ListForRenewal(s.ctx, true)
+	s.Require().NoError(err)
+	var ids []int64
+	for _, row := range rows {
+		ids = append(ids, row.ID)
+	}
+	s.Require().Contains(ids, term.ID)
+	s.Require().NotContains(ids, revoked.ID)
+	expiry := now.AddDate(0, 1, 0)
+	n, err := s.repo.RenewTerms(s.ctx, []int64{term.ID, revoked.ID}, &service.UserSubscription{
+		Status: service.SubscriptionStatusActive, StartsAt: now, ExpiresAt: expiry,
+		DailyWindowStart: &now, WeeklyWindowStart: &now, MonthlyWindowStart: &now,
+	})
+	s.Require().NoError(err)
+	s.Require().Equal(1, n)
+	got, err := s.repo.GetByID(s.ctx, term.ID)
+	s.Require().NoError(err)
+	s.Require().True(got.ExpiresAt.Equal(expiry))
+	s.Require().Equal(service.SubscriptionStatusActive, got.Status)
+	s.Require().Equal("keep", got.Notes)
+	s.Require().Zero(got.DailyUsageUSD + got.WeeklyUsageUSD + got.MonthlyUsageUSD)
+	for _, start := range []*time.Time{got.DailyWindowStart, got.WeeklyWindowStart, got.MonthlyWindowStart} {
+		s.Require().NotNil(start)
+		s.Require().True(start.Equal(now))
+	}
+}
+
 // --- Create / GetByID / Update / Delete ---
 
 func (s *UserSubscriptionRepoSuite) TestCreate() {

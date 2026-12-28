@@ -212,9 +212,11 @@
                 class="text-xs text-gray-500 dark:text-dark-400"
               >
                 {{
-                  t('userSubscriptions.resetIn', {
-                    time: formatResetTime(subscription.monthly_window_start, 720)
-                  })
+                  subscription.monthly_quota_ends_with_term && subscription.expires_at
+                    ? formatQuotaEnd(subscription.expires_at)
+                    : t('userSubscriptions.resetIn', {
+                        time: formatResetTime(subscription.monthly_window_start, 720)
+                      })
                 }}
               </p>
             </div>
@@ -366,11 +368,15 @@ function formatDurationParts(parts: RemainingDurationParts): string {
   return `${parts.minutes}m`
 }
 
+function formatQuotaEnd(expiresAt: string): string {
+  const parts = getRemainingDurationParts(expiresAt)
+  if (!parts) return t('userSubscriptions.windowNotActive')
+  return t('userSubscriptions.quotaEndsIn', { time: formatDurationParts(parts) })
+}
+
 function formatDailyUsageWindow(subscription: UserSubscription): string {
   if (isOneTimeDailyQuota(subscription) && subscription.expires_at) {
-    const parts = getRemainingDurationParts(subscription.expires_at)
-    if (!parts) return t('userSubscriptions.windowNotActive')
-    return t('userSubscriptions.quotaEndsIn', { time: formatDurationParts(parts) })
+    return formatQuotaEnd(subscription.expires_at)
   }
 
   return t('userSubscriptions.resetIn', {

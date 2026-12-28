@@ -93,6 +93,16 @@
           <!-- Right: Actions -->
           <div class="ml-auto flex flex-wrap items-center justify-end gap-3">
             <button
+              type="button"
+              class="btn btn-secondary gap-2 whitespace-nowrap"
+              data-test="renew-all"
+              :disabled="loading"
+              @click="showRenewal = true"
+            >
+              <Icon name="calendar" size="md" class="text-primary-600 dark:text-primary-400" />
+              {{ t('admin.subscriptions.renewal.title') }}
+            </button>
+            <button
               @click="loadSubscriptions"
               :disabled="loading"
               class="btn btn-secondary"
@@ -353,7 +363,8 @@
                       d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"
                     />
                   </svg>
-                  <span>{{ formatResetTime(row.monthly_window_start, 'monthly') }}</span>
+                  <span v-if="row.monthly_quota_ends_with_term">{{ formatQuotaEnd(row.expires_at) }}</span>
+                  <span v-else>{{ formatResetTime(row.monthly_window_start, 'monthly') }}</span>
                 </div>
               </div>
 
@@ -476,6 +487,12 @@
       />
       </template>
     </TablePageLayout>
+
+    <RenewSubscriptionsDialog
+      v-if="showRenewal"
+      @close="showRenewal = false"
+      @completed="handleRenewal"
+    />
 
     <BulkSubscriptionActionDialog
       v-if="bulkAction !== null"
@@ -848,6 +865,7 @@ import type { SimpleUser } from '@/api/admin/usage'
 import type { SubscriptionBulkAction, SubscriptionBulkActionResult, BulkAssignSubscriptionResult } from '@/api/admin/subscriptions'
 import { useTableSelection } from '@/composables/useTableSelection'
 import BulkSubscriptionActionDialog from '@/components/admin/subscription/BulkSubscriptionActionDialog.vue'
+import RenewSubscriptionsDialog from '@/components/admin/subscription/RenewSubscriptionsDialog.vue'
 import type { Column } from '@/components/common/types'
 import { formatDateTimeToMinute } from '@/utils/format'
 import { getPersistedPageSize } from '@/composables/usePersistedPageSize'
@@ -1015,6 +1033,7 @@ const { selectedIds, selectedCount, setSelectedIds, clear: clearSelection, remov
   useTableSelection<UserSubscription>({ rows: subscriptions, getId: (subscription) => subscription.id })
 const bulkActions: SubscriptionBulkAction[] = ['extend', 'reset_quota', 'revoke', 'restore']
 const bulkAction = ref<SubscriptionBulkAction | null>(null)
+const showRenewal = ref(false)
 const bulkSubscriptions = ref<UserSubscription[]>([])
 const bulkTargets = computed(() => {
   const selected = subscriptions.value.filter((subscription) => selectedIds.value.includes(subscription.id))
@@ -1131,6 +1150,11 @@ const applyFilters = () => {
   clearSelection()
   pagination.page = 1
   loadSubscriptions()
+}
+
+const handleRenewal = () => {
+  showRenewal.value = false
+  applyFilters()
 }
 
 const loadSubscriptions = async () => {
@@ -1560,10 +1584,14 @@ const formatQuotaEndDuration = (parts: RemainingDurationParts): string => {
   return t('admin.subscriptions.quotaEndsInMinutes', { minutes: parts.minutes })
 }
 
+const formatQuotaEnd = (expiresAt: string): string => {
+  const parts = getRemainingDurationParts(expiresAt)
+  return parts ? formatQuotaEndDuration(parts) : t('admin.subscriptions.windowNotActive')
+}
+
 const formatDailyUsageWindow = (subscription: UserSubscription): string => {
   if (isOneTimeDailyQuota(subscription) && subscription.expires_at) {
-    const parts = getRemainingDurationParts(subscription.expires_at)
-    return parts ? formatQuotaEndDuration(parts) : t('admin.subscriptions.windowNotActive')
+    return formatQuotaEnd(subscription.expires_at)
   }
 
   return formatResetTime(subscription.daily_window_start, 'daily')

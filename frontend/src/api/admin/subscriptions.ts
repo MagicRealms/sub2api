@@ -30,6 +30,29 @@ export interface SubscriptionBulkActionResult {
   results: Array<{ subscription_id: number; success: boolean; error?: string }>
 }
 
+export interface SubscriptionRenewal {
+  count: number
+  shortened: number
+  reactivated: number
+  suspended: number
+  expires_at: string
+  revision: string
+}
+
+export async function previewRenewal(): Promise<SubscriptionRenewal> {
+  const { data } = await apiClient.get<SubscriptionRenewal>('/admin/subscriptions/renew-all/preview')
+  return data
+}
+
+export async function renewAll(revision: string): Promise<SubscriptionRenewal> {
+  const { data } = await apiClient.post<SubscriptionRenewal>(
+    '/admin/subscriptions/renew-all',
+    { revision },
+    { headers: { 'Idempotency-Key': `renew-all-${revision}` }, timeout: 125000 }
+  )
+  return data
+}
+
 export interface BulkAssignSubscriptionResult {
   success_count: number
   created_count: number
@@ -236,6 +259,8 @@ export const subscriptionsAPI = {
   assign,
   bulkAssign,
   bulkAction,
+  previewRenewal,
+  renewAll,
   extend,
   revoke,
   restore,
