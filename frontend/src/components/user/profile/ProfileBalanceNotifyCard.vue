@@ -1,14 +1,7 @@
 <template>
-  <div class="card">
-    <div class="border-b border-gray-100 px-6 py-4 dark:border-dark-700">
-      <h2 class="text-lg font-medium text-gray-900 dark:text-white">
-        {{ t('profile.balanceNotify.title') }}
-      </h2>
-      <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
-        {{ t('profile.balanceNotify.description') }}
-      </p>
-    </div>
-    <div class="px-6 py-6 space-y-6">
+  <div class="member-sheet">
+    <MemberHeading icon="bell" :title="t('profile.balanceNotify.title')" :description="t('profile.balanceNotify.description')" />
+    <div class="member-body space-y-6">
       <!-- Enable toggle -->
       <div class="flex items-center justify-between">
         <label class="input-label mb-0">{{ t('profile.balanceNotify.enabled') }}</label>
@@ -157,6 +150,7 @@
 </template>
 
 <script setup lang="ts">
+import MemberHeading from '@/components/user/MemberHeading.vue'
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAuthStore } from '@/stores/auth'

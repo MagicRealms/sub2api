@@ -12,22 +12,20 @@
       </p>
     </div>
 
-    <div :class="props.embedded ? 'space-y-4' : 'divide-y divide-gray-100 dark:divide-dark-700'">
-      <div v-if="props.embedded">
-        <p class="text-sm font-semibold text-gray-900 dark:text-white">
-          {{ t('profile.authBindings.title') }}
-        </p>
-        <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
-          {{ t('profile.authBindings.description') }}
-        </p>
-      </div>
+    <div :class="props.embedded ? (compact ? 'binding-list' : 'space-y-4') : 'divide-y divide-gray-100 dark:divide-dark-700'">
+      <slot v-if="props.embedded" name="header">
+        <div>
+          <p class="text-sm font-semibold text-gray-900 dark:text-white">{{ t('profile.authBindings.title') }}</p>
+          <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">{{ t('profile.authBindings.description') }}</p>
+        </div>
+      </slot>
 
       <div
         v-for="item in providerItems"
         :key="item.provider"
         :class="rowClass"
       >
-        <div class="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+        <div class="binding-content flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
           <div class="flex min-w-0 flex-1 items-start gap-4">
             <div
               :class="providerIconClass(item.provider)"
@@ -151,7 +149,7 @@
             </div>
           </div>
 
-          <div class="flex shrink-0 flex-wrap items-center gap-3">
+          <div class="binding-actions flex shrink-0 flex-wrap items-center gap-3">
             <button
               v-if="item.provider === 'email' && compact"
               data-testid="profile-binding-email-toggle"
@@ -294,7 +292,7 @@ const compact = computed(() => props.compact)
 const rowClass = computed(() =>
   props.embedded
     ? compact.value
-      ? 'rounded-2xl border border-gray-100 bg-white p-4 shadow-sm dark:border-dark-700 dark:bg-dark-900/40'
+      ? 'binding-row'
       : 'rounded-2xl border border-gray-100 bg-gray-50/70 p-4 dark:border-dark-700 dark:bg-dark-900/30'
     : 'px-6 py-5'
 )
@@ -669,3 +667,20 @@ async function bindEmail(): Promise<void> {
   }
 }
 </script>
+
+<style scoped>
+.binding-list { container-type: inline-size; }
+.binding-row { margin-inline: var(--pad, 18px); padding-block: 16px; }
+.binding-row + .binding-row { border-top: 1px solid var(--line); }
+.binding-row .binding-content { align-items: center; }
+.binding-row .binding-actions { gap: 6px; max-width: 50%; justify-content: flex-end; }
+@container (max-width: 570px) {
+  .binding-row .binding-content { flex-direction: column; align-items: stretch; gap: 12px; }
+  .binding-row .binding-actions { max-width: none; justify-content: flex-start; padding-left: 60px; }
+  .binding-row .binding-actions:empty { display: none; }
+}
+@container (max-width: 440px) {
+  .binding-row [data-testid="profile-binding-email-form"] { grid-template-columns: minmax(0, 1fr); }
+  .binding-row [data-testid="profile-binding-email-form"] > * { grid-column: auto; }
+}
+</style>

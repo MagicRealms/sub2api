@@ -1,14 +1,6 @@
 <template>
-  <div class="card">
-    <div class="flex items-start justify-between border-b border-gray-100 px-6 py-4 dark:border-dark-700">
-      <div>
-        <h2 class="text-lg font-medium text-gray-900 dark:text-white">
-          {{ t('profile.passkey.title') }}
-        </h2>
-        <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
-          {{ t('profile.passkey.description') }}
-        </p>
-      </div>
+  <div class="member-sheet">
+    <MemberHeading icon="key" :title="t('profile.passkey.title')" :description="t('profile.passkey.description')">
       <button
         v-if="enabled && supported && !showAddForm"
         type="button"
@@ -18,9 +10,8 @@
       >
         {{ t('profile.passkey.add') }}
       </button>
-    </div>
-
-    <div class="px-6 py-6">
+    </MemberHeading>
+    <div class="member-body">
       <div v-if="!enabled" class="mb-5 text-sm text-gray-500 dark:text-gray-400">
         {{ t('profile.passkey.featureDisabled') }}
       </div>
@@ -179,6 +170,7 @@
 </template>
 
 <script setup lang="ts">
+import MemberHeading from '@/components/user/MemberHeading.vue'
 import { ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { passkeyAPI, type PasskeyCredentialSummary } from '@/api'

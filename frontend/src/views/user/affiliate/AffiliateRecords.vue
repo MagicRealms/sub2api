@@ -1,22 +1,20 @@
 <template>
-  <section class="card min-w-0 px-4 pb-4 sm:px-6">
-    <div class="flex items-center gap-2 border-b border-gray-100 dark:border-dark-700">
-      <nav class="flex min-w-0 flex-1 flex-wrap gap-x-4 sm:gap-x-7" :aria-label="t('affiliate.records.title')">
-        <button v-for="tab in tabs" :key="tab" type="button" :aria-pressed="kind === tab"
-          class="flex items-center gap-1 border-b-2 py-4 text-sm font-semibold"
-          :class="kind === tab ? 'border-primary-500 text-primary-700 dark:text-primary-300' : 'border-transparent text-gray-500 hover:text-gray-800 dark:text-dark-400 dark:hover:text-white'"
-          @click="selectTab(tab)">
+  <section class="member-sheet">
+    <MemberHeading icon="clock" :title="t('affiliate.records.title')">
+      <nav class="member-tabs" :aria-label="t('affiliate.records.title')">
+        <button v-for="tab in tabs" :key="tab" type="button" :aria-pressed="kind === tab" @click="selectTab(tab)">
           {{ t('affiliate.records.' + tab) }}
-          <span v-if="tab === 'invitees'" class="rounded-md bg-gray-100 px-1.5 text-xs tabular-nums dark:bg-dark-700">{{ count }}</span>
+          <span v-if="tab === 'invitees'" class="member-total">{{ count }}</span>
         </button>
       </nav>
-    </div>
+    </MemberHeading>
     <div v-if="loading" class="py-10 text-center text-sm text-gray-500 dark:text-dark-400" role="status">{{ t('common.loading') }}</div>
     <div v-else-if="failed" role="alert" class="space-y-3 py-8 text-center text-sm">
       <p>{{ t('affiliate.records.error') }}</p>
-      <button class="btn btn-secondary btn-sm" @click="load">{{ t('affiliate.retry') }}</button>
+      <button class="member-action" @click="load">{{ t('affiliate.retry') }}</button>
     </div>
-    <p v-else-if="!rows.length" class="py-10 text-center text-sm text-gray-500 dark:text-dark-400">
+    <p v-else-if="!rows.length" class="member-empty">
+      <Icon name="inbox" size="lg" />
       {{ t(!count && kind === 'rebates' ? 'affiliate.records.empty.invitees' : 'affiliate.records.empty.' + kind) }}
     </p>
     <template v-else-if="history">
@@ -94,10 +92,10 @@
         </tbody>
       </table>
     </template>
-    <div v-if="page > 1 || history?.has_more" class="mt-3 flex items-center justify-end gap-3 text-sm">
-      <button class="btn btn-secondary btn-sm" :disabled="page <= 1 || loading" @click="page--">{{ t('affiliate.records.prev') }}</button>
+    <div v-if="page > 1 || history?.has_more" class="member-body flex items-center justify-end gap-3 text-sm">
+      <button class="member-action" :disabled="page <= 1 || loading" @click="page--">{{ t('affiliate.records.prev') }}</button>
       <span>{{ page }}</span>
-      <button class="btn btn-secondary btn-sm" :disabled="!history?.has_more || loading" @click="page++">{{ t('affiliate.records.next') }}</button>
+      <button class="member-action" :disabled="!history?.has_more || loading" @click="page++">{{ t('affiliate.records.next') }}</button>
     </div>
   </section>
 </template>
@@ -105,6 +103,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import MemberHeading from '@/components/user/MemberHeading.vue'
 import Icon from '@/components/icons/Icon.vue'
 import userAPI from '@/api/user'
 import type { AffiliateHistory, AffiliateHistoryKind, AffiliateLedgerItem } from '@/types'
@@ -158,9 +157,10 @@ onBeforeUnmount(() => request?.abort())
 
 <style scoped>
 .records { @apply w-full text-right text-sm tabular-nums text-gray-800 dark:text-dark-100; }
-.records th { @apply py-3 text-xs font-medium text-gray-500 dark:text-dark-400; }
+.records th { padding-block: 11px; color: var(--muted); background: var(--wash); font-size: 13px; font-weight: 550; }
 .records td { @apply py-3.5; overflow-wrap: anywhere; }
-.records :is(td, th):first-child { @apply text-left; }
+.records :is(td, th):first-child { @apply text-left; padding-left: var(--pad); }
+.records :is(td, th):last-child { padding-right: var(--pad); }
 .records :is(td, th):not(:first-child) { @apply pl-3; }
 .records tr:not(.expanded) { @apply border-t border-gray-100 dark:border-dark-700; }
 .records thead tr { border: 0; }
@@ -172,7 +172,9 @@ onBeforeUnmount(() => request?.abort())
 progress { accent-color: #059669; }
 progress::-webkit-progress-bar { background: #dce5e5; }
 progress::-webkit-progress-value { background: #059669; }
-@media (max-width: 767px) {
+@container member (max-width: 700px) {
+  .records { padding-inline: var(--pad); }
+  .records .expanded td { padding-inline: 0; }
   .records, .records tbody, .records tr, .records td { display: block; }
   .records thead { @apply sr-only; }
   .records tr:not(.expanded) { @apply space-y-2 py-4; }

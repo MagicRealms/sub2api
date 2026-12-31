@@ -1,14 +1,7 @@
 <template>
-  <div :class="props.embedded ? 'space-y-4' : 'card'">
-    <div
-      v-if="!props.embedded"
-      class="border-b border-gray-100 px-6 py-4 dark:border-dark-700"
-    >
-      <h2 class="text-lg font-medium text-gray-900 dark:text-white">
-        {{ t('profile.changePassword') }}
-      </h2>
-    </div>
-    <div :class="props.embedded ? '' : 'px-6 py-6'">
+  <div :class="props.embedded ? 'space-y-4' : 'member-sheet'">
+    <MemberHeading v-if="!props.embedded" icon="lock" :title="t('profile.changePassword')" />
+    <div :class="props.embedded ? '' : 'member-body'">
       <form @submit.prevent="handleChangePassword" class="space-y-4">
         <div v-if="props.embedded">
           <p class="text-sm font-semibold text-gray-900 dark:text-white">
@@ -71,6 +64,7 @@
 </template>
 
 <script setup lang="ts">
+import MemberHeading from '@/components/user/MemberHeading.vue'
 import { ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/stores/app'

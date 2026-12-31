@@ -7,93 +7,106 @@
         <button class="btn btn-secondary mt-3" @click="loadDetail">{{ t('affiliate.retry') }}</button>
       </template>
     </div>
-    <div v-else class="mx-auto max-w-6xl space-y-4 text-gray-900 dark:text-dark-50 sm:space-y-5">
-      <section class="card border-primary-200 bg-gradient-to-br from-primary-50 to-white p-4 dark:border-primary-800 dark:from-primary-950 dark:to-dark-900 sm:p-6">
-        <div class="flex flex-wrap items-center justify-between gap-3">
-          <h2 class="heading flex items-center gap-2"><Icon name="gift" class="text-primary-600 dark:text-primary-300" />{{ t('affiliate.invite') }}</h2>
-          <button class="text-action" @click="dialog = 'rules'"><Icon name="questionCircle" size="sm" />{{ t('affiliate.rules') }}</button>
-        </div>
-        <div class="mt-2 flex flex-wrap items-center justify-between gap-4">
-          <p class="text-sm leading-6 text-gray-700 dark:text-dark-200">{{ example }}</p>
-          <div class="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2">
-            <button class="flex min-h-10 min-w-0 max-w-full items-center gap-2 text-primary-800 dark:text-primary-200"
-              :title="t('affiliate.copyCode')" :aria-label="t('affiliate.copyCode')" data-testid="copy-code" @click="copyToClipboard(detail.aff_code, t('affiliate.codeCopied'))">
-              <span class="shrink-0 text-xs">{{ t('affiliate.code') }}</span>
-              <code class="break-all font-semibold tracking-wide">{{ detail.aff_code }}</code>
-              <Icon name="copy" size="sm" class="shrink-0" />
+    <div v-else class="market-theme member-page">
+      <section class="member-sheet">
+        <MemberHeading icon="userPlus" primary :title="t('affiliate.invite')" :description="example">
+          <button class="member-action" @click="dialog = 'rules'">
+            <Icon name="questionCircle" size="sm" />{{ t('affiliate.rules') }}
+          </button>
+        </MemberHeading>
+        <div class="member-body share-row">
+          <button class="invite-ticket" :title="t('affiliate.copyCode')" :aria-label="t('affiliate.copyCode')"
+            data-testid="copy-code" @click="copyToClipboard(detail.aff_code, t('affiliate.codeCopied'))">
+            <span>{{ t('affiliate.code') }}</span>
+            <code class="break-all">{{ detail.aff_code }}</code>
+            <Icon name="copy" size="sm" class="shrink-0" />
+          </button>
+          <div class="share-actions">
+            <button class="member-action is-primary" data-testid="copy-link" @click="copyLink">
+              <Icon name="link" size="sm" />{{ t('affiliate.copyLink') }}
             </button>
-            <div class="flex flex-wrap gap-2">
-              <button class="btn btn-primary" data-testid="copy-link" @click="copyLink">
-                <Icon name="link" size="sm" />{{ t('affiliate.copyLink') }}
-              </button>
-              <button class="btn btn-secondary" data-testid="show-qr" @click="openQR">
-                <svg aria-hidden="true" class="h-4 w-4" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2">
-                  <path d="M2 2h6v6H2zM12 2h6v6h-6zM2 12h6v6H2zM11 12h3v3h4v4m-6-3v3m5-8h2"/>
-                </svg>{{ t('affiliate.qr') }}
-              </button>
-            </div>
+            <button class="member-action" data-testid="show-qr" @click="openQR">
+              <svg aria-hidden="true" class="h-4 w-4" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M2 2h6v6H2zM12 2h6v6h-6zM2 12h6v6H2zM11 12h3v3h4v4m-6-3v3m5-8h2"/>
+              </svg>{{ t('affiliate.qr') }}
+            </button>
           </div>
+          <span class="friend-count member-caption">
+            <Icon name="users" size="sm" />{{ t('affiliate.records.invitees') }}
+            <b>{{ detail.aff_count }}</b>
+          </span>
         </div>
       </section>
 
-      <div class="grid gap-4 lg:grid-cols-2 lg:gap-5">
-        <section class="card flex min-w-0 flex-col gap-5 p-4 sm:p-6">
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <h2 class="heading">{{ t('affiliate.wallet') }}</h2>
-            <button class="text-action" @click="dialog = 'example'">{{ t('affiliate.exampleTitle') }}</button>
-          </div>
-          <div class="grid grid-cols-2 divide-x divide-gray-200 dark:divide-dark-700">
-            <div class="min-w-0 pr-3" data-testid="available">
-              <p class="text-sm">{{ t(detail.transfer_frozen ? 'affiliate.unlocked' : 'affiliate.available') }}</p>
-              <strong class="amount text-emerald-700 dark:text-emerald-400">{{ money(detail.aff_quota) }}</strong>
-              <p class="hint">{{ t('affiliate.total', { amount: money(detail.aff_history_quota) }) }}</p>
+      <div class="member-pair">
+        <section class="member-sheet">
+          <MemberHeading icon="creditCard" :title="t('affiliate.wallet')">
+            <button class="member-link" @click="dialog = 'example'">
+              <Icon name="calculator" size="sm" />{{ t('affiliate.exampleTitle') }}
+            </button>
+          </MemberHeading>
+          <div class="member-body member-stack">
+            <div class="member-tiles wallet">
+              <div class="member-tile" data-testid="available">
+                <span class="member-caption"><Icon name="checkCircle" size="sm" />
+                  {{ t(detail.transfer_frozen ? 'affiliate.unlocked' : 'affiliate.available') }}
+                </span>
+                <strong class="member-value">{{ money(detail.aff_quota) }}</strong>
+                <p class="member-note">{{ t('affiliate.total', { amount: money(detail.aff_history_quota) }) }}</p>
+              </div>
+              <div class="member-tile" data-testid="pending">
+                <span class="member-caption"><Icon name="clock" size="sm" />{{ t('affiliate.pending') }}</span>
+                <strong class="member-value">{{ money(detail.aff_frozen_quota) }}</strong>
+                <p class="member-note">{{ unlockHint }}</p>
+              </div>
             </div>
-            <div class="min-w-0 pl-4 sm:pl-6" data-testid="pending">
-              <p class="text-sm">{{ t('affiliate.pending') }}</p>
-              <strong class="amount text-amber-700 dark:text-amber-400">{{ money(detail.aff_frozen_quota) }}</strong>
-              <p class="hint">{{ unlockHint }}</p>
+            <div v-if="detail.transfer_frozen" role="status" class="member-tile">
+              <p class="mb-1 flex items-center gap-1.5 font-medium"><Icon name="infoCircle" size="sm" />{{ t('affiliate.transfer.paused') }}</p>
+              <p class="member-note">{{ t('affiliate.transfer.hint') }}</p>
+            </div>
+            <div class="wallet-actions">
+              <button v-if="!detail.transfer_frozen" class="member-action is-primary grow" data-testid="transfer"
+                :disabled="loading || transferring || detail.aff_quota <= 0 || stale" @click="transferQuota">
+                <Icon name="swap" size="sm" />
+                {{ transferring ? t('affiliate.transfer.busy') : detail.aff_quota > 0
+                  ? t('affiliate.transfer.button', { amount: money(detail.aff_quota) }) : t('affiliate.transfer.empty') }}
+              </button>
+              <button class="member-action" data-testid="payout" :disabled="loading || transferring" @click="showPayout = true">
+                <Icon name="dollar" size="sm" />{{ t('affiliate.payout.title') }}
+              </button>
+              <button v-if="stale" class="member-link" @click="loadDetail">{{ t('affiliate.retry') }}</button>
             </div>
           </div>
-          <div v-if="detail.transfer_frozen" role="status" class="mt-auto rounded-xl bg-gray-50 px-4 py-3 dark:bg-dark-800">
-            <p class="mb-1 flex items-center gap-1.5 text-sm font-medium"><Icon name="infoCircle" size="sm" />{{ t('affiliate.transfer.paused') }}</p>
-            <p class="hint">{{ t('affiliate.transfer.hint') }}</p>
-          </div>
-          <button v-else class="btn btn-primary mt-auto w-full" data-testid="transfer"
-            :disabled="loading || transferring || detail.aff_quota <= 0 || stale" @click="transferQuota">
-            {{ transferring ? t('affiliate.transfer.busy') : detail.aff_quota > 0
-              ? t('affiliate.transfer.button', { amount: money(detail.aff_quota) }) : t('affiliate.transfer.empty') }}
-          </button>
-          <button class="btn btn-secondary w-full" data-testid="payout" :disabled="loading || transferring" @click="showPayout = true">
-            {{ t('affiliate.payout.title') }}
-          </button>
-          <button v-if="stale" class="text-action" @click="loadDetail">{{ t('affiliate.retry') }}</button>
         </section>
 
-        <section class="card flex min-w-0 flex-col gap-4 p-4 sm:p-6" data-testid="tier">
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <h2 class="heading">{{ t('affiliate.myRate') }}</h2>
-            <button v-if="tiered" class="text-action" @click="dialog = 'tiers'">{{ t('affiliate.tiers') }}<Icon name="chevronRight" size="sm" /></button>
-          </div>
-          <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
-            <strong class="text-4xl font-bold tabular-nums text-primary-700 dark:text-primary-300">{{ percent(rate) }}</strong>
-            <span v-if="detail.custom_rate" class="tier-mark">{{ t('affiliate.custom') }}</span>
-            <span v-else-if="tiered" class="tier-mark">LV.{{ level }}</span>
-            <span v-if="nextTier" class="text-sm">
-              {{ t('affiliate.next', { amount: money(remaining), rate: percent(nextTier.rate) }) }}
-            </span>
-            <span v-else-if="tiered" class="text-sm">{{ t('affiliate.maxTier') }}</span>
-          </div>
-          <div v-if="tiered" class="space-y-2">
-            <div class="flex flex-wrap items-center justify-between gap-1 text-sm">
-              <span>{{ t('affiliate.qualified') }}</span>
-              <b class="break-all tabular-nums">{{ money(qualified) }}<template v-if="nextTier"> / {{ money(nextTier.principal) }}</template></b>
+        <section class="member-sheet" data-testid="tier">
+          <MemberHeading icon="trophy" :title="t('affiliate.myRate')">
+            <button v-if="tiered" class="member-link" @click="dialog = 'tiers'">
+              {{ t('affiliate.tiers') }}<Icon name="chevronRight" size="sm" />
+            </button>
+          </MemberHeading>
+          <div class="member-body member-stack">
+            <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
+              <strong class="rate">{{ percent(rate) }}</strong>
+              <span v-if="detail.custom_rate" class="tier-mark">{{ t('affiliate.custom') }}</span>
+              <span v-else-if="tiered" class="tier-mark">LV.{{ level }}</span>
+              <span v-if="nextTier" class="text-sm">
+                {{ t('affiliate.next', { amount: money(remaining), rate: percent(nextTier.rate) }) }}
+              </span>
+              <span v-else-if="tiered" class="text-sm">{{ t('affiliate.maxTier') }}</span>
             </div>
-            <div class="h-2 overflow-hidden rounded-full bg-gray-100 dark:bg-dark-700" role="progressbar"
-              :aria-label="t('affiliate.qualified')" aria-valuemin="0" aria-valuemax="100" :aria-valuenow="tierProgress">
-              <div class="h-full rounded-full bg-primary-500" :style="{ width: tierProgress + '%' }"></div>
+            <div v-if="tiered" class="space-y-2">
+              <div class="flex flex-wrap items-center justify-between gap-1 text-sm">
+                <span>{{ t('affiliate.qualified') }}</span>
+                <b class="break-all tabular-nums">{{ money(qualified) }}<template v-if="nextTier"> / {{ money(nextTier.principal) }}</template></b>
+              </div>
+              <div class="h-2 overflow-hidden rounded-full bg-gray-100 dark:bg-dark-700" role="progressbar"
+                :aria-label="t('affiliate.qualified')" aria-valuemin="0" aria-valuemax="100" :aria-valuenow="tierProgress">
+                <div class="tier-progress" :style="{ width: tierProgress + '%' }"></div>
+              </div>
             </div>
+            <p class="member-note">{{ t(detail.custom_rate ? 'affiliate.customHint' : tiered ? 'affiliate.upgradeHint' : 'affiliate.fixedHint') }}</p>
           </div>
-          <p class="hint">{{ t(detail.custom_rate ? 'affiliate.customHint' : tiered ? 'affiliate.upgradeHint' : 'affiliate.fixedHint') }}</p>
         </section>
       </div>
       <AffiliatePayoutDialog v-if="showPayout" :quota="stale ? 0 : detail.aff_quota" @refresh="loadDetail" @close="showPayout = false" />
@@ -139,6 +152,8 @@
 import { computed, defineAsyncComponent, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import AppLayout from '@/components/layout/AppLayout.vue'
+import MemberHeading from '@/components/user/MemberHeading.vue'
+import '@/styles/member-pages.css'
 import Icon from '@/components/icons/Icon.vue'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import AffiliateRecords from './affiliate/AffiliateRecords.vue'
@@ -258,9 +273,43 @@ onMounted(loadDetail)
 </script>
 
 <style scoped>
-.heading { @apply text-base font-semibold sm:text-lg; }
-.text-action { @apply inline-flex min-h-8 items-center gap-1 text-sm font-medium text-primary-700 hover:underline dark:text-primary-300; }
+.share-row, .share-actions, .wallet-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.share-row { gap: 14px; }
+.invite-ticket {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+  padding: 10px 17px;
+  color: var(--blue);
+  background: linear-gradient(105deg, var(--soft), var(--wash));
+  border: 1px dashed var(--brand-line);
+  border-radius: 12px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.invite-ticket:hover { background: var(--soft); border-color: var(--blue); }
+.invite-ticket span { flex: none; padding: 3px 14px 3px 0; border-right: 1px dashed var(--brand-line); }
+.invite-ticket code { font-size: 18px; letter-spacing: .045em; font-weight: 700; color: var(--ink); }
+.share-actions button { min-height: 42px; }
+.friend-count { margin-left: auto; }
+.friend-count b { font-size: 19px; color: var(--ink); }
+.member-value { margin-bottom: 5px; }
+.wallet .member-tile:first-child { color: var(--success); }
+.wallet .member-tile:nth-child(2) { color: var(--amber); }
+.wallet .member-caption svg { color: inherit; }
+.rate { font-size: 34px; color: var(--blue); font-weight: 700; letter-spacing: -.03em; }
+.tier-progress { height: 100%; background: linear-gradient(90deg, #0793df, #2fc4af); border-radius: inherit; }
+.tier-mark { padding: 4px 10px; background: var(--soft); color: var(--blue); border-radius: 8px; font-size: 12px; font-weight: 650; }
 .hint { @apply text-xs leading-5 text-gray-500 dark:text-dark-400 sm:text-sm; }
-.amount { @apply my-1 block break-all text-2xl font-semibold tabular-nums xl:text-3xl; }
-.tier-mark { @apply rounded-full bg-primary-50 px-2.5 py-1 text-xs font-semibold text-primary-800 dark:bg-primary-900 dark:text-primary-200; }
+@container member (max-width: 700px) {
+  .invite-ticket { flex: 1 0 100%; gap: 10px; padding: 9px 12px; }
+  .invite-ticket code { flex: 1; text-align: left; font-size: 16px; }
+  .share-row { gap: 10px; }
+  .friend-count { margin-left: 0; }
+  .share-actions { flex: 1 0 100%; }
+  .share-actions button { flex: 1; }
+  .wallet-actions button { flex-grow: 1; }
+  .member-note { font-size: 12px; }
+}
 </style>

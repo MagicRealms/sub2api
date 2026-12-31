@@ -1,10 +1,8 @@
 <template>
   <AppLayout>
-    <div
-      data-testid="profile-shell"
-      class="mx-auto max-w-[950px] space-y-6"
-    >
+    <div data-testid="profile-shell" class="market-theme member-page profile-page">
       <ProfileInfoCard
+        :show-details="section === 'account'"
         :user="user"
         :linuxdo-enabled="linuxdoOAuthEnabled"
         :dingtalk-enabled="dingtalkOAuthEnabled"
@@ -13,28 +11,39 @@
         :wechat-enabled="wechatOAuthEnabled"
         :wechat-open-enabled="wechatOAuthOpenEnabled"
         :wechat-mp-enabled="wechatOAuthMPEnabled"
-      />
-
-      <div
-        v-if="contactInfo"
-        class="card border-primary-200 bg-primary-50 p-6 dark:bg-primary-900/20"
       >
-        <div class="flex items-center gap-4">
-          <div class="rounded-xl bg-primary-100 p-3 text-primary-600">
-            <Icon name="chat" size="lg" />
-          </div>
-          <div>
-            <h3 class="font-semibold text-primary-800 dark:text-primary-200">
-              {{ t('common.contactSupport') }}
-            </h3>
-            <p class="text-sm font-medium">{{ contactInfo }}</p>
-          </div>
+        <template #navigation>
+          <nav class="member-tabs profile-nav" :aria-label="t('profile.title')">
+            <button type="button" :aria-pressed="section === 'account'" @click="section = 'account'">
+              <Icon name="user" size="sm" />{{ t('profile.detailsTab') }}
+            </button>
+            <button type="button" :aria-pressed="section === 'security'" @click="section = 'security'">
+              <Icon name="shield" size="sm" />{{ t('profile.securityTitle') }}
+            </button>
+            <button v-if="user && balanceLowNotifyEnabled" type="button" :aria-pressed="section === 'alerts'" @click="section = 'alerts'">
+              <Icon name="bell" size="sm" />{{ t('profile.balanceNotify.title') }}
+            </button>
+          </nav>
+        </template>
+        <template v-if="contactInfo" #support>
+          <aside class="member-sheet support">
+            <span class="member-symbol"><Icon name="chat" size="md" /></span>
+            <h2>{{ t('common.contactSupport') }}</h2>
+            <p>{{ contactInfo }}</p>
+          </aside>
+        </template>
+      </ProfileInfoCard>
+
+      <div v-show="section === 'security'" class="member-pair profile-security">
+        <ProfilePasswordForm />
+        <div class="member-stack">
+          <ProfileTotpCard />
+          <ProfilePasskeyCard :enabled="passkeyEnabled" />
         </div>
       </div>
 
-      <ProfilePasswordForm />
-
       <ProfileBalanceNotifyCard
+        v-show="section === 'alerts'"
         v-if="user && balanceLowNotifyEnabled"
         :enabled="user.balance_notify_enabled ?? true"
         :threshold="user.balance_notify_threshold"
@@ -42,14 +51,12 @@
         :system-default-threshold="systemDefaultThreshold"
         :user-email="user.email"
       />
-
-      <ProfileTotpCard />
-      <ProfilePasskeyCard :enabled="passkeyEnabled" />
     </div>
   </AppLayout>
 </template>
 
 <script setup lang="ts">
+import '@/styles/member-pages.css'
 import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Icon } from '@/components/icons'
@@ -68,6 +75,7 @@ const appStore = useAppStore()
 const authStore = useAuthStore()
 const user = computed(() => authStore.user)
 
+const section = ref<'account' | 'security' | 'alerts'>('account')
 const contactInfo = ref('')
 const balanceLowNotifyEnabled = ref(false)
 const systemDefaultThreshold = ref(0)
@@ -113,3 +121,21 @@ onMounted(async () => {
   await Promise.all([profileRefresh, settingsLoad])
 })
 </script>
+
+<style scoped>
+.profile-nav { padding: 10px var(--pad); border-top: 1px solid var(--line); }
+.profile-security { align-items: start; }
+.support { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding: 14px var(--pad); }
+.support h2 { font-size: 14px; font-weight: 650; }
+.support p { font-size: 13px; color: var(--muted); margin-left: auto; }
+.profile-page :deep(.input) { font-size: 14px !important; min-width: 0; }
+.profile-page :deep(.btn) { font-size: 13px !important; }
+.profile-page :deep(.btn-primary) { background: #087cca !important; border-color: transparent !important; }
+.profile-page :deep(.btn-primary:enabled:hover) { background: #036db6 !important; }
+.profile-page :deep(.input-label) { color: var(--muted); font-size: 13px; }
+@container member (max-width: 540px) {
+  .profile-nav { padding: 8px; }
+  .profile-nav button { flex: 1 1 auto; }
+  .profile-page :deep(.input) { font-size: 16px !important; }
+}
+</style>

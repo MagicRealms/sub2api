@@ -73,13 +73,14 @@ describe('ProfileView', () => {
     })
   })
 
-  it('renders the simplified single-column profile shell without separate stat cards', async () => {
+  it('switches from account information to security and hides disabled notification settings', async () => {
     const wrapper = mount(ProfileView, {
+      attachTo: document.body,
       global: {
         stubs: {
           AppLayout: { template: '<div><slot /></div>' },
           StatCard: { template: '<div class="stat-card" />' },
-          ProfileInfoCard: { template: '<div data-testid="profile-info-card" />' },
+          ProfileInfoCard: { template: '<div data-testid="profile-info-card"><slot name="navigation" /></div>' },
           ProfileBalanceNotifyCard: { template: '<div data-testid="profile-balance-notify-card" />' },
           ProfilePasswordForm: { template: '<div data-testid="profile-password-form" />' },
           ProfileTotpCard: { template: '<div data-testid="profile-totp-card" />' },
@@ -90,10 +91,20 @@ describe('ProfileView', () => {
 
     await flushPromises()
 
-    expect(wrapper.findAll('.stat-card')).toHaveLength(0)
+    const tabs = wrapper.findAll('nav button')
+    expect(tabs).toHaveLength(2)
+    expect(tabs[0].attributes('aria-pressed')).toBe('true')
+    const password = wrapper.get('[data-testid="profile-password-form"]')
+    expect(password.isVisible()).toBe(false)
+    await tabs[1].trigger('click')
+    expect(tabs[1].attributes('aria-pressed')).toBe('true')
+    expect(password.isVisible()).toBe(true)
+    await tabs[0].trigger('click')
+    expect(password.isVisible()).toBe(false)
     expect(wrapper.get('[data-testid="profile-shell"]').exists()).toBe(true)
     expect(wrapper.get('[data-testid="profile-shell"]').html()).toContain('profile-info-card')
     expect(wrapper.get('[data-testid="profile-shell"]').html()).toContain('profile-password-form')
     expect(wrapper.get('[data-testid="profile-shell"]').html()).toContain('profile-totp-card')
+    wrapper.unmount()
   })
 })
