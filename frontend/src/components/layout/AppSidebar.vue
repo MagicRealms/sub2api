@@ -69,12 +69,14 @@
                 @click="handleGroupClick(item)"
               >
                 <component :is="item.icon" class="h-5 w-5 flex-shrink-0" />
+                <PayoutBadge v-if="sidebarCollapsed && item.path === '/admin/affiliates'" dot />
                 <span
                   class="sidebar-label sidebar-label-flex"
                   :class="{ 'sidebar-label-collapsed': sidebarCollapsed }"
                   :aria-hidden="sidebarCollapsed ? 'true' : 'false'"
                 >
                   <span class="min-w-0 truncate">{{ item.label }}</span>
+                  <PayoutBadge v-if="!sidebarCollapsed && item.path === '/admin/affiliates'" class="ml-auto" />
                   <ChevronDownIcon
                     class="h-4 w-4 flex-shrink-0 transition-transform duration-200"
                     :class="isGroupExpanded(item) ? 'rotate-180' : ''"
@@ -93,6 +95,7 @@
                 >
                   <component :is="child.icon" class="h-4 w-4 flex-shrink-0" />
                   <span>{{ child.label }}</span>
+                  <PayoutBadge v-if="child.path === '/admin/affiliates/transfers'" class="ml-auto mr-3" />
                 </router-link>
               </div>
             </template>
@@ -211,6 +214,8 @@
 <script setup lang="ts">
 import { computed, h, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useMediaQuery } from '@vueuse/core'
+import PayoutBadge from '@/components/admin/PayoutBadge.vue'
+import { usePayoutReview } from '@/composables/usePayoutReview'
 import { useRoute, useRouter, type LocationQueryRaw } from 'vue-router'
 import { useSidebarNavigation } from './useSidebarNavigation'
 import { useI18n } from 'vue-i18n'
@@ -581,6 +586,7 @@ const purchaseNavLabel = computed(() => {
   }
 })
 const flagAffiliate = makeSidebarFlag(FeatureFlags.affiliate)
+usePayoutReview().pollFor(() => isAdmin.value && !authStore.isSimpleMode && flagAffiliate() ? authStore.user?.id : undefined)
 const flagRiskControl = makeSidebarFlag(FeatureFlags.riskControl)
 const flagPluginManagement = makeSidebarFlag(FeatureFlags.pluginManagement)
 const flagMCP = makeSidebarFlag(FeatureFlags.mcp)

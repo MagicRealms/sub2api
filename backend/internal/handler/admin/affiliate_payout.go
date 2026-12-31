@@ -10,6 +10,21 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+func (h *AffiliateHandler) PayoutCounts(c *gin.Context) {
+	c.Header("Cache-Control", "private, no-store")
+	subject, ok := middleware.GetAuthSubjectFromContext(c)
+	if !ok || subject.UserID <= 0 {
+		response.Unauthorized(c, "Administrator not authenticated")
+		return
+	}
+	counts, err := h.affiliateService.AdminPayoutCounts(c.Request.Context(), subject.UserID)
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, counts)
+}
+
 func (h *AffiliateHandler) ListPayouts(c *gin.Context) {
 	page, size := response.ParsePagination(c)
 	items, total, err := h.affiliateService.AdminPayouts(c.Request.Context(), c.Query("status"), page, size)

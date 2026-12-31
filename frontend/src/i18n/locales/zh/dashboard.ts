@@ -906,6 +906,7 @@ export default {
       submit: '提交提现申请', history: '提现记录', empty: '暂无记录', submitted: '申请已提交，等待审核', invited: '邀请成功',
       pending: '待审核', approved: '待打款', paid: '已打款', rejected: '已驳回', allStates: '全部状态',
       queue: '提现审核', total: '共 {n} 笔', operator: '操作人', process: '查看与处理',
+      pendingCount: '待审核 {n}', awaitingMe: '待我打款 {n}',
       manual: '审核通过不会自动付款。请先核对收款码，审核后仅由通过审核的管理员线下打款，再登记交易单号。已打款请勿驳回或重复登记。',
       approve: '审核通过', markPaid: '登记打款', reject: '驳回', reason: '驳回原因（用户可见）', reference: '打款交易单号',
       confirm_approve: '确认通过，由我打款', confirm_reject: '确认未付款并驳回', confirm_paid: '确认已实际打款',

@@ -5,6 +5,11 @@ export type PayoutStatus = 'pending' | 'approved' | 'paid' | 'rejected'
 export type PayoutMethod = 'alipay' | 'wechat'
 export type PayoutDecision = 'approve' | 'paid' | 'reject'
 
+export interface PayoutCounts {
+  pending: number
+  awaiting_me: number
+}
+
 export interface Payout {
   id: number
   user_id: number
@@ -40,6 +45,10 @@ export function payoutError(err: unknown) {
 const path = '/user/aff/payouts'
 const admin = '/admin/affiliates/payouts'
 export const payoutAPI = {
+  async counts(signal: AbortSignal) {
+    const { data } = await apiClient.get<PayoutCounts>(admin + '/counts', { signal })
+    return data
+  },
   async list(page: number, adminStatus?: PayoutStatus | '') {
     const { data } = await apiClient.get<PaginatedResponse<Payout>>(adminStatus === undefined ? path : admin, {
       params: { page, page_size: 8, status: adminStatus || undefined }

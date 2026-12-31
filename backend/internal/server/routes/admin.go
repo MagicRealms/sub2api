@@ -871,6 +871,7 @@ func registerAffiliateRoutes(admin *gin.RouterGroup, h *handler.Handlers) {
 		affiliates.GET("/rebates", h.Admin.Affiliate.ListRebateRecords)
 		affiliates.GET("/transfers", h.Admin.Affiliate.ListTransferRecords)
 		affiliates.GET("/payouts", h.Admin.Affiliate.ListPayouts)
+		affiliates.GET("/payouts/counts", h.Admin.Affiliate.PayoutCounts)
 		affiliates.GET("/payouts/:id/code", h.Admin.Affiliate.PayoutCode)
 		affiliates.POST("/payouts/:id/review", h.Admin.Affiliate.ReviewPayout)
 

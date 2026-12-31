@@ -1,16 +1,19 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { enableAutoUnmount, mount, RouterLinkStub } from '@vue/test-utils'
+import { enableAutoUnmount, flushPromises, mount, RouterLinkStub } from '@vue/test-utils'
 import { nextTick, reactive } from 'vue'
 import AppSidebar from '../AppSidebar.vue'
 
 const subscriptions = reactive({ hasActiveSubscriptions: false })
-const auth = reactive({ isAdmin: true, isSimpleMode: true })
+const auth = reactive({ isAdmin: true, isSimpleMode: true, user: { id: 12 } })
+const fetchCounts = vi.hoisted(() => vi.fn())
+vi.mock('@/api/affiliatePayout', () => ({ payoutAPI: { counts: fetchCounts } }))
 const app = reactive({
   sidebarScrollTop: 0,
   publicSettingsLoaded: true,
   cachedPublicSettings: {
     custom_menu_items: [{ id: 'pay', page_slug: 'balance-recharge', label: '充值', visibility: 'user', sort_order: 0 }],
     available_channels_enabled: true,
+    affiliate_enabled: false,
     channel_monitor_enabled: true
   }
 })
@@ -48,8 +51,33 @@ describe('channel navigation', () => {
     subscriptions.hasActiveSubscriptions = false
     auth.isAdmin = true
     auth.isSimpleMode = true
-    app.cachedPublicSettings = { ...app.cachedPublicSettings, available_channels_enabled: true, channel_monitor_enabled: true }
+    app.cachedPublicSettings = { ...app.cachedPublicSettings, available_channels_enabled: true, channel_monitor_enabled: true, affiliate_enabled: false }
     vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }))
+  })
+
+  it('shows pending counts on both admin entries only when affiliate management is enabled', async () => {
+    fetchCounts.mockResolvedValue({ pending: 105, awaiting_me: 1 })
+    auth.isAdmin = false
+    const wrapper = mount(AppSidebar, { global: { stubs: { RouterLink: RouterLinkStub } } })
+    app.cachedPublicSettings.affiliate_enabled = true
+    await nextTick()
+    auth.isAdmin = true
+    await nextTick()
+    app.cachedPublicSettings.affiliate_enabled = false
+    auth.isSimpleMode = false
+    await nextTick()
+    expect(fetchCounts).not.toHaveBeenCalled()
+    app.cachedPublicSettings.affiliate_enabled = true
+    await flushPromises()
+    const badge = '[data-test="payout-badge"]'
+    expect(wrapper.findAll(badge)).toHaveLength(1)
+    expect(wrapper.get(badge).text()).toBe('99+')
+    await wrapper.get(badge).trigger('click')
+    expect(wrapper.findAll(badge)).toHaveLength(2)
+    expect(fetchCounts).toHaveBeenCalledTimes(1)
+    auth.isAdmin = false
+    await nextTick()
+    expect(wrapper.findAll(badge)).toHaveLength(0)
   })
 
   it('orders personal links and follows active subscriptions without duplicate usage links', async () => {

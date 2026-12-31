@@ -16,6 +16,15 @@ func TestAffiliatePayoutLifecycle(t *testing.T) {
 	repo := NewAffiliateRepository(c, integrationDB)
 	u := mustCreateCommittedAffiliateWithdrawUser(t, "payout", 20, 3, 30)
 	op := mustCreateCommittedAffiliateWithdrawUser(t, "reviewer", 0, 0, 0)
+	before, err := repo.PayoutCounts(ctx, op.ID)
+	require.NoError(t, err)
+	checkCounts := func(actor, pending, awaitingMe int64) {
+		t.Helper()
+		counts, err := repo.PayoutCounts(ctx, actor)
+		require.NoError(t, err)
+		require.Equal(t, before.Pending+pending, counts.Pending)
+		require.Equal(t, awaitingMe, counts.AwaitingMe)
+	}
 	t.Cleanup(func() {
 		_, _ = integrationDB.ExecContext(ctx, "DELETE FROM user_affiliate_ledger WHERE user_id=$1", u.ID)
 		_, _ = integrationDB.ExecContext(ctx, "DELETE FROM affiliate_payouts WHERE user_id=$1", u.ID)
@@ -39,9 +48,11 @@ func TestAffiliatePayoutLifecycle(t *testing.T) {
 		require.Equal(t, id, ids[i])
 	}
 	require.Positive(t, id)
+	checkCounts(op.ID, 1, 0)
+	checkCounts(u.ID, 1, 0)
 	require.Equal(t, 7.99999999, quota())
 	req.Amount = "1"
-	_, err := repo.SubmitPayout(ctx, req)
+	_, err = repo.SubmitPayout(ctx, req)
 	require.ErrorIs(t, err, service.ErrIdempotencyKeyConflict)
 	req.OperationID = newAffiliateWithdrawOperationID("next")
 	_, err = repo.SubmitPayout(ctx, req)
@@ -50,6 +61,8 @@ func TestAffiliatePayoutLifecycle(t *testing.T) {
 	require.ErrorIs(t, err, service.ErrPayoutOpen)
 	require.ErrorIs(t, repo.ReviewPayout(ctx, id, op.ID, "paid", "early"), service.ErrPayoutState)
 	require.NoError(t, repo.ReviewPayout(ctx, id, op.ID, "approve", ""))
+	checkCounts(op.ID, 0, 1)
+	checkCounts(u.ID, 0, 0)
 	require.ErrorIs(t, repo.ReviewPayout(ctx, id, u.ID, "approve", ""), service.ErrPayoutState)
 	_, _, _, err = repo.PayoutCode(ctx, id, u.ID)
 	require.ErrorIs(t, err, service.ErrPayoutNotFound)
@@ -58,6 +71,7 @@ func TestAffiliatePayoutLifecycle(t *testing.T) {
 	require.Equal(t, "secret", code)
 	require.ErrorIs(t, repo.ReviewPayout(ctx, id, u.ID, "paid", "bad"), service.ErrPayoutState)
 	require.NoError(t, repo.ReviewPayout(ctx, id, op.ID, "reject", "wrong"))
+	checkCounts(op.ID, 0, 0)
 	require.ErrorIs(t, repo.ReviewPayout(ctx, id, op.ID, "reject", "wrong"), service.ErrPayoutState)
 	require.Equal(t, 20.0, quota())
 	require.Zero(t, querySingleFloat(t, ctx, c, "SELECT count(encrypted_code) FROM affiliate_payouts WHERE id=$1", id))
@@ -65,6 +79,7 @@ func TestAffiliatePayoutLifecycle(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, repo.ReviewPayout(ctx, id, op.ID, "approve", ""))
 	require.NoError(t, repo.ReviewPayout(ctx, id, op.ID, "paid", req.OperationID))
+	checkCounts(op.ID, 0, 0)
 	require.ErrorIs(t, repo.ReviewPayout(ctx, id, op.ID, "reject", "refund"), service.ErrPayoutState)
 	require.Equal(t, 19.0, quota())
 	pp, n, err := repo.ListPayouts(ctx, u.ID, "", 10, 0)

@@ -56,7 +56,13 @@ type AffiliateAdjustment struct {
 	UserID, OperatorID         int64
 	Delta, Reason, OperationID string
 }
+type AffiliatePayoutCounts struct {
+	Pending    int64 `json:"pending"`
+	AwaitingMe int64 `json:"awaiting_me"`
+}
+
 type AffiliatePayoutRepository interface {
+	PayoutCounts(ctx context.Context, actor int64) (AffiliatePayoutCounts, error)
 	SubmitPayout(ctx context.Context, req AffiliatePayoutRequest) (int64, error)
 	ListPayouts(ctx context.Context, userID int64, status string, limit, offset int) ([]AffiliatePayout, int64, error)
 	PayoutCode(ctx context.Context, id, actor int64) (int64, string, string, error)
@@ -149,6 +155,13 @@ func (s *AffiliateService) UserPayouts(ctx context.Context, userID int64, page, 
 	}
 	return s.listPayouts(ctx, userID, "", page, size)
 }
+func (s *AffiliateService) AdminPayoutCounts(ctx context.Context, actor int64) (AffiliatePayoutCounts, error) {
+	if actor <= 0 {
+		return AffiliatePayoutCounts{}, ErrPayoutInvalid
+	}
+	return s.repo.PayoutCounts(ctx, actor)
+}
+
 func (s *AffiliateService) AdminPayouts(ctx context.Context, status string, page, size int) ([]AffiliatePayout, int64, error) {
 	switch status {
 	case "", "pending", "approved", "paid", "rejected":

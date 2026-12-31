@@ -902,6 +902,7 @@ export default {
       submit: 'Request payout', history: 'Payout history', empty: 'No records', submitted: 'Request submitted for review', invited: 'Invitation accepted',
       pending: 'Pending review', approved: 'Awaiting payment', paid: 'Paid', rejected: 'Rejected', allStates: 'All statuses',
       queue: 'Review payouts', total: '{n} requests', operator: 'Operator', process: 'Review',
+      pendingCount: '{n} pending', awaitingMe: '{n} to pay',
       manual: 'Approval does not send money. Check the QR code. Only the approving admin should pay manually and record the transaction ID. Never reject or register a paid request twice.',
       approve: 'Approve', markPaid: 'Record payment', reject: 'Reject', reason: 'Reason shown to customer', reference: 'Payment transaction ID',
       confirm_approve: 'Approve and assign to me', confirm_reject: 'Confirm unpaid and reject', confirm_paid: 'Confirm payment sent',

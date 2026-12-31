@@ -72,6 +72,25 @@ func (r *affiliateRepository) SubmitPayout(ctx context.Context, req service.Affi
 	return id, nil
 }
 
+func (r *affiliateRepository) PayoutCounts(ctx context.Context, actor int64) (service.AffiliatePayoutCounts, error) {
+	var counts service.AffiliatePayoutCounts
+	// Pending applications are shared. Only the approving reviewer can settle a payment.
+	rows, err := clientFromContext(ctx, r.client).QueryContext(ctx, `
+ SELECT COUNT(*) FILTER (WHERE status='pending'),
+        COUNT(*) FILTER (WHERE status='approved' AND reviewer_id=$1)
+ FROM affiliate_payouts WHERE status IN ('pending','approved')`, actor)
+	if err != nil {
+		return counts, err
+	}
+	defer rows.Close()
+	if rows.Next() {
+		if err := rows.Scan(&counts.Pending, &counts.AwaitingMe); err != nil {
+			return counts, err
+		}
+	}
+	return counts, rows.Err()
+}
+
 func (r *affiliateRepository) ListPayouts(ctx context.Context, userID int64, status string, limit, offset int) ([]service.AffiliatePayout, int64, error) {
 	c := clientFromContext(ctx, r.client)
 	const filter = ` FROM affiliate_payouts p WHERE ($1::bigint=0 OR p.user_id=$1) AND ($2::text='' OR p.status=$2)`

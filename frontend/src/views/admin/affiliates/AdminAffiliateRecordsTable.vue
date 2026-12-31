@@ -9,11 +9,14 @@
           </div>
           <input v-model="filters.start_at" type="date" class="input w-full sm:w-44" :title="t('admin.affiliates.records.startAt')" @change="reloadFromFirstPage" />
           <input v-model="filters.end_at" type="date" class="input w-full sm:w-44" :title="t('admin.affiliates.records.endAt')" @change="reloadFromFirstPage" />
-          <button class="btn btn-secondary px-2 md:px-3" :disabled="loading" :title="t('common.refresh')" @click="loadRecords">
+          <button class="btn btn-secondary px-2 md:px-3" :disabled="loading" :title="t('common.refresh')" @click="refreshRecords">
             <Icon name="refresh" size="md" :class="loading ? 'animate-spin' : ''" />
           </button>
           <template v-if="props.type === 'transfers'">
-            <button class="btn btn-primary" data-test="affiliate-review" @click="reviewDialog = true">{{ t('affiliate.payout.queue') }}</button>
+            <button class="btn btn-primary" data-test="affiliate-review" @click="reviewDialog = true">
+              {{ t('affiliate.payout.queue') }}
+              <PayoutBadge detailed />
+            </button>
             <button class="btn btn-secondary" data-test="affiliate-adjust" @click="adjustDialog = true">{{ t('affiliate.payout.adjust') }}</button>
           </template>
           <button
@@ -186,6 +189,8 @@
 <script setup lang="ts">
 import { DASHBOARD_TIMEZONE } from '@/utils/dashboardTime'
 import { computed, defineAsyncComponent, defineComponent, h, onMounted, reactive, ref, type PropType } from 'vue'
+import PayoutBadge from '@/components/admin/PayoutBadge.vue'
+import { usePayoutReview } from '@/composables/usePayoutReview'
 import { useI18n } from 'vue-i18n'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import TablePageLayout from '@/components/layout/TablePageLayout.vue'
@@ -459,7 +464,10 @@ const OverviewStat = defineComponent({
   },
 })
 
-onMounted(() => {
+const { refresh: refreshPayouts } = usePayoutReview()
+function refreshRecords() {
+  if (props.type === 'transfers') void refreshPayouts()
   void loadRecords()
-})
+}
+onMounted(refreshRecords)
 </script>

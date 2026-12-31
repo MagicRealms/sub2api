@@ -5,7 +5,7 @@
         <select v-model="status" class="input max-w-48" :disabled="loading || saving" @change="load(1)">
           <option v-for="s in statuses" :key="s" :value="s">{{ t('affiliate.payout.' + (s || 'allStates')) }}</option>
         </select>
-        <button class="btn btn-secondary" :disabled="loading || saving" @click="load(page)">{{ t('common.refresh') }}</button>
+        <button class="btn btn-secondary" :disabled="loading || saving" @click="reload">{{ t('common.refresh') }}</button>
         <span class="text-gray-500">{{ t('affiliate.payout.total', { n: total }) }}</span>
       </div>
       <p class="rounded-lg bg-amber-50 p-3 leading-6 text-amber-800 dark:bg-amber-900/30 dark:text-amber-200">{{ t('affiliate.payout.manual') }}</p>
@@ -63,6 +63,7 @@
 
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref } from 'vue'
+import { usePayoutReview } from '@/composables/usePayoutReview'
 import { useI18n } from 'vue-i18n'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import { useAppStore } from '@/stores/app'
@@ -80,7 +81,8 @@ const confirmLabel = {
   paid: 'affiliate.payout.confirm_paid'
 }
 const statuses = ['pending', 'approved', 'paid', 'rejected', ''] as const
-const status = ref<PayoutStatus | ''>('pending')
+const { counts, refresh } = usePayoutReview()
+const status = ref<PayoutStatus | ''>(!counts.value.pending && counts.value.awaiting_me ? 'approved' : 'pending')
 const rows = ref<Payout[]>([])
 const page = ref(1)
 const pages = ref(1)
@@ -144,8 +146,15 @@ async function submit(row: Payout) {
   } catch (err) {
     app.showError(t(payoutError(err)))
     if ((err as { reason?: string }).reason === 'PAYOUT_STATE') await load(1)
-  } finally { saving.value = false }
+  } finally {
+    saving.value = false
+    void refresh(true)
+  }
 }
-onMounted(() => load(1))
+function reload() {
+  void refresh()
+  void load(page.value)
+}
+onMounted(reload)
 onUnmounted(clear)
 </script>
