@@ -89,6 +89,7 @@
 </template>
 
 <script setup lang="ts">
+import { defaultLinks, effectiveGroupIDs, getKeyLinks } from '@/api/linkedGroups'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { onBeforeRouteLeave, RouterLink } from 'vue-router'
 import { useI18n } from 'vue-i18n'
@@ -145,7 +146,13 @@ const keyReason = (key: ApiKey) => keyUnavailableReason(key, Date.now(), groups.
 const keyOptions = computed(() => keys.value.map(key => ({ value: String(key.id), label: `${key.name} · #${key.id}${keyReason(key) ? ` · ${t(`testCenter.${keyReason(key)}`)}` : ''}`, disabled: !!keyReason(key) })))
 const selectedKeyId = ref('')
 const selectedKey = computed(() => keys.value.find(key => String(key.id) === selectedKeyId.value) ?? null)
-const routeCount = computed(() => selectedKey.value?.group_ids?.length || (selectedKey.value?.group_id ? 1 : 0))
+const linkSettings = ref(defaultLinks())
+const routeCount = computed(() => {
+  const key = selectedKey.value
+  if (!key) return 0
+  const ids = key.group_ids?.length ? key.group_ids : key.group_id ? [key.group_id] : []
+  return effectiveGroupIDs(ids, linkSettings.value, key.id).length
+})
 const usableKeys = computed(() => keys.value.filter(key => !keyReason(key)))
 const loadingKeys = ref(false)
 const keysError = ref('')
@@ -194,6 +201,7 @@ async function loadKeys() {
   loadingKeys.value = true
   keysError.value = ''
   try {
+    void getKeyLinks(controller.signal).then(data => { if (!controller.signal.aborted) linkSettings.value = data }).catch(() => {})
     const [availableGroups, firstPage] = await Promise.all([userGroupsAPI.getAvailable({ signal: controller.signal }), keysAPI.list(1, 100, undefined, { signal: controller.signal })])
     const result: ApiKey[] = []
     for (let page = 1; ; page++) {
@@ -228,7 +236,8 @@ async function loadModels() {
     const result = await listTestModels({ apiKey: key.key, signal: controller.signal })
     if (sequence !== modelSequence || controller.signal.aborted) return
     models.value = result
-    chatModel.value = result.find(model => model === 'gpt-6.1-sol') ?? chatModels.value[0] ?? ''
+    const preferred = linkSettings.value.links.find(link => link.group_id === key.group_id)?.catalog_models
+    chatModel.value = preferred?.find(model => chatModels.value.includes(model)) ?? result.find(model => model === 'gpt-6.1-sol') ?? chatModels.value[0] ?? ''
     imageModel.value = imageModels.value[0] ?? ''
   } catch (error) {
     if (sequence === modelSequence && !controller.signal.aborted) {

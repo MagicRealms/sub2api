@@ -112,16 +112,9 @@ func (s *APIKeyService) dropDeletedAPIKeyGroupRoutes(ctx context.Context, ids []
 	return active, nil
 }
 
-// OrderedRouteGroups always reloads group policy. Secondary routes cannot retain
+// authorizedRouteGroups always reloads group policy. Secondary routes cannot retain
 // access after a group is disabled, removed, or made exclusive.
-func (s *APIKeyService) OrderedRouteGroups(ctx context.Context, key *APIKey) ([]*Group, error) {
-	if key == nil || key.User == nil {
-		return nil, ErrGroupNotAllowed
-	}
-	ids := key.OrderedGroupIDs()
-	if len(ids) > MaxAPIKeyGroupRoutes {
-		return nil, ErrGroupNotAllowed
-	}
+func (s *APIKeyService) authorizedRouteGroups(ctx context.Context, key *APIKey, ids []int64) ([]*Group, error) {
 	groups := make([]*Group, 0, len(ids))
 	var byID map[int64]*Group
 	if repo, ok := s.groupRepo.(groupRoutePolicyRepository); ok {
@@ -187,14 +180,14 @@ func (s *APIKeyService) ResolveAPIKeyGroupRoute(ctx context.Context, key *APIKey
 		return key, nil
 	}
 	if key == nil || key.ID != attempt.KeyID || attempt.Group == nil ||
-		!slices.Contains(key.OrderedGroupIDs(), attempt.Group.ID) || !attempt.Group.IsActive() {
+		!groupRouteSelected(ctx, key, attempt.Group.ID) || !attempt.Group.IsActive() {
 		return nil, ErrGroupNotAllowed
 	}
 	copyKey := *key
 	routeGroup := *attempt.Group
 	// Explicit key routes own cross-group ordering. A group's legacy fallback
 	// must not jump to an unselected or differently priced group behind the key.
-	if len(key.OrderedGroupIDs()) > 1 {
+	if len(key.OrderedGroupIDs()) > 1 || !slices.Contains(key.OrderedGroupIDs(), attempt.Group.ID) {
 		routeGroup.FallbackGroupID = nil
 		routeGroup.FallbackGroupIDOnInvalidRequest = nil
 	}

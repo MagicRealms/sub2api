@@ -20,6 +20,7 @@ export interface CcSwitchImportDeeplinkInput {
   providerName: string
   apiKey: string
   usageScript: string
+  defaultModel?: string
 }
 
 /**
@@ -116,6 +117,7 @@ export function resolveCcSwitchImportConfig(
 
 export function buildCcSwitchImportDeeplink(input: CcSwitchImportDeeplinkInput): string {
   const config = resolveCcSwitchImportConfig(input.platform, input.clientType, input.baseUrl)
+  if (config.app === 'codex' && input.platform === 'openai' && input.defaultModel) config.model = input.defaultModel
   // Composite keys follow the selected client. Never include the key's
   // private label, group name or credentials in a provider's display name.
   const clientBrand = config.app === 'codex' ? 'OpenAI' : config.app === 'gemini' ? 'Gemini' : 'Anthropic'

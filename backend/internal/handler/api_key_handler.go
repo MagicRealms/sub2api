@@ -420,3 +420,59 @@ func (h *APIKeyHandler) ResetDisplayUsage(c *gin.Context) {
 	}
 	response.Success(c, gin.H{"period": req.Period})
 }
+
+func (h *APIKeyHandler) AdminGroupLinks(c *gin.Context) {
+	links, err := h.apiKeyService.AdminGroupLinks(c.Request.Context())
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, links)
+}
+
+func (h *APIKeyHandler) SaveGroupLink(c *gin.Context) {
+	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	var link service.GroupLink
+	if err != nil || id <= 0 || c.ShouldBindJSON(&link) != nil || link.GroupID != id {
+		response.BadRequest(c, "Invalid group link")
+		return
+	}
+	if err = h.apiKeyService.SaveGroupLink(c.Request.Context(), link); err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, true)
+}
+
+func (h *APIKeyHandler) UserGroupLinks(c *gin.Context) {
+	subject, ok := middleware2.GetAuthSubjectFromContext(c)
+	if !ok {
+		response.Unauthorized(c, "User not authenticated")
+		return
+	}
+	settings, err := h.apiKeyService.UserGroupLinks(c.Request.Context(), subject.UserID)
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, settings)
+}
+
+func (h *APIKeyHandler) SaveKeyLinkPreference(c *gin.Context) {
+	subject, ok := middleware2.GetAuthSubjectFromContext(c)
+	if !ok {
+		response.Unauthorized(c, "User not authenticated")
+		return
+	}
+	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	var pref service.KeyLinkPreference
+	if err != nil || id <= 0 || c.ShouldBindJSON(&pref) != nil {
+		response.BadRequest(c, "Invalid group preferences")
+		return
+	}
+	if err = h.apiKeyService.SaveKeyLinkPreference(c.Request.Context(), subject.UserID, id, pref); err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, true)
+}

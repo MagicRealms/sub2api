@@ -3370,6 +3370,20 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 	// 与 HTTP 准入一致：帧内重复 model 键/大小写变体可能被上游按末值绑定，
 	// 全部候选值逐一校验，任一未命中即拒绝。
 	firstModelCandidates := requestmodel.FromBodyCandidates("", "application/json", firstMessage)
+	originalKey := apiKey
+	routedKey, routeErr := h.apiKeyService.ResolveLinkedWebSocket(c.Request.Context(), originalKey, reqModel, firstMessage)
+	if routeErr != nil {
+		closeOpenAIClientWSWithMessage(c.Request.Context(), wsConn, coderws.StatusPolicyViolation, errorprivacy.GroupNotAllowed, "Model not available on this key")
+		return
+	}
+	if routedKey != originalKey {
+		apiKey = routedKey
+		c.Set(string(middleware2.ContextKeyAPIKey), apiKey)
+		ctx = context.WithValue(c.Request.Context(), ctxkey.Group, apiKey.Group)
+		ctx = service.WithHeaderOverrideRequestScope(ctx, apiKey.UserID, apiKey.ID, apiKey.GroupID)
+		c.Request = c.Request.WithContext(ctx)
+		reqLog = reqLog.With(zap.Int64("route_group_id", apiKey.Group.ID))
+	}
 	if blocked := blockedModelAllowlistCandidate(apiKey.Group, firstModelCandidates); blocked != "" {
 		service.MarkOpsClientBusinessLimited(c, service.OpsClientBusinessLimitedReasonLocalModelConfiguration)
 		middleware2.MarkIngressRejected(c, middleware2.IngressRejectModelNotAllowed)
@@ -3967,6 +3981,20 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 				// 则关闭整条连接，与推理强度 deny 一致。实际生效模型始终参与校验；
 				// 帧内重复 model 键/大小写变体/嵌套 session.model 额外逐一校验，
 				// 防止候选集非空时掩盖被轮换掉的禁用模型。
+				if h.apiKeyService != nil && originalKey.Group != nil && originalKey.Group.Platform == service.PlatformOpenAI {
+					latest := originalKey
+					if apiKey != originalKey {
+						var authErr error
+						latest, authErr = h.apiKeyService.GetByKey(wsAttemptCtx, originalKey.Key)
+						if authErr != nil || latest == nil || latest.ID != originalKey.ID || !latest.IsActive() || latest.IsExpired() || latest.IsQuotaExhausted() {
+							return newOpenAIWSUnsupportedModelSwitchError(model)
+						}
+					}
+					next, linkErr := h.apiKeyService.ResolveLinkedWebSocket(wsAttemptCtx, latest, model, payload)
+					if linkErr != nil || next == nil || next.Group == nil || next.Group.ID != apiKey.Group.ID {
+						return newOpenAIWSUnsupportedModelSwitchError(model)
+					}
+				}
 				frameModelCandidates := requestmodel.FromBodyCandidates("", "application/json", payload)
 				candidates := append([]string{model}, frameModelCandidates...)
 				if blocked := blockedModelAllowlistCandidate(apiKey.Group, candidates); blocked != "" {

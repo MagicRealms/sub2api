@@ -328,13 +328,21 @@ func (s *ChannelMonitorV2Service) CheckHistory(ctx context.Context, user int64, 
 	case nonChatCheck.MatchString(target.Model):
 		out.Reason = "modality"
 	default:
-		keys, _, err := s.probe.localProbeKeys().List(ctx, user, pagination.PaginationParams{Page: 1, PageSize: 100}, APIKeyListFilters{GroupID: &target.GroupID, Status: StatusActive})
+		links, err := s.probe.localProbeKeys().UserGroupLinks(ctx, user)
+		if err != nil {
+			return nil, errCheckUnavailable
+		}
+		filter := APIKeyListFilters{GroupID: &target.GroupID, Status: StatusActive}
+		if slices.ContainsFunc(links.Links, func(l GroupLink) bool { return l.LunaID == target.GroupID }) {
+			filter.GroupID = nil
+		}
+		keys, _, err := s.probe.localProbeKeys().List(ctx, user, pagination.PaginationParams{Page: 1, PageSize: 100}, filter)
 		if err != nil {
 			return nil, errCheckUnavailable
 		}
 		for i := range keys {
 			key := &keys[i]
-			if key.UserID == user && key.IsActive() && !key.IsQuotaExhausted() && !key.IsExpired() && slices.Contains(key.OrderedGroupIDs(), target.GroupID) {
+			if key.UserID == user && key.IsActive() && !key.IsQuotaExhausted() && !key.IsExpired() && links.includes(key, target.GroupID, target.Model) {
 				out.Keys = append(out.Keys, CheckKeyOption{key.ID, key.Name})
 			}
 		}
@@ -425,11 +433,15 @@ func (s *ChannelMonitorV2Service) planCheck(ctx context.Context, user int64, inp
 	}
 	keys := s.probe.localProbeKeys()
 	key, err := keys.GetByID(ctx, input.KeyID)
-	if err != nil || key == nil || key.UserID != user || key.User == nil || !key.User.IsActive() || !key.IsActive() || key.IsExpired() || key.IsQuotaExhausted() || !slices.Contains(key.OrderedGroupIDs(), group.ID) {
+	if err != nil || key == nil || key.UserID != user || key.User == nil || !key.User.IsActive() || !key.IsActive() || key.IsExpired() || key.IsQuotaExhausted() {
 		return nil, errCheckKey
 	}
-	allowed, err := keys.OrderedRouteGroups(ctx, key)
-	if err != nil || !slices.ContainsFunc(allowed, func(g *Group) bool { return g.ID == group.ID && !g.IsSubscriptionType() }) {
+	links, err := keys.KeyGroupLinks(ctx, key)
+	if err != nil {
+		return nil, errCheckKey
+	}
+	routes, err := keys.GroupRoutePlan(ctx, key, links)
+	if err != nil || !slices.ContainsFunc(routes.For(input.Model, false, false), func(g *Group) bool { return g.ID == group.ID && !g.IsSubscriptionType() }) {
 		return nil, errCheckKey
 	}
 	rates, err := keys.GetUserGroupRates(ctx, user)

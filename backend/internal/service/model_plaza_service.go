@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -142,6 +143,10 @@ func (s *ModelPlazaService) listGroups(ctx context.Context, publicOnly bool) ([]
 		return nil, fmt.Errorf("list active groups: %w", err)
 	}
 
+	links, err := groupLinks(ctx, s.groupRepo, nil, 0)
+	if err != nil {
+		return nil, err
+	}
 	sort.SliceStable(channels, func(i, j int) bool {
 		return strings.ToLower(channels[i].Name) < strings.ToLower(channels[j].Name)
 	})
@@ -319,6 +324,7 @@ func (s *ModelPlazaService) listGroups(ctx context.Context, publicOnly bool) ([]
 	out := make([]PlazaGroup, 0, len(order))
 	for _, gid := range order {
 		pg := byGroup[gid]
+		pg.Models = slices.DeleteFunc(pg.Models, func(m PlazaModel) bool { return !linkedModelVisible(links, gid, m.Name) })
 		if len(pg.Models) == 0 {
 			continue
 		}

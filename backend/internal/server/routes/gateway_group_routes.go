@@ -64,8 +64,20 @@ func orderedKeyGroupRoutingWithSupport(engine *gin.Engine, keys *service.APIKeyS
 			}
 			return
 		}
+		// Let normal authentication report disabled keys/users before performing
+		// any group or model queries on their behalf.
+		if key.User == nil || !key.User.IsActive() || (!key.IsActive() && key.Status != service.StatusAPIKeyExpired && key.Status != service.StatusAPIKeyQuotaExhausted) {
+			c.Next()
+			return
+		}
 		probeGroupID, pinnedProbe := service.InternalMonitorProbeGroup(c.Request.Context(), key.ID)
-		if len(key.OrderedGroupIDs()) < 2 && !pinnedProbe {
+		links, err := keys.KeyGroupLinks(c.Request.Context(), key)
+		if err != nil {
+			errorprivacy.MarkRequestReason(c.Request, errorprivacy.ServiceBusy)
+			c.AbortWithStatusJSON(http.StatusServiceUnavailable, gin.H{"error": gin.H{"type": "api_error", "message": "Group route policy is temporarily unavailable"}})
+			return
+		}
+		if len(links) == 0 && len(key.OrderedGroupIDs()) < 2 && !pinnedProbe {
 			// Keep unconfigured single-group keys on their original path. Only
 			// configured reserve accounts require buffering a final error response.
 			configured := false
@@ -77,18 +89,14 @@ func orderedKeyGroupRoutingWithSupport(engine *gin.Engine, keys *service.APIKeyS
 				return
 			}
 		}
-		// Let normal authentication report disabled keys/users before performing
-		// any group or model queries on their behalf.
-		if key.User == nil || !key.User.IsActive() || (!key.IsActive() && key.Status != service.StatusAPIKeyExpired && key.Status != service.StatusAPIKeyQuotaExhausted) {
-			c.Next()
-			return
-		}
-		groups, err := keys.OrderedRouteGroups(c.Request.Context(), key)
+		plan, err := keys.GroupRoutePlan(c.Request.Context(), key, links)
 		if err != nil {
 			errorprivacy.MarkRequestReason(c.Request, errorprivacy.ServiceBusy)
 			c.AbortWithStatusJSON(http.StatusServiceUnavailable, gin.H{"error": gin.H{"type": "api_error", "message": "Group route policy is temporarily unavailable"}})
 			return
 		}
+		groups := plan.Groups
+		c.Request = c.Request.WithContext(plan.Context(c.Request.Context()))
 		if pinnedProbe {
 			if !service.CanUsePinnedMonitorRoute(c.Request.Context(), key) {
 				c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": gin.H{"message": "Monitor key ownership required"}})
@@ -139,6 +147,32 @@ func orderedKeyGroupRoutingWithSupport(engine *gin.Engine, keys *service.APIKeyS
 		// does not make a text request eligible for this filter.
 		imageIntent := service.IsImageGenerationEndpoint(path) ||
 			(strings.HasSuffix(path, "/responses") && service.IsExplicitImageGenerationIntent(path, model, body))
+		if len(links) > 0 {
+			if isModelRead && model == "" {
+				_, model, _ = strings.Cut(path, "/models/")
+			}
+			imageIntent = imageIntent || service.IsGPTImageGenerationModel(model)
+			selected := plan.For(model, imageIntent, isModels)
+			groups = slices.DeleteFunc(slices.Clone(groups), func(g *service.Group) bool { return !slices.Contains(selected, g) })
+			if len(groups) == 0 && !imageIntent {
+				errorprivacy.MarkRequestReason(c.Request, errorprivacy.ModelNotFound)
+				c.AbortWithStatusJSON(http.StatusNotFound, gin.H{"error": gin.H{"type": "invalid_request_error", "message": "Model not available on the selected routes"}})
+				return
+			}
+		}
+		// A normal request on a linked single key still belongs to the
+		// primary pool. Do not copy or re-dispatch its body just because
+		// there are optional routes for unrelated models.
+		if len(links) > 0 && !pinnedProbe && !isModels && len(groups) == 1 && len(key.OrderedGroupIDs()) == 1 && key.GroupID != nil && groups[0].ID == *key.GroupID {
+			configured := false
+			if c.Request.Method == http.MethodPost && len(fallbackChecks) > 0 {
+				configured, _ = fallbackChecks[0](c.Request.Context(), key.OrderedGroupIDs())
+			}
+			if !configured {
+				c.Next()
+				return
+			}
+		}
 		if !imageIntent && (strings.HasSuffix(path, "/responses") || strings.HasSuffix(path, "/chat/completions")) {
 			c.Request = c.Request.WithContext(service.WithOpenAIRequestBudget(c.Request.Context(), started, body))
 		}
@@ -166,7 +200,7 @@ func orderedKeyGroupRoutingWithSupport(engine *gin.Engine, keys *service.APIKeyS
 			}
 			// Capability is loaded only as a group is reached. A successful first
 			// route must not depend on every unused fallback's account catalog.
-			if !isModels && len(key.OrderedGroupIDs()) > 1 {
+			if !isModels && (len(key.OrderedGroupIDs()) > 1 || !slices.Contains(key.OrderedGroupIDs(), group.ID)) {
 				supports, catalogErr := supportsModel(c.Request.Context(), group, model, path)
 				if catalogErr != nil {
 					fallbackEligible = false

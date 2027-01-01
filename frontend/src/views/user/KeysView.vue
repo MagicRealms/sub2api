@@ -154,6 +154,7 @@
               <span class="sw-route-label">{{ keyRouteSummaries[row.id]?.label ?? t('keys.noGroup') }}</span>
               <span v-if="keyRouteSummaries[row.id]?.rate" class="sw-route-rate">{{ keyRouteSummaries[row.id]?.rate }}</span>
               <span v-if="keyRouteSummaries[row.id]?.remaining" class="sw-route-overflow">+{{ keyRouteSummaries[row.id]?.remaining }}</span>
+              <span v-if="keyRouteSummaries[row.id]?.extra" class="shrink-0 rounded-md bg-sky-100 px-1.5 py-0.5 text-xs font-medium text-sky-700 dark:bg-sky-950 dark:text-sky-300">{{ keyRouteSummaries[row.id]?.extra }}</span>
               <Icon name="cog" size="xs" class="sw-route-settings" aria-hidden="true" />
             </button>
           </template>
@@ -543,6 +544,7 @@
             :disabled="submitting"
             data-tour="key-form-group"
           />
+          <LinkedGroupPanel :targets="displayTargets(formData.group_ids, showEditModal ? selectedKey?.id : undefined).filter(item => item.enabled)" />
         </div>
 
         <!-- Custom Key Section (only for create) -->
@@ -1112,11 +1114,18 @@
       :save-failed="routeSaveFailed"
       @close="closeGroupDialog"
       @save="saveGroupRoutes"
-    />
+    >
+      <template #linked>
+        <LinkedGroupPanel :targets="displayTargets(routeDraft, selectedKeyForGroup?.id, draftPreference)"
+          editable :disabled="routeSaving" @toggle="toggleLink" />
+      </template>
+    </KeyGroupDialog>
   </AppLayout>
 </template>
 
 <script setup lang="ts">
+import LinkedGroupPanel from '@/components/keys/LinkedGroupPanel.vue'
+import { defaultLinks, defaultPreference, effectiveGroupIDs, getKeyLinks, linkedTargets, setKeyLinks, type LinkPreference } from '@/api/linkedGroups'
 import FloatingPanel from '@/components/common/FloatingPanel.vue'
 import { useAuthStore } from '@/stores/auth'
 	import { ref, reactive, computed, watch, onMounted, onUnmounted } from 'vue'
@@ -1285,6 +1294,26 @@ const handleBulkUpdated = (succeededIds: number[]) => {
 }
 
 const groups = ref<Group[]>([])
+const linkSettings = ref(defaultLinks())
+const draftPreference = ref(defaultPreference())
+const toggleLink = (kind: keyof LinkPreference) => {
+  draftPreference.value[kind] = !draftPreference.value[kind]
+  routeSaveFailed.value = false
+}
+function displayTargets(ids: number[], key?: number, pref = key ? linkSettings.value.preferences[key] : undefined) {
+  return linkedTargets(ids, linkSettings.value.links, pref).flatMap(target => {
+    const group = groups.value.find(g => g.id === target.id)
+    if (!group) return []
+    const image = target.kind === 'disable_image'
+    const rate = image && group.image_rate_independent ? group.image_rate_multiplier : userGroupRates.value[group.id] ?? group.rate_multiplier
+    const prices = [group.image_price_1k, group.image_price_2k, group.image_price_4k]
+    const detail = !target.ready ? t('keys.routing.waitForPool')
+      : image && group.image_count_billing && prices.every(p => p != null)
+        ? `1K / 2K / 4K · ${prices.map(p => '$' + Number((Number(p) * rate).toFixed(6))).join(' / ')}`
+        : `${rate}×`
+    return [{ ...target, name: group.name, detail }]
+  })
+}
 const loading = ref(false)
 const submitting = ref(false)
 const now = ref(new Date())
@@ -1704,8 +1733,11 @@ const keyRouteSummaries = computed(() => Object.fromEntries(apiKeys.value.map(ke
   const ids = keyRouteIDs(key)
   const options = ids.map(id => groupOptionsById.value.get(id) ?? (key.group?.id === id ? toGroupOption(key.group) : undefined))
   const primary = options[0]
+  const attached = displayTargets(ids, key.id).filter(target => target.ready && target.enabled)
+  const extra = attached.map(target => target.kind === 'disable_image' ? t('keys.routing.imageTag') : 'Luna').join(' · ')
   return [key.id, {
-    title: ids.map((id, index) => `${index + 1}. ${options[index]?.label ?? `#${id}`}`).join(' → '),
+    extra,
+    title: ids.map((id, index) => `${index + 1}. ${options[index]?.label ?? `#${id}`}`).join(' → ') + attached.map(target => `\n${t('keys.routing.autoGroups')} · ${target.name} · ${target.detail}`).join(''),
     label: primary?.label ?? (ids.length ? `#${ids[0]}` : undefined),
     platform: primary?.platform,
     rate: keyGroupRateLabel(primary, t('groups.subscription')),
@@ -1720,12 +1752,14 @@ const canSaveGroupRoutes = computed(() => {
   const key = selectedKeyForGroup.value
   if (!key || !routeDraft.value.length || routeDraft.value.length > MAX_KEY_GROUPS) return false
   const original = keyRouteIDs(key)
-  return original.length !== routeDraft.value.length || routeDraft.value.some((id, index) => id !== original[index])
+  const pref = linkSettings.value.preferences[key.id] ?? defaultPreference()
+  return pref.disable_image !== draftPreference.value.disable_image || pref.disable_luna !== draftPreference.value.disable_luna ||
+    original.length !== routeDraft.value.length || routeDraft.value.some((id, index) => id !== original[index])
 })
 const selectedKeyRouteGroups = computed(() => {
   if (!selectedKey.value) return []
   const key = selectedKey.value
-  return keyRouteIDs(key).flatMap(id => {
+  return effectiveGroupIDs(keyRouteIDs(key), linkSettings.value, key.id).flatMap(id => {
     const group = keyRouteGroup(key, id)
     return group ? [group] : []
   })
@@ -1740,6 +1774,7 @@ const openGroupDialog = (key: ApiKey, event: MouseEvent) => {
   if (routeSaving.value) return
   const trigger = event.currentTarget as HTMLButtonElement
   trigger.focus({ preventScroll: true })
+  draftPreference.value = { ...(linkSettings.value.preferences[key.id] ?? defaultPreference()) }
   routeDraft.value = keyRouteIDs(key)
   routeSaveFailed.value = false
   groupDialogKeyId.value = key.id
@@ -1756,7 +1791,15 @@ const saveGroupRoutes = async () => {
   routeSaving.value = true
   routeSaveFailed.value = false
   try {
-    await keysAPI.update(key.id, { group_id: groups[0], group_ids: groups })
+    const pref = linkSettings.value.preferences[key.id] ?? defaultPreference()
+    if (pref.disable_image !== draftPreference.value.disable_image || pref.disable_luna !== draftPreference.value.disable_luna) {
+      await setKeyLinks(key.id, draftPreference.value)
+      linkSettings.value.preferences[key.id] = { ...draftPreference.value }
+    }
+    const original = keyRouteIDs(key)
+    if (original.length !== groups.length || groups.some((id, index) => id !== original[index])) {
+      await keysAPI.update(key.id, { group_id: groups[0], group_ids: groups })
+    }
   } catch {
     routeSaveFailed.value = true
     return
@@ -2021,6 +2064,8 @@ const executeCcsImport = (row: ApiKey, clientType: CcSwitchClientType) => {
     clientType,
     providerName,
     apiKey: row.key,
+    defaultModel: linkSettings.value.links.find(l => l.group_id === row.group_id)?.catalog_models.find(model => !model.includes('*'))
+      ?? (linkSettings.value.links.some(l => l.luna_group_id === row.group_id) ? 'gpt-6-luna' : undefined),
     usageScript
   })
 
@@ -2064,6 +2109,7 @@ function formatResetTime(resetAt: string | null): string {
 onMounted(() => {
   loadSavedColumns()
   if (!abortController) void loadApiKeys()
+  void getKeyLinks().then(data => { linkSettings.value = data }).catch(() => {})
   loadGroups()
   loadUserGroupRates()
   loadPublicSettings()

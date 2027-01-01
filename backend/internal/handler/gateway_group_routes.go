@@ -52,7 +52,7 @@ func (h *GatewayHandler) OrderedGroupModels(c *gin.Context, groups []*service.Gr
 			return
 		}
 		for _, model := range groupModels {
-			if !seen[model] && !strings.Contains(model, "*") {
+			if service.LinkedCatalogVisible(c.Request.Context(), group.ID, model) && !seen[model] && !strings.Contains(model, "*") {
 				models = append(models, model)
 				seen[model] = true
 			}

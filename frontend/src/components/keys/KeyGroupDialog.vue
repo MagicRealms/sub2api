@@ -54,6 +54,7 @@
               </li>
             </ol>
             <p v-else class="rounded-xl border border-dashed border-gray-200 px-3 py-4 text-sm leading-5 text-gray-500 dark:border-dark-600 dark:text-gray-400">{{ t('keys.routing.emptySelection') }}</p>
+            <slot name="linked" />
             <p v-if="routes.length" class="mt-3 text-xs leading-5 text-gray-500 dark:text-gray-400">{{ t('keys.routing.billingHint') }}</p>
           </section>
 

@@ -91,6 +91,7 @@ func RegisterUserRoutes(
 			keys.POST("", h.APIKey.Create)
 			keys.PUT("/:id", h.APIKey.Update)
 			keys.POST("/:id/rotate", h.APIKey.Rotate)
+			keys.PUT("/:id/linked-routes", h.APIKey.SaveKeyLinkPreference)
 			keys.POST("/:id/reset-usage", h.APIKey.ResetDisplayUsage)
 			keys.DELETE("/:id", h.APIKey.Delete)
 		}
@@ -108,6 +109,7 @@ func RegisterUserRoutes(
 		{
 			groups.GET("/available", h.APIKey.GetAvailableGroups)
 			groups.GET("/rates", h.APIKey.GetUserGroupRates)
+			groups.GET("/linked-routes", h.APIKey.UserGroupLinks)
 		}
 
 		// 用户可用渠道（非管理员接口）

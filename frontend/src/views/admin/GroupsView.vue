@@ -3239,6 +3239,12 @@
           </div>
         </div>
 
+        <GroupLinkSettings
+          v-if="editingGroup && editingGroup.platform === 'openai' && !editingGroup.is_exclusive && editingGroup.subscription_type === 'standard'"
+          :key="editingGroup.id"
+          :group-id="editingGroup.id"
+        />
+
         <!-- 固定账号获取 Codex Model Manifest（仅 openai 平台，仅编辑对话框） -->
         <CodexManifestAccountsField
           v-if="editForm.platform === 'openai' && editingGroup"
@@ -4460,6 +4466,7 @@
 </template>
 
 <script setup lang="ts">
+import GroupLinkSettings from '@/components/keys/GroupLinkSettings.vue'
 import HelpTooltip from '@/components/common/HelpTooltip.vue'
 import FloatingPanel from '@/components/common/FloatingPanel.vue'
 import { ref, reactive, computed, onMounted, onUnmounted, watch } from "vue";
