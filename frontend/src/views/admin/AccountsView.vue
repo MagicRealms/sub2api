@@ -1,6 +1,7 @@
 <template>
   <AppLayout>
-    <TablePageLayout>
+    <AccountOrderEditor v-if="sortingAccounts" @close="sortingAccounts = false" @saved="useDisplayOrder" />
+    <TablePageLayout v-show="!sortingAccounts">
       <template #filters>
         <div class="flex flex-wrap-reverse items-start justify-between gap-3">
           <AccountTableFilters
@@ -153,6 +154,21 @@
     </FloatingPanel>
               </div>
             </template>
+            <template #beforeCreate>
+              <button
+                v-if="sortState.sort_by !== 'display_order'"
+                type="button" class="btn btn-secondary gap-1.5"
+                data-test="use-display-order" @click="useDisplayOrder"
+              >
+                <Icon name="arrowLeft" size="sm" /> {{ t('admin.accounts.order.return') }}
+              </button>
+              <button
+                type="button" class="btn btn-secondary gap-1.5" data-test="open-account-order"
+                @click="sortingAccounts = true"
+              >
+                <Icon name="arrowsUpDown" size="md" /> {{ t('admin.accounts.order.open') }}
+              </button>
+            </template>
           </AccountTableActions>
         </div>
         <div
@@ -189,6 +205,7 @@
         />
         <div ref="accountTableRef" class="flex min-h-0 flex-1 flex-col overflow-hidden" :aria-busy="loading" :inert="loading && accounts.length > 0 ? true : undefined">
         <DataTable
+          :key="orderTableKey"
           ref="dataTableRef"
           :columns="cols"
           :data="accounts"
@@ -196,9 +213,6 @@
           row-key="id"
           :server-side-sort="true"
           @sort="handleSort"
-          default-sort-key="name"
-          default-sort-order="asc"
-          :sort-storage-key="ACCOUNT_SORT_STORAGE_KEY"
           :estimate-row-height="156"
           :overscan="5"
           :virtualize-threshold="50"
@@ -501,6 +515,7 @@
 
 <script setup lang="ts">
 import FloatingPanel from '@/components/common/FloatingPanel.vue'
+import AccountOrderEditor from '@/components/admin/account/AccountOrderEditor.vue'
 import { ref, reactive, computed, onMounted, onUnmounted, toRaw, watch } from 'vue'
 import { useIntervalFn } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
@@ -738,42 +753,15 @@ const loadInitialAccountFilterValues = (): AccountFilterValues => {
   }
 }
 
-// Sorting settings
-const ACCOUNT_SORT_STORAGE_KEY = 'account-table-sort'
+// Column sorts are temporary. The server applies the signed-in admin's
+// display order (or the name default) before filtering results into pages.
+const sortingAccounts = ref(false)
+const orderTableKey = ref(0)
 type AccountSortOrder = 'asc' | 'desc'
-type AccountSortState = {
-  sort_by: string
-  sort_order: AccountSortOrder
-}
-const ACCOUNT_SORTABLE_KEYS = new Set([
-  'id',
-  'name',
-  'status',
-  'schedulable',
-  'priority',
-  'rate_multiplier',
-  'upstream_billing_rate',
-  'last_used_at',
-  'created_at',
-  'expires_at'
-])
-const loadInitialAccountSortState = (): AccountSortState => {
-  const fallback: AccountSortState = { sort_by: 'name', sort_order: 'asc' }
-  try {
-    const raw = localStorage.getItem(ACCOUNT_SORT_STORAGE_KEY)
-    if (!raw) return fallback
-    const parsed = JSON.parse(raw) as { key?: string; order?: string }
-    const key = typeof parsed.key === 'string' ? parsed.key : ''
-    if (!ACCOUNT_SORTABLE_KEYS.has(key)) return fallback
-    return {
-      sort_by: key,
-      sort_order: parsed.order === 'desc' ? 'desc' : 'asc'
-    }
-  } catch {
-    return fallback
-  }
-}
-const sortState = reactive<AccountSortState>(loadInitialAccountSortState())
+const sortState = reactive<{sort_by: string; sort_order: AccountSortOrder}>({
+  sort_by: 'display_order',
+  sort_order: 'asc'
+})
 
 // Auto refresh settings
 const showAutoRefreshDropdown = ref(false)
@@ -1433,6 +1421,12 @@ const handlePageSizeChange = (size: number) => {
   baseHandlePageSizeChange(size)
 }
 
+const useDisplayOrder = () => {
+  sortingAccounts.value = false
+  orderTableKey.value++
+  handleSort('display_order', 'asc')
+}
+
 const handleSort = (key: string, order: AccountSortOrder) => {
   sortState.sort_by = key
   sortState.sort_order = order
@@ -1477,6 +1471,7 @@ watch(accounts, (rows) => {
 
 const isAnyModalOpen = computed(() => {
   return (
+    sortingAccounts.value ||
     showCreate.value ||
     showEdit.value ||
     showSync.value ||
@@ -1561,6 +1556,7 @@ const refreshAccountsIncrementally = async () => {
   if (autoRefreshFetching.value) return
   syncAccountListDerivedParams()
   autoRefreshFetching.value = true
+  const currentTable = orderTableKey.value
   try {
     const result = await adminAPI.accounts.listWithEtag(
       pagination.page,
@@ -1579,6 +1575,7 @@ const refreshAccountsIncrementally = async () => {
       { etag: autoRefreshETag.value }
     )
 
+    if (sortingAccounts.value || currentTable !== orderTableKey.value) return
     if (result.etag) {
       autoRefreshETag.value = result.etag
     }

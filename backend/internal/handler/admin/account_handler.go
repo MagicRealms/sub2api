@@ -681,7 +681,15 @@ func (h *AccountHandler) List(c *gin.Context) {
 		}
 	}
 
-	accounts, total, err := h.adminService.ListAccounts(c.Request.Context(), page, pageSize, platform, accountType, status, search, groupID, privacyMode, sortBy, sortOrder)
+	ctx := c.Request.Context()
+	if sortBy == service.AccountDisplaySort {
+		owner, ok := accountDisplayOwner(c)
+		if !ok {
+			return
+		}
+		ctx = service.WithAccountDisplayOwner(ctx, owner)
+	}
+	accounts, total, err := h.adminService.ListAccounts(ctx, page, pageSize, platform, accountType, status, search, groupID, privacyMode, sortBy, sortOrder)
 	if err != nil {
 		response.ErrorFrom(c, err)
 		return

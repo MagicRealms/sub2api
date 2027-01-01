@@ -1175,7 +1175,30 @@ export async function refreshOpenCodeGoUsage(id: number): Promise<OpenCodeGoUsag
   return data
 }
 
+export interface AccountDisplayItem {
+  id: number
+  name: string
+  platform: string
+  status: string
+  schedulable: boolean
+  name_position: number
+  groups: { id: number; name: string; fallback: boolean }[]
+}
+
+export interface AccountDisplayOrder {
+  version: number
+  custom: boolean
+  items: AccountDisplayItem[]
+}
+
 export const accountsAPI = {
+  async getDisplayOrder(signal?: AbortSignal): Promise<AccountDisplayOrder> {
+    const { data } = await apiClient.get<AccountDisplayOrder>('/admin/accounts/display-order', { signal })
+    return data
+  },
+  async saveDisplayOrder(version: number, ids: number[], reset: boolean) {
+    await apiClient.put('/admin/accounts/display-order', { version, account_ids: ids, reset })
+  },
   MAX_BULK_UPSTREAM_MODEL_SYNC_ACCOUNTS,
   list,
   listWithEtag,

@@ -11,6 +11,7 @@ import (
 )
 
 type stubAdminService struct {
+	service.AccountDisplayOrderStore
 	users                               []service.User
 	apiKeys                             []service.APIKey
 	groups                              []service.Group

@@ -1782,3 +1782,58 @@ func idsOfAccounts(accounts []service.Account) []int64 {
 	}
 	return out
 }
+
+func (s *AccountRepoSuite) TestAdminDisplayOrder() {
+	admin := mustCreateUser(s.T(), s.client, &service.User{Role: service.RoleAdmin})
+	other := mustCreateUser(s.T(), s.client, &service.User{Role: service.RoleAdmin})
+	group := mustCreateGroup(s.T(), s.client, &service.Group{Name: "test-view"})
+	create := func(name string) int64 {
+		a := mustCreateAccount(s.T(), s.client, &service.Account{Name: "test-view-" + name, Platform: service.PlatformOpenAI, Type: service.AccountTypeAPIKey, Priority: 7, Status: service.StatusActive})
+		mustBindAccountToGroup(s.T(), s.client, a.ID, group.ID, 1)
+		return a.ID
+	}
+	b, a := create("b"), create("a")
+	view := func(owner int64) *service.AccountDisplayOrder {
+		v, err := s.repo.GetAccountDisplayOrder(s.ctx, owner)
+		s.Require().NoError(err)
+		return v
+	}
+	page := func(owner int64, p int) int64 {
+		ctx := service.WithAccountDisplayOwner(s.ctx, owner)
+		rows, _, err := s.repo.ListWithFilters(ctx, pagination.PaginationParams{Page: p, PageSize: 1, SortBy: service.AccountDisplaySort}, service.PlatformOpenAI, "", "", "test-view-", group.ID, "")
+		s.Require().NoError(err)
+		s.Require().Len(rows, 1)
+		s.Equal(7, rows[0].Priority)
+		return rows[0].ID
+	}
+	initial := view(admin.ID)
+	s.False(initial.Custom)
+	s.Equal(a, page(admin.ID, 1))
+	ids := []int64{b, a}
+	for _, v := range initial.Items {
+		if v.ID != a && v.ID != b {
+			ids = append(ids, v.ID)
+		}
+	}
+	save := func(v int64, order []int64) error { return s.repo.SaveAccountDisplayOrder(s.ctx, admin.ID, v, order) }
+	s.Require().Error(save(0, []int64{b, b}))
+	s.Require().Error(save(0, []int64{b}))
+	s.Require().NoError(save(0, ids))
+	s.Require().Error(save(0, ids))
+	s.Equal(b, page(admin.ID, 1))
+	s.Equal(a, page(admin.ID, 2))
+	s.Equal(a, page(other.ID, 1))
+	s.False(view(other.ID).Custom)
+	updated := view(admin.ID)
+	s.True(updated.Custom)
+	s.Equal(b, updated.Items[0].ID)
+	s.Require().Len(updated.Items[0].Groups, 1)
+	s.Equal(group.ID, updated.Items[0].Groups[0].ID)
+	last := create("0")
+	s.Equal(last, page(admin.ID, 3))
+	s.Require().Error(save(updated.Version, ids))
+	s.Require().NoError(save(updated.Version, []int64{}))
+	s.Equal(last, page(admin.ID, 1))
+	s.False(view(admin.ID).Custom)
+	s.Require().Error(save(0, append(ids, last)))
+}

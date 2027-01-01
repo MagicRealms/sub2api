@@ -151,6 +151,7 @@ type AccountBillingSettingsRepository interface {
 // AdminAccountRepository makes the account-duplication write capability an explicit
 // construction dependency without forcing read-only gateway test doubles to implement it.
 type AdminAccountRepository interface {
+	AccountDisplayOrderStore
 	AccountRepository
 	AccountDuplicateRepository
 	AccountBillingSettingsRepository

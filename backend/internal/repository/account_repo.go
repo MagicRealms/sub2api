@@ -1342,8 +1342,12 @@ func (r *accountRepository) ListWithFilters(ctx context.Context, params paginati
 	accountsQuery := q.
 		Offset(params.Offset()).
 		Limit(params.Limit())
-	for _, order := range accountListOrder(params) {
-		accountsQuery = accountsQuery.Order(order)
+	if owner := service.AccountDisplayOwner(ctx); params.SortBy == service.AccountDisplaySort && owner > 0 {
+		accountsQuery = accountsQuery.Order(accountDisplayOrderBy(owner))
+	} else {
+		for _, order := range accountListOrder(params) {
+			accountsQuery = accountsQuery.Order(order)
+		}
 	}
 
 	accounts, err := accountsQuery.All(ctx)
