@@ -103,9 +103,11 @@
   background: white;
   box-shadow: 0 1px 3px #14243b33;
 }
-.sw-key-switch[aria-checked="true"] > span { background: #10151d }
+.sw-group-switch { --sw-switch-on: #0d9488 }
+.sw-key-switch[aria-checked="true"] > span { background: var(--sw-switch-on, #10151d) }
 .dark .sw-key-switch > span { background: #51617a }
-.dark .sw-key-switch[aria-checked="true"] > span { background: #4f9def }
+.dark .sw-group-switch { --sw-switch-on: #14b8a6 }
+.dark .sw-key-switch[aria-checked="true"] > span { background: var(--sw-switch-on, #4f9def) }
 .sw-key-switch[aria-checked="true"] > span::after { transform: translateX(17px) }
 .sw-key-switch[aria-busy="true"] { cursor: wait; opacity: .6 }
 .sw-key-switch:hover > span,.sw-key-switch:focus-visible > span { box-shadow: 0 0 0 4px #359bff1a }

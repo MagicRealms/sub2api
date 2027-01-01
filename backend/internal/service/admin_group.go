@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"reflect"
 	"strings"
 	"time"
 
@@ -823,6 +824,25 @@ func (s *adminServiceImpl) UpdateGroup(ctx context.Context, id int64, input *Upd
 	}
 	if s.cfg != nil && s.cfg.RunMode == config.RunModeSimple {
 		normalizeUpdateGroupInputForSimpleMode(input)
+	}
+
+	// A status-only PUT must not serialize the entire group. In particular,
+	// re-encoding legacy model prices can change unrelated stored fields.
+	if input.Status != "" && reflect.DeepEqual(*input, UpdateGroupInput{Status: input.Status}) {
+		if input.Status != StatusActive && input.Status != "inactive" {
+			return nil, infraerrors.BadRequest("INVALID_GROUP_STATUS", "Invalid group status")
+		}
+		if s.groupStatusRepo == nil {
+			return nil, errors.New("group status repository unavailable")
+		}
+		group.Status = input.Status
+		if err := s.groupStatusRepo.UpdateGroupStatus(ctx, group); err != nil {
+			return nil, err
+		}
+		if s.authCacheInvalidator != nil {
+			s.authCacheInvalidator.InvalidateAuthCacheByGroupID(ctx, id)
+		}
+		return group, nil
 	}
 
 	// 渠道缓存里存了 groupID → platform 的映射，改了平台要让它失效（见函数末尾）

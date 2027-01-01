@@ -2497,3 +2497,46 @@ func TestAdminService_UpdateGroup_ForceOpenAIUltrafast(t *testing.T) {
 		require.True(t, repo.updated.ForceOpenAIUltrafast)
 	})
 }
+
+type groupStatusSpy struct {
+	APIKeyAuthCacheInvalidator
+	writes  []string
+	evicted []int64
+	err     error
+}
+
+func (s *groupStatusSpy) UpdateGroupStatus(_ context.Context, g *Group) error {
+	s.writes = append(s.writes, g.Status)
+	return s.err
+}
+
+func (s *groupStatusSpy) InvalidateAuthCacheByGroupID(_ context.Context, id int64) {
+	s.evicted = append(s.evicted, id)
+}
+
+func TestAdminServiceGroupStatusOnly(t *testing.T) {
+	repo := &groupRepoStubForAdmin{getByID: &Group{ID: 7, Status: StatusActive, Name: "Core", Platform: PlatformOpenAI}}
+	spy := &groupStatusSpy{}
+	svc := &adminServiceImpl{groupRepo: repo, groupStatusRepo: spy, authCacheInvalidator: spy}
+	ctx := context.Background()
+	for _, status := range []string{"inactive", StatusActive} {
+		got, err := svc.UpdateGroup(ctx, 7, &UpdateGroupInput{Status: status})
+		require.NoError(t, err)
+		require.Equal(t, status, got.Status)
+	}
+	require.Nil(t, repo.updated)
+	require.Equal(t, []string{"inactive", StatusActive}, spy.writes)
+	require.Equal(t, []int64{7, 7}, spy.evicted)
+	_, err := svc.UpdateGroup(ctx, 7, &UpdateGroupInput{Status: StatusDisabled})
+	require.Error(t, err)
+	require.Len(t, spy.writes, 2)
+	spy.err = ErrGroupNotFound
+	_, err = svc.UpdateGroup(ctx, 7, &UpdateGroupInput{Status: "inactive"})
+	require.ErrorIs(t, err, ErrGroupNotFound)
+	require.Len(t, spy.evicted, 2)
+	require.Nil(t, repo.updated)
+	_, err = svc.UpdateGroup(ctx, 7, &UpdateGroupInput{Name: "Edited", Status: StatusActive})
+	require.NoError(t, err)
+	require.Equal(t, "Edited", repo.updated.Name)
+	require.Len(t, spy.writes, 3)
+}

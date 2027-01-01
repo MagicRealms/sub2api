@@ -47,11 +47,16 @@ type GroupDuplicateRepository interface {
 	CreateFromSource(ctx context.Context, group *Group, sourceGroupID int64) error
 }
 
-// AdminGroupRepository makes the group-duplication write capability an explicit
-// admin-service dependency without widening gateway-only group test doubles.
+// GroupStatusRepository changes only status and updated_at, preserving stored group settings.
+type GroupStatusRepository interface {
+	UpdateGroupStatus(ctx context.Context, group *Group) error
+}
+
+// AdminGroupRepository keeps admin writes separate from gateway dependencies.
 type AdminGroupRepository interface {
 	GroupRepository
 	GroupDuplicateRepository
+	GroupStatusRepository
 	EmptyGroupDeleteRepository
 }
 

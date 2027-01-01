@@ -306,6 +306,19 @@ func (r *groupRepository) GetByIDsLite(ctx context.Context, ids []int64) ([]*ser
 	return groups, nil
 }
 
+func (r *groupRepository) UpdateGroupStatus(ctx context.Context, g *service.Group) error {
+	updated, err := r.client.Group.UpdateOneID(g.ID).
+		Where(group.DeletedAtIsNil()).
+		SetStatus(g.Status).
+		Save(ctx)
+	if err != nil {
+		return translatePersistenceError(err, service.ErrGroupNotFound, nil)
+	}
+	g.UpdatedAt = updated.UpdatedAt
+	r.notifyGroupUpdated(ctx, g.ID)
+	return nil
+}
+
 func (r *groupRepository) Update(ctx context.Context, groupIn *service.Group) error {
 	modelPricing, err := json.Marshal(groupIn.ModelPricing)
 	if err != nil {
@@ -489,10 +502,14 @@ func (r *groupRepository) Update(ctx context.Context, groupIn *service.Group) er
 	groupIn.UpdatedAt = updated.UpdatedAt
 	groupIn.ExcludeFromOps = &updated.ExcludeFromOps
 	groupIn.SecurityProtection = groupSecurityProtectionFromEntity(updated)
-	if err := enqueueSchedulerOutbox(ctx, r.sql, service.SchedulerOutboxEventGroupChanged, nil, &groupIn.ID, nil); err != nil {
-		logger.LegacyPrintf("repository.group", "[SchedulerOutbox] enqueue group update failed: group=%d err=%v", groupIn.ID, err)
-	}
+	r.notifyGroupUpdated(ctx, groupIn.ID)
 	return nil
+}
+
+func (r *groupRepository) notifyGroupUpdated(ctx context.Context, id int64) {
+	if err := enqueueSchedulerOutbox(ctx, r.sql, service.SchedulerOutboxEventGroupChanged, nil, &id, nil); err != nil {
+		logger.LegacyPrintf("repository.group", "[SchedulerOutbox] enqueue group update failed: group=%d err=%v", id, err)
+	}
 }
 
 func (r *groupRepository) Delete(ctx context.Context, id int64) error {

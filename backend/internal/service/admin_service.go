@@ -714,6 +714,7 @@ type adminServiceImpl struct {
 	cfg                  *config.Config
 	userRepo             UserRepository
 	groupRepo            GroupRepository
+	groupStatusRepo      GroupStatusRepository
 	groupDuplicateRepo   GroupDuplicateRepository
 	emptyGroupDeleteRepo EmptyGroupDeleteRepository
 	accountRepo          AccountRepository
@@ -806,6 +807,7 @@ func NewAdminService(
 		cfg:                  cfg,
 		userRepo:             userRepo,
 		groupRepo:            groupRepo,
+		groupStatusRepo:      groupRepo,
 		groupDuplicateRepo:   groupRepo,
 		emptyGroupDeleteRepo: groupRepo,
 		accountRepo:          accountRepo,

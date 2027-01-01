@@ -6,6 +6,7 @@ import GroupsView from '../GroupsView.vue'
 
 const {
   listGroups,
+  toggleStatus,
   getAllGroups,
   getModelAllowlistCandidates,
   getUsageSummary,
@@ -19,6 +20,7 @@ const {
   authState,
 } = vi.hoisted(() => ({
   listGroups: vi.fn(),
+  toggleStatus: vi.fn(),
   getAllGroups: vi.fn(),
   getModelAllowlistCandidates: vi.fn(),
   getUsageSummary: vi.fn(),
@@ -54,6 +56,7 @@ vi.mock('@/api/admin', () => ({
   adminAPI: {
     groups: {
       list: listGroups,
+      toggleStatus,
       getAll: getAllGroups,
       getModelAllowlistCandidates,
       getUsageSummary,
@@ -162,6 +165,9 @@ const DataTableStub = {
     <div>
       <div data-test="columns">{{ columns.map((col) => col.key).join(',') }}</div>
       <div data-test="rows">{{ data.map((row) => row.name).join(',') }}</div>
+      <template v-for="row in data" :key="row.id">
+        <slot name="cell-status" :row="row" :value="row.status" />
+      </template>
       <div v-if="data.length" data-test="usage-cell">
         <slot name="cell-usage" :row="data[0]" />
       </div>
@@ -240,6 +246,7 @@ describe('admin GroupsView column settings', () => {
     localStorage.clear()
 
     listGroups.mockReset()
+    toggleStatus.mockReset()
     getAllGroups.mockReset()
     getModelAllowlistCandidates.mockReset()
     getUsageSummary.mockReset()
@@ -272,6 +279,7 @@ describe('admin GroupsView column settings', () => {
     authState.isSimpleMode = true
     const wrapper = await mountView()
 
+    expect(wrapper.find('[role="switch"]').exists()).toBe(false)
     expect(getLiveCapability).not.toHaveBeenCalled()
     expect(getModelAllowlistCandidates).not.toHaveBeenCalled()
     expect(getUsageSummary).not.toHaveBeenCalled()
@@ -294,6 +302,7 @@ describe('admin GroupsView column settings', () => {
 
     expect(columnKeys(wrapper)).toEqual([
       'name',
+      'status',
       'platform',
       'billing_type',
       'rate_multiplier',
@@ -301,11 +310,67 @@ describe('admin GroupsView column settings', () => {
       'account_count',
       'capacity',
       'usage',
-      'status',
       'actions',
     ])
     expect(localStorage.getItem('group-hidden-columns')).toBe(JSON.stringify(['id']))
     expect(localStorage.getItem('group-column-settings-version')).toBe('2')
+  })
+
+  it('switches just the selected group, locking it until the status is saved', async () => {
+    let resolve!: (group: AdminGroup) => void
+    toggleStatus.mockReturnValueOnce(new Promise<AdminGroup>(done => { resolve = done }))
+    listGroups.mockResolvedValueOnce({
+      items: [createGroup(), createGroup({ id: 2, name: 'Second' })], total: 2, page: 1, pages: 1,
+    })
+    const wrapper = await mountView()
+    const [first, second] = wrapper.findAll('button[role="switch"]')
+    expect(first.attributes('aria-checked')).toBe('true')
+    await first.trigger('click')
+    expect(first.attributes('aria-busy')).toBe('true')
+    expect(first.attributes('disabled')).toBeDefined()
+    expect(second.attributes('disabled')).toBeUndefined()
+    await first.trigger('click')
+    expect(toggleStatus).toHaveBeenCalledTimes(1)
+    expect(toggleStatus).toHaveBeenCalledWith(1, 'inactive')
+    resolve(createGroup({ status: 'inactive' }))
+    await flushPromises()
+    expect(first.attributes('aria-checked')).toBe('false')
+    expect(second.attributes('aria-checked')).toBe('true')
+    expect(first.attributes('disabled')).toBeUndefined()
+    toggleStatus.mockResolvedValueOnce(createGroup())
+    await first.trigger('click')
+    await flushPromises()
+    expect(toggleStatus).toHaveBeenLastCalledWith(1, 'active')
+    expect(first.attributes('aria-checked')).toBe('true')
+    expect(listGroups).toHaveBeenCalledTimes(1)
+    expect(showSuccess).toHaveBeenCalledTimes(2)
+  })
+
+  it('keeps the original state and unlocks on a rejected or unconfirmed update', async () => {
+    const wrapper = await mountView()
+    const toggle = wrapper.get('button[role="switch"]')
+    toggleStatus.mockRejectedValueOnce(new Error('denied')).mockResolvedValueOnce(createGroup())
+    for (let i = 0; i < 2; i++) {
+      await toggle.trigger('click')
+      await flushPromises()
+      expect(toggle.attributes('aria-checked')).toBe('true')
+      expect(toggle.attributes('disabled')).toBeUndefined()
+    }
+    expect(showSuccess).not.toHaveBeenCalled()
+    expect(showError).toHaveBeenCalledTimes(2)
+  })
+
+  it('updates the server-filtered list when a group leaves the active filter', async () => {
+    const wrapper = await mountView()
+    await wrapper.findAll('select')[1].setValue('active')
+    await flushPromises()
+    listGroups.mockResolvedValueOnce({ items: [], total: 0, page: 1, pages: 0 })
+    toggleStatus.mockResolvedValueOnce(createGroup({ status: 'inactive' }))
+    await wrapper.get('button[role="switch"]').trigger('click')
+    await flushPromises()
+    expect(listGroups).toHaveBeenCalledTimes(3)
+    expect(listGroups.mock.calls[2][2].status).toBe('active')
+    expect(wrapper.find('button[role="switch"]').exists()).toBe(false)
   })
 
   it('applies saved hidden columns on mount and ignores unknown keys', async () => {
@@ -319,13 +384,13 @@ describe('admin GroupsView column settings', () => {
 
     expect(columnKeys(wrapper)).toEqual([
       'name',
+      'status',
       'id',
       'platform',
       'billing_type',
       'rate_multiplier',
       'is_exclusive',
       'account_count',
-      'status',
       'actions',
     ])
   })
@@ -338,13 +403,13 @@ describe('admin GroupsView column settings', () => {
 
     expect(columnKeys(wrapper)).toEqual([
       'name',
+      'status',
       'platform',
       'billing_type',
       'rate_multiplier',
       'is_exclusive',
       'account_count',
       'capacity',
-      'status',
       'actions',
     ])
     expect(JSON.parse(localStorage.getItem('group-hidden-columns')!)).toEqual(
@@ -361,13 +426,13 @@ describe('admin GroupsView column settings', () => {
 
     expect(columnKeys(wrapper)).toEqual([
       'name',
+      'status',
       'platform',
       'billing_type',
       'rate_multiplier',
       'is_exclusive',
       'account_count',
       'capacity',
-      'status',
       'actions',
     ])
     expect(JSON.parse(localStorage.getItem('group-hidden-columns')!)).toEqual(
@@ -383,6 +448,7 @@ describe('admin GroupsView column settings', () => {
 
     expect(columnKeys(wrapper)).toEqual([
       'name',
+      'status',
       'id',
       'platform',
       'billing_type',
@@ -391,7 +457,6 @@ describe('admin GroupsView column settings', () => {
       'account_count',
       'capacity',
       'usage',
-      'status',
       'actions',
     ])
     expect(localStorage.getItem('group-hidden-columns')).toBe(JSON.stringify([]))

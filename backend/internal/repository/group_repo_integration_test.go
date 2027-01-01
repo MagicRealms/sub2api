@@ -1343,3 +1343,22 @@ func (s *GroupRepoSuite) TestDelete_SoftDeletedGroup_lockForUpdate() {
 	s.Require().Error(err, "should fail to get soft-deleted group")
 	s.Require().ErrorIs(err, service.ErrGroupNotFound)
 }
+
+func (s *GroupRepoSuite) TestUpdateGroupStatusPreservesSettings() {
+	original := mustCreateGroup(s.T(), s.tx.Client(), &service.Group{Name: "group-switch", RateMultiplier: .32, IsExclusive: true})
+	// Provide just the identity and requested state. Zero values on this
+	// object must never be written to the other columns.
+	for _, status := range []string{"inactive", service.StatusActive} {
+		change := &service.Group{ID: original.ID, Status: status}
+		s.Require().NoError(s.repo.UpdateGroupStatus(s.ctx, change))
+		got, err := s.repo.GetByID(s.ctx, original.ID)
+		s.Require().NoError(err)
+		s.Equal(status, got.Status)
+		s.Equal("group-switch", got.Name)
+		s.True(got.IsExclusive)
+		s.Equal(.32, got.RateMultiplier)
+		s.False(change.UpdatedAt.IsZero())
+	}
+	s.Require().NoError(s.repo.Delete(s.ctx, original.ID))
+	s.ErrorIs(s.repo.UpdateGroupStatus(s.ctx, &service.Group{ID: original.ID, Status: service.StatusActive}), service.ErrGroupNotFound)
+}

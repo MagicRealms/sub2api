@@ -382,8 +382,22 @@
             </div>
           </template>
 
-          <template #cell-status="{ value }">
-            <span
+          <template #cell-status="{ row, value }">
+            <button
+              v-if="!authStore.isSimpleMode && (value === 'active' || value === 'inactive')"
+              type="button"
+              class="sw-key-switch sw-group-switch"
+              role="switch"
+              :aria-checked="value === 'active'"
+              :aria-label="t('admin.groups.statusSwitch', { name: row.name })"
+              :aria-busy="pendingGroupStatus.has(row.id)"
+              :title="t(value === 'active' ? 'admin.groups.disableGroup' : 'admin.groups.enableGroup', { name: row.name })"
+              :disabled="pendingGroupStatus.has(row.id)"
+              @click.stop="toggleGroupStatus(row)"
+            >
+              <span aria-hidden="true"></span>
+            </button>
+            <span v-else
               :class="[
                 'badge',
                 value === 'active' ? 'badge-success' : 'badge-danger',
@@ -396,6 +410,7 @@
           <template #cell-actions="{ row }">
             <div class="flex items-center gap-1">
               <button
+                :disabled="pendingGroupStatus.has(row.id)"
                 @click="handleEdit(row)"
                 class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-gray-100 hover:text-primary-600 dark:hover:bg-dark-700 dark:hover:text-primary-400"
               >
@@ -4678,24 +4693,24 @@ const VERSION_NEW_HIDDEN_COLUMNS: Record<number, string[]> = {
 };
 
 const allColumns = computed<Column[]>(() => {
-  const basic: Column[] = [
+  const leading: Column[] = [
     { key: "name", label: t("admin.groups.columns.name"), sortable: true },
+    { key: "status", label: t("admin.groups.columns.status"), sortable: true },
     { key: "id", label: t("admin.groups.columns.id"), sortable: true },
     { key: "platform", label: t("admin.groups.columns.platform"), sortable: true },
-    { key: "account_count", label: t("admin.groups.columns.accounts"), sortable: true },
-    { key: "status", label: t("admin.groups.columns.status"), sortable: true },
-    { key: "actions", label: t("admin.groups.columns.actions"), sortable: false },
   ];
-  if (authStore.isSimpleMode) return basic;
+  const accounts: Column = { key: "account_count", label: t("admin.groups.columns.accounts"), sortable: true };
+  const actions: Column = { key: "actions", label: t("admin.groups.columns.actions"), sortable: false };
+  if (authStore.isSimpleMode) return [...leading, accounts, actions];
   return [
-    ...basic.slice(0, 3),
+    ...leading,
     { key: "billing_type", label: t("admin.groups.columns.billingType"), sortable: true },
     { key: "rate_multiplier", label: t("admin.groups.columns.rateMultiplier"), sortable: true },
     { key: "is_exclusive", label: t("admin.groups.columns.type"), sortable: true },
-    basic[3],
+    accounts,
     { key: "capacity", label: t("admin.groups.columns.capacity"), sortable: false },
     { key: "usage", label: t("admin.groups.columns.usage"), sortable: false },
-    ...basic.slice(4),
+    actions,
   ];
 });
 
@@ -5051,6 +5066,7 @@ const sortSubmitting = ref(false);
 const editingGroup = ref<AdminGroup | null>(null);
 const deletingGroup = ref<AdminGroup | null>(null);
 const duplicatingGroupIds = reactive(new Set<number>());
+const pendingGroupStatus = reactive(new Set<number>());
 const showRateMultipliersModal = ref(false);
 const rateMultipliersGroup = ref<AdminGroup | null>(null);
 const showRPMOverridesModal = ref(false);
@@ -5859,14 +5875,16 @@ const cancelUnsupportedLive = () => {
   pendingLiveForm.value = null;
 };
 
-const loadGroups = async () => {
+const loadGroups = () => fetchGroups(false);
+
+const fetchGroups = async (background: boolean): Promise<void> => {
   if (abortController) {
     abortController.abort();
   }
   const currentController = new AbortController();
   abortController = currentController;
   const { signal } = currentController;
-  loading.value = true;
+  if (!background) loading.value = true;
   try {
     const response = await adminAPI.groups.list(
       pagination.page,
@@ -5884,6 +5902,10 @@ const loadGroups = async () => {
       { signal },
     );
     if (signal.aborted) return;
+    if (background && pagination.page > Math.max(1, response.pages)) {
+      pagination.page = Math.max(1, response.pages);
+      return fetchGroups(true);
+    }
     groups.value = response.items;
     pagination.total = response.total;
     pagination.pages = response.pages;
@@ -5907,8 +5929,39 @@ const loadGroups = async () => {
     console.error("Error loading groups:", error);
   } finally {
     if (abortController === currentController && !signal.aborted) {
+      abortController = null;
       loading.value = false;
     }
+  }
+};
+
+const toggleGroupStatus = async (group: AdminGroup) => {
+  const { id, name, status } = group;
+  if (authStore.isSimpleMode || pendingGroupStatus.has(id) ||
+      (status !== "active" && status !== "inactive")) return;
+
+  const target = status === "active" ? "inactive" : "active";
+  pendingGroupStatus.add(id);
+  try {
+    const updated = await adminAPI.groups.toggleStatus(id, target);
+    if (updated.status !== target) {
+      appStore.showError(t("admin.groups.failedToUpdate"));
+      return;
+    }
+    const current = groups.value.find((item) => item.id === id);
+    if (current) current.status = updated.status;
+    appStore.showSuccess(t(
+      target === "active" ? "admin.groups.groupEnabled" : "admin.groups.groupDisabled",
+      { name },
+    ));
+    // Reconcile server-side ordering and any list request started before this change.
+    if (filters.status || sortState.sort_by === "status" || abortController) {
+      await fetchGroups(true);
+    }
+  } catch (error) {
+    appStore.showError(extractApiErrorMessage(error, t("admin.groups.failedToUpdate")));
+  } finally {
+    pendingGroupStatus.delete(id);
   }
 };
 
