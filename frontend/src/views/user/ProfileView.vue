@@ -4,6 +4,7 @@
       <ProfileInfoCard
         :show-details="section === 'account'"
         :user="user"
+        :effective-concurrency="effectiveConcurrency"
         :linuxdo-enabled="linuxdoOAuthEnabled"
         :dingtalk-enabled="dingtalkOAuthEnabled"
         :oidc-enabled="oidcOAuthEnabled"
@@ -12,8 +13,12 @@
         :wechat-open-enabled="wechatOAuthOpenEnabled"
         :wechat-mp-enabled="wechatOAuthMPEnabled"
       >
+        <template v-if="customer && hasMembership" #role><MemberEntry variant="badge" /></template>
         <template #navigation>
           <nav class="member-tabs profile-nav" :aria-label="t('profile.title')">
+            <button v-if="hasMembership" type="button" data-testid="membership-tab" :aria-pressed="section === 'membership'" @click="section = 'membership'">
+              <Icon name="sparkles" size="sm" />{{ locale === 'en' ? 'My membership' : '我的会员' }}
+            </button>
             <button type="button" :aria-pressed="section === 'account'" @click="section = 'account'">
               <Icon name="user" size="sm" />{{ t('profile.detailsTab') }}
             </button>
@@ -22,9 +27,6 @@
             </button>
             <button v-if="user && balanceLowNotifyEnabled" type="button" :aria-pressed="section === 'alerts'" @click="section = 'alerts'">
               <Icon name="bell" size="sm" />{{ t('profile.balanceNotify.title') }}
-            </button>
-            <button v-if="hasMembership" type="button" data-testid="membership-tab" :aria-pressed="section === 'membership'" @click="section = 'membership'">
-              <Icon name="sparkles" size="sm" />{{ locale === 'en' ? 'My membership' : '我的会员' }}
             </button>
           </nav>
         </template>
@@ -39,7 +41,7 @@
 
       <MemberProfile
         v-if="user && hasMembership && section === 'membership'"
-        :key="user.id" :membership="membership" :admin="user.role === 'admin'" :concurrency="user.concurrency"
+        :key="[user.id, !!membership.live, !!membership.preview].join('-')" :membership="membership" :admin="user.role === 'admin'" :concurrency="user.concurrency"
       />
 
       <div v-show="section === 'security'" class="member-pair profile-security">
@@ -65,10 +67,11 @@
 
 <script setup lang="ts">
 import '@/styles/member-pages.css'
-import { computed, defineAsyncComponent, onMounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { apiClient } from '@/api/client'
-import type { Membership } from '@/features/membership/rules'
+import { useRoute, useRouter } from 'vue-router'
+import MemberEntry from '@/features/membership/MemberEntry.vue'
+import { useMembership } from '@/features/membership/useMembership'
 import { Icon } from '@/components/icons'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import ProfileBalanceNotifyCard from '@/components/user/profile/ProfileBalanceNotifyCard.vue'
@@ -86,26 +89,21 @@ const authStore = useAuthStore()
 const user = computed(() => authStore.user)
 
 const MemberProfile = defineAsyncComponent(() => import('@/features/membership/MemberProfile.vue'))
-const section = ref<'account' | 'security' | 'alerts' | 'membership'>('account')
-const membership = ref<Membership>({})
-const hasMembership = computed(() => !!(membership.value.live || membership.value.preview))
-watch([() => user.value?.id, () => user.value?.role], async ([id], _, onCleanup) => {
-  membership.value = {}
-  if (section.value === 'membership') section.value = 'account'
-  if (!id || authStore.isSimpleMode) return
-  const controller = new AbortController()
-  onCleanup(() => controller.abort())
-  try {
-    const { data } = await apiClient.get<Membership>('/user/membership', { signal: controller.signal })
-    if (controller.signal.aborted || id !== user.value?.id) return
-    membership.value = data
-    if (hasMembership.value && section.value === 'account' && new URLSearchParams(window.location.search).get('tab') === 'membership') {
-      section.value = 'membership'
-    }
-  } catch {
-    // Membership visibility must not block the rest of the profile.
+const route = useRoute()
+const router = useRouter()
+const { membership, view, customer, effectiveConcurrency } = useMembership(true)
+const hasMembership = computed(() => !!view.value)
+type Section = 'membership' | 'account' | 'security' | 'alerts'
+const section = computed<Section>({
+  get() {
+    const tab = route?.query.tab
+    if (tab === 'security' || tab === 'account' || (tab === 'alerts' && balanceLowNotifyEnabled.value)) return tab
+    return hasMembership.value ? 'membership' : 'account'
+  },
+  set(tab) {
+    void router.replace({ query: { ...route.query, tab } })
   }
-}, { immediate: true })
+})
 const contactInfo = ref('')
 const balanceLowNotifyEnabled = ref(false)
 const systemDefaultThreshold = ref(0)

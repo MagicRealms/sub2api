@@ -1,7 +1,7 @@
 <template>
   <div class="vip-card">
     <div class="vip-rank">
-      <img src="./membership-crown.svg" width="48" height="48" alt="" />
+      <MemberCrown :tier="tier" />
       <div><small>{{ tr('当前等级','Current tier') }}</small><b>{{ name(tier) }}</b></div>
     </div>
     <div>
@@ -29,10 +29,11 @@
 import { computed } from 'vue'
 import { addDays, levelFor, type Rules, type balance } from './rules'
 import { useCopy } from './useCopy'
+import MemberCrown from './MemberCrown.vue'
 
 const props = defineProps<{ rules: Pick<Rules, 'cycle' | 'levels'>; current: ReturnType<typeof balance>; tier: number }>()
 const { tr, cycleName } = useCopy()
-const name = (t: number) => props.rules.levels[t-1]?.name ?? tr('普通用户','Standard')
+const name = (t: number) => props.rules.levels[t-1]?.name ?? tr('普通会员','Standard')
 const gap = computed(() => +((props.rules.levels[props.tier-1]?.points ?? 0) - props.current.remaining).toFixed(8))
 const next = computed(() => props.rules.levels[props.tier])
 </script>

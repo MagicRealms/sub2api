@@ -2,6 +2,13 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import ProfileView from '@/views/user/ProfileView.vue'
 
+import { createMemoryHistory, createRouter } from 'vue-router'
+
+const router = createRouter({
+  history: createMemoryHistory(),
+  routes: [{ path: '/profile', component: ProfileView }]
+})
+
 const getMembership = vi.hoisted(() => vi.fn())
 vi.mock('@/api/client', () => ({ apiClient: { get: getMembership } }))
 
@@ -43,7 +50,8 @@ vi.mock('vue-i18n', async (importOriginal) => {
 })
 
 describe('ProfileView', () => {
-  beforeEach(() => {
+  beforeEach(async () => {
+    await router.replace('/profile')
     getMembership.mockResolvedValue({ data: {} })
     refreshUserMock.mockReset()
     fetchPublicSettingsMock.mockReset()
@@ -81,6 +89,7 @@ describe('ProfileView', () => {
     const wrapper = mount(ProfileView, {
       attachTo: document.body,
       global: {
+        plugins: [router],
         stubs: {
           AppLayout: { template: '<div><slot /></div>' },
           StatCard: { template: '<div class="stat-card" />' },
@@ -101,9 +110,11 @@ describe('ProfileView', () => {
     const password = wrapper.get('[data-testid="profile-password-form"]')
     expect(password.isVisible()).toBe(false)
     await tabs[1].trigger('click')
+    await flushPromises()
     expect(tabs[1].attributes('aria-pressed')).toBe('true')
     expect(password.isVisible()).toBe(true)
     await tabs[0].trigger('click')
+    await flushPromises()
     expect(password.isVisible()).toBe(false)
     expect(wrapper.get('[data-testid="profile-shell"]').exists()).toBe(true)
     expect(wrapper.get('[data-testid="profile-shell"]').html()).toContain('profile-info-card')
@@ -113,13 +124,16 @@ describe('ProfileView', () => {
   })
 
   it.each([
-    ['admin', false], ['user', false], ['admin', true], ['user', true]
-  ] as const)('only shows read-only membership for %s when published=%s', async (role, published) => {
+    ['admin', false, 'membership'], ['user', false, 'membership'],
+    ['admin', true, 'membership'], ['user', true, 'membership'],
+    ['user', true, ''], ['user', true, 'account'], ['user', true, 'security']
+  ] as const)('only shows read-only membership for %s when published=%s tab=%s', async (role, published, section) => {
     getMembership.mockResolvedValue({ data: published ? { preview: { revision: 1 } } : {} })
     authState.user = { ...authState.user, role }
-    window.history.replaceState({}, '', '/profile?tab=membership')
+    await router.replace({ path: '/profile', query: { tab: section || undefined } })
     const wrapper = mount(ProfileView, {
       global: {
+        plugins: [router],
         stubs: {
           AppLayout: { template: '<div><slot /></div>' },
           ProfileInfoCard: { template: '<nav><slot name="navigation" /></nav>' },
@@ -131,11 +145,14 @@ describe('ProfileView', () => {
     await flushPromises()
     const tab = wrapper.find('[data-testid="membership-tab"]')
     expect(tab.exists()).toBe(published)
-    expect(wrapper.find('member-profile-stub').exists()).toBe(published)
+    const selected = published && (!section || section === 'membership')
+    expect(wrapper.find('member-profile-stub').exists()).toBe(selected)
     expect(wrapper.find('membership-preview-stub').exists()).toBe(false)
     expect(getMembership).toHaveBeenCalledWith('/user/membership', expect.anything())
-    if (published) expect(tab.attributes('aria-pressed')).toBe('true')
+    if (published) {
+      expect(wrapper.get('nav button').attributes('data-testid')).toBe('membership-tab')
+      expect(tab.attributes('aria-pressed')).toBe(String(selected))
+    }
     wrapper.unmount()
-    window.history.replaceState({}, '', '/')
   })
 })

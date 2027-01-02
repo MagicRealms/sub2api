@@ -26,6 +26,7 @@
                 {{ submitting ? t('redeem.redeeming') : t('redeem.redeemButton') }}
               </button>
             </form>
+            <MemberEntry variant="funds" />
             <details class="code-help member-note">
               <summary><Icon name="infoCircle" size="sm" />{{ t('redeem.aboutCodes') }}<Icon name="chevronDown" size="sm" /></summary>
               <ul class="list-disc space-y-1 pl-5 pt-2">
@@ -44,7 +45,7 @@
           </div>
           <div>
             <span class="member-caption"><Icon name="bolt" size="md" />{{ t('redeem.concurrency') }}</span>
-            <strong class="member-value">{{ user?.concurrency || 0 }} <small>{{ t('redeem.requests') }}</small></strong>
+            <strong class="member-value">{{ effectiveConcurrency }} <small>{{ t('redeem.requests') }}</small></strong>
           </div>
         </aside>
       </div>
@@ -151,6 +152,8 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
+import MemberEntry from '@/features/membership/MemberEntry.vue'
+import { useMembership } from '@/features/membership/useMembership'
 import { useAuthStore } from '@/stores/auth'
 import { useAppStore } from '@/stores/app'
 import { useSubscriptionStore } from '@/stores/subscriptions'
@@ -163,6 +166,7 @@ import { formatDateTime } from '@/utils/format'
 
 const { t } = useI18n()
 const authStore = useAuthStore()
+const { refresh: refreshMembership, effectiveConcurrency } = useMembership()
 const appStore = useAppStore()
 const subscriptionStore = useSubscriptionStore()
 
@@ -271,6 +275,7 @@ const handleRedeem = async () => {
     const result = await redeemAPI.redeem(redeemCode.value.trim())
 
     redeemResult.value = result
+    if (result.type === 'balance') void refreshMembership(true)
 
     // Refresh user data to get updated balance/concurrency
     try {

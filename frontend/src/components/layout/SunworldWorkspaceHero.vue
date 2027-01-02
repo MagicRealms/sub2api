@@ -1,17 +1,19 @@
 <template>
   <section class="sunworld-hero">
-    <div class="sunworld-hero-copy">
-      <div class="sunworld-hero-eyebrow">
-        <span class="sunworld-hero-mark"><Icon name="sun" size="sm" /></span>
-        <span>{{ eyebrow }}</span>
+    <MemberIntro>
+      <div class="sunworld-hero-copy">
+        <div class="sunworld-hero-eyebrow">
+          <span class="sunworld-hero-mark"><Icon name="sun" size="sm" /></span>
+          <span>{{ eyebrow }}</span>
+        </div>
+        <h2 class="sunworld-hero-title">{{ title }}</h2>
+        <p class="sunworld-hero-subtitle">{{ subtitle }}</p>
+        <router-link v-if="actionPath && actionLabel" :to="actionPath" class="sunworld-hero-action">
+          <span>{{ actionLabel }}</span>
+          <Icon name="arrowRight" size="sm" />
+        </router-link>
       </div>
-      <h2 class="sunworld-hero-title">{{ title }}</h2>
-      <p class="sunworld-hero-subtitle">{{ subtitle }}</p>
-      <router-link v-if="actionPath && actionLabel" :to="actionPath" class="sunworld-hero-action">
-        <span>{{ actionLabel }}</span>
-        <Icon name="arrowRight" size="sm" />
-      </router-link>
-    </div>
+    </MemberIntro>
 
     <div class="sunworld-hero-metrics">
       <SolarScene />
@@ -27,6 +29,7 @@
 </template>
 
 <script setup lang="ts">
+import MemberIntro from '@/features/membership/MemberIntro.vue'
 import Icon from '@/components/icons/Icon.vue'
 import SolarScene from '@/components/workspace/SolarScene.vue'
 

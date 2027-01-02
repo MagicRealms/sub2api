@@ -425,6 +425,9 @@ func (r *usageLogRepository) GetUserDashboardStats(ctx context.Context, userID i
 			COALESCE(SUM(cache_read_tokens) FILTER (WHERE created_at >= $2), 0),
 			COALESCE(SUM(total_cost) FILTER (WHERE created_at >= $2), 0),
 			COALESCE(SUM(actual_cost) FILTER (WHERE created_at >= $2), 0),
+			COALESCE(SUM(CASE WHEN jsonb_typeof(price_snapshot->'membership_saved') = 'number'
+				THEN (price_snapshot->>'membership_saved')::numeric END)
+				FILTER (WHERE created_at >= $2 AND billing_type = 0), 0),
 			COUNT(*) FILTER (WHERE created_at >= $3),
 			COALESCE(SUM(input_tokens + output_tokens) FILTER (WHERE created_at >= $3), 0)
 		FROM usage_logs WHERE user_id = $1
@@ -437,7 +440,7 @@ func (r *usageLogRepository) GetUserDashboardStats(ctx context.Context, userID i
 		&stats.TotalCost, &stats.TotalActualCost, &stats.AverageDurationMs,
 		&stats.TodayRequests, &stats.TodayInputTokens, &stats.TodayOutputTokens,
 		&stats.TodayCacheCreationTokens, &stats.TodayCacheReadTokens,
-		&stats.TodayCost, &stats.TodayActualCost,
+		&stats.TodayCost, &stats.TodayActualCost, &stats.TodayMembershipSaved,
 		&recentRequests, &recentTokens,
 	); err != nil {
 		return nil, err

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/shopspring/decimal"
+	"github.com/tidwall/sjson"
 )
 
 // Readers never see the writable draft. Invalidate locally on save and bound
@@ -221,8 +222,30 @@ func (k *APIKey) applyMemberCharge(cost *CostBreakdown, rate float64, media bool
 		return
 	}
 	effective := discounted * k.Group.PeakMultiplierAt(at)
+	cost.beforeMembership = cost.ActualCost
 	cost.ActualCost *= discounted / base
 	cost.RoutingRateMultiplier = &effective
+}
+
+// Only stamp a settled balance request. A later rule or tier change must never
+// reprice history. Keep the existing price-book fields private and intact.
+func (p *postUsageBillingParams) recordMembershipSavings(log *UsageLog) {
+	if log == nil || log.BillingType != BillingTypeBalance || p.SimpleModeKeyRateLimitOnly ||
+		p.IsSubscriptionBill || p.Cost == nil || !(p.Cost.beforeMembership > log.ActualCost) || math.IsInf(p.Cost.beforeMembership, 0) ||
+		log.ActualCost < 0 || p.Cost.ActualCost != log.ActualCost {
+		return
+	}
+	saved := decimal.NewFromFloat(p.Cost.beforeMembership).Round(10).Sub(decimal.NewFromFloat(log.ActualCost).Round(10))
+	if !saved.IsPositive() {
+		return
+	}
+	snapshot := "{}"
+	if log.PriceSnapshot != nil {
+		snapshot = *log.PriceSnapshot
+	}
+	if value, err := sjson.SetRaw(snapshot, "membership_saved", saved.String()); err == nil {
+		log.PriceSnapshot = &value
+	}
 }
 
 type MembershipOfferView struct {

@@ -10,7 +10,7 @@
           <div class="min-w-0">
             <div class="identity-name">
               <h1>{{ displayName }}</h1>
-              <span class="role">{{ user?.role === 'admin' ? t('profile.administrator') : user?.role === 'tester' ? t('tester.role') : t('profile.user') }}</span>
+              <slot name="role"><span class="role">{{ user?.role === 'admin' ? t('profile.administrator') : user?.role === 'tester' ? t('tester.role') : t('profile.user') }}</span></slot>
               <span class="account-state" :class="{ active: user?.status === 'active' }">
                 {{ t(user?.status === 'active' ? 'common.active' : 'common.disabled') }}
               </span>
@@ -25,7 +25,7 @@
           </div>
           <div class="member-tile" data-testid="profile-overview-metric-concurrency">
             <dt class="member-caption"><Icon name="bolt" size="sm" />{{ t('profile.concurrencyLimit') }}</dt>
-            <dd>{{ user?.concurrency || 0 }}</dd>
+            <dd>{{ effectiveConcurrency ?? (user?.concurrency || 0) }}</dd>
           </div>
           <div class="member-tile" data-testid="profile-overview-metric-member-since">
             <dt class="member-caption"><Icon name="calendar" size="sm" />{{ t('profile.memberSince') }}</dt>
@@ -93,6 +93,7 @@ import type { User, UserAuthBindingStatus, UserAuthProvider, UserProfileSourceCo
 
 const props = withDefaults(defineProps<{
   user: User | null
+  effectiveConcurrency?: number
   showDetails?: boolean
   linuxdoEnabled?: boolean
   dingtalkEnabled?: boolean

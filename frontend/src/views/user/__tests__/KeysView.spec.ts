@@ -371,6 +371,22 @@ describe('user KeysView column settings', () => {
     wrapper.unmount()
   })
 
+  it.each([
+    [{}, 'VIP 0.18x', true],
+    [{ 1: 0.15 }, '0.15x', false],
+    [{ 1: 0 }, '0x', false]
+  ] as const)('marks only the effective membership rate with custom rates %o', async (rates, label, discounted) => {
+    const key = { ...createApiKey(), group_id: 1, group_ids: [1] } as ApiKey
+    listKeys.mockResolvedValueOnce({ items: [key], total: 1, page: 1, page_size: 20, pages: 1 })
+    getAvailableGroups.mockResolvedValue([{ id: 1, name: 'Primary', platform: 'openai', rate_multiplier: 0.2, membership_rate: 0.18 }])
+    getUserGroupRates.mockResolvedValue(rates)
+    const wrapper = await mountView()
+    const rate = wrapper.get('[data-testid="key-route-trigger"] .sw-route-rate')
+    expect(rate.text()).toBe(label)
+    expect(rate.classes('sw-vip-rate')).toBe(discounted)
+    wrapper.unmount()
+  })
+
   it('summarizes the primary group and opens group management from the masked key', async () => {
     const key = { ...createApiKey(), group_id: 1, group_ids: [1, 2, 3] } as ApiKey
     listKeys.mockResolvedValueOnce({ items: [key], total: 1, page: 1, page_size: 20, pages: 1 })

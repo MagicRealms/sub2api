@@ -6,6 +6,7 @@
           <span class="title-icon"><Icon name="grid" size="md" /></span>
           <component :is="embedded ? 'h2' : 'h1'">{{ t('modelPlaza.title') }}</component>
         </div>
+        <MemberEntry v-if="isAuthenticated && !embedded" variant="catalog" />
         <dl v-if="response && !loading" class="catalog-totals" data-test="plaza-summary">
           <div><dt>{{ t('modelPlaza.cards.groups') }}</dt><dd>{{ response.groups.length }}</dd></div>
           <div><dt>{{ t('modelPlaza.cards.uniqueModels') }}</dt><dd>{{ uniqueModelCount }}</dd></div>
@@ -103,6 +104,7 @@ import PlazaModelCard from './PlazaModelCard.vue'
 import PlazaGroupSection from './PlazaGroupSection.vue'
 import { hasMemberRate, modelKind, modelPlazaPlatformLabel, modelRate, type PlazaModelEntry, type PlazaModelVariant } from './modelCards'
 import type { ModelPlazaGroup, ModelPlazaResponse } from '@/api/modelPlaza'
+import MemberEntry from '@/features/membership/MemberEntry.vue'
 import { useAuthStore } from '@/stores/auth'
 
 const props = defineProps<{

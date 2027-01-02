@@ -92,6 +92,7 @@ func (r *checkReceipt) prepare(usage *UsageLog, p *postUsageBillingParams) {
 	// Preserve nominal and upstream costs, deduplication and usage statistics.
 	cost := *p.Cost
 	cost.ActualCost = 0
+	cost.beforeMembership = 0
 	p.Cost = &cost
 	if usage != nil {
 		usage.ActualCost = 0

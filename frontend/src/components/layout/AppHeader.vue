@@ -127,12 +127,17 @@
               >
               <span v-else>{{ userInitials }}</span>
             </div>
+            <MemberCrown
+              v-if="customer && memberView" :tier="memberView.tier" :size="17"
+              class="pointer-events-none absolute bottom-0 right-0 rounded-full bg-white p-px dark:bg-dark-800 xl:hidden"
+            />
             <div class="hidden text-left md:block">
               <div class="text-sm font-medium text-gray-900 dark:text-white">
                 {{ displayName }}
               </div>
               <div class="text-xs text-gray-500 dark:text-dark-400">
-                {{ t('admin.users.roles.' + user.role) }}
+                <MemberEntry v-if="customer && memberView" variant="badge" />
+                <template v-else>{{ t('admin.users.roles.' + user.role) }}</template>
               </div>
             </div>
             <Icon name="chevronDown" size="sm" class="hidden text-gray-400 md:block" />
@@ -163,7 +168,8 @@
               </div>
 
               <div class="py-1">
-                <router-link to="/profile" @click="closeDropdown" class="dropdown-item">
+                <MemberEntry v-if="customer && memberView" variant="menu" class="dropdown-item" @click="closeDropdown" />
+                <router-link :to="customer && memberView ? '/profile?tab=account' : '/profile'" @click="closeDropdown" class="dropdown-item">
                   <Icon name="user" size="sm" />
                   {{ t('nav.profile') }}
                 </router-link>
@@ -216,6 +222,9 @@
 </template>
 
 <script setup lang="ts">
+import MemberCrown from '@/features/membership/MemberCrown.vue'
+import MemberEntry from '@/features/membership/MemberEntry.vue'
+import { useMembership } from '@/features/membership/useMembership'
 import HelpTooltip from '@/components/common/HelpTooltip.vue'
 import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
@@ -244,6 +253,7 @@ const adminSettingsStore = useAdminSettingsStore()
 const onboardingStore = useOnboardingStore()
 
 const user = computed(() => authStore.user)
+const { customer, view: memberView } = useMembership()
 const dropdownOpen = ref(false)
 const dropdownRef = ref<HTMLElement | null>(null)
 const contactInfo = computed(() => appStore.contactInfo)

@@ -152,6 +152,8 @@ body:has([data-overlay-dialog]){overflow:hidden}
 .sw-key-dialog-trigger:hover{text-decoration:underline}
 .sw-route-trigger:disabled{cursor:wait}
 .sw-route-label{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;font-weight:550}
+.sw-route-rate.sw-vip-rate{padding:2px 5px;border-radius:5px;background:#14ac8514;color:#08785d;font-weight:650}
+.dark .sw-route-rate.sw-vip-rate{color:#5de2bf}
 .sw-route-rate,.sw-route-overflow,.sw-route-settings{flex-shrink:0;color:var(--sw-muted);font-size:10px;font-variant-numeric:tabular-nums}
 .sw-route-overflow{border-radius:4px;background:#649cf016;padding:1px 4px;font-weight:600}
 .sw-api-connect{position:relative;display:grid;grid-template-columns:minmax(0,.85fr) minmax(0,1.15fr);gap:26px;padding:25px 28px;border:1px solid var(--sw-line);border-radius:22px;background:linear-gradient(110deg,var(--sw-surface),#eaf3fcbb);box-shadow:var(--sw-shadow)}

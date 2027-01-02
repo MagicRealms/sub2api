@@ -187,3 +187,24 @@ describe('ModelWorkspace 平台用量与配额', () => {
     expect(w.html()).not.toContain('dashboard.platformBreakdown')
   })
 })
+
+describe('settled membership savings', () => {
+  it.each([
+    [true, false, 2.5, '$2.50'],
+    [true, false, 0.002, '<$0.01'],
+    [true, false, 0, '$0.00'],
+    [true, false, undefined, ''],
+    [false, false, 2, ''],
+    [true, true, 2, '']
+  ] as const)('live %s simple %s saved %s', (membershipActive, isSimple, amount, text) => {
+    const wrapper = mount(UserDashboardSummary, {
+      props: { stats: makeStats({ today_membership_saved: amount, today_actual_cost: 8 }), balance: 1, isSimple, membershipActive },
+      global: { stubs: { WorkspaceIcon: true } }
+    })
+    const saved = wrapper.find('[data-testid="membership-saved"]')
+    expect(saved.exists()).toBe(!!text)
+    if (text) expect(saved.text()).toContain(text)
+    expect(wrapper.text()).toContain('$8.00')
+    wrapper.unmount()
+  })
+})

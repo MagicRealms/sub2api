@@ -1843,3 +1843,32 @@ func (s *UsageLogRepoSuite) TestKeyDisplayResetsPreserveBillingAndSeparatePeriod
 	s.Require().NoError(s.client.User.UpdateOneID(user.ID).SetRole("user").Exec(s.ctx))
 	s.Require().Error(keys.ResetDisplayUsage(s.ctx, key.ID, user.ID, "total"))
 }
+
+func (s *UsageLogRepoSuite) TestMembershipSavingsDashboard() {
+	user := mustCreateUser(s.T(), s.client, &service.User{Email: "membership-savings@test.com"})
+	key := mustCreateApiKey(s.T(), s.client, &service.APIKey{UserID: user.ID, Key: "sk-member-dashboard", Name: "active"})
+	account := mustCreateAccount(s.T(), s.client, &service.Account{Name: "membership-savings"})
+	today := usagestats.DashboardDay(time.Now())
+	for _, r := range []struct {
+		at       time.Time
+		kind     int8
+		snapshot string
+	}{
+		{today.Add(-time.Second), service.BillingTypeBalance, `{"membership_saved":0.6}`},
+		{today, service.BillingTypeSubscription, `{"membership_saved":0.4}`},
+		{today, service.BillingTypeBalance, `{"membership_saved":0.023}`},
+		{today, service.BillingTypeBalance, `{"purchase":2,"membership_saved":0.002}`},
+		{today, service.BillingTypeBalance, `{"membership_saved":"n/a"}`},
+		{today, service.BillingTypeBalance, `{"rate":0.2}`},
+	} {
+		_, err := s.repo.Create(s.ctx, &service.UsageLog{
+			UserID: user.ID, APIKeyID: key.ID, AccountID: account.ID, RequestID: uuid.New().String(),
+			Model: "test", TotalCost: 10, ActualCost: .2, BillingType: r.kind, PriceSnapshot: &r.snapshot, CreatedAt: r.at,
+		})
+		s.Require().NoError(err)
+	}
+	stats, err := s.repo.GetUserDashboardStats(s.ctx, user.ID)
+	s.Require().NoError(err)
+	s.Require().InDelta(.025, stats.TodayMembershipSaved, 1e-10)
+	s.Require().InDelta(1, stats.TodayActualCost, 1e-10)
+}

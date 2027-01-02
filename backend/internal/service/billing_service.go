@@ -214,6 +214,8 @@ type UsageTokens struct {
 // CostBreakdown 费用明细
 type CostBreakdown struct {
 	priceSource, priceModel string
+	// Customer cost at the same terms before membership, only set for a reduction.
+	beforeMembership float64
 	// Request-only attribution for an ordered route billing floor.
 	RoutingRateMultiplier     *float64
 	RoutingUpstreamTotalCost  *float64

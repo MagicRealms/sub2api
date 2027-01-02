@@ -2,13 +2,27 @@ package service
 
 import (
 	"context"
+	"math"
 	"time"
 )
 
 // Compare complete customer charges, not just nominal group multipliers. This
 // also protects custom model prices, peak periods and independent image rates.
 func higherOrderedRouteCost(actual, floor *CostBreakdown, rate, imageRate float64) *CostBreakdown {
-	if floor == nil || (actual != nil && actual.ActualCost >= floor.ActualCost) {
+	if floor == nil {
+		return actual
+	}
+	// A discount may change which route sets the floor. Compare the two
+	// customer charges both before and after applying each group's benefit.
+	if actual != nil && (actual.beforeMembership > 0 || floor.beforeMembership > 0) {
+		before := math.Max(math.Max(actual.beforeMembership, floor.beforeMembership), math.Max(actual.ActualCost, floor.ActualCost))
+		if actual.ActualCost >= floor.ActualCost {
+			actual.beforeMembership = before
+		} else {
+			floor.beforeMembership = before
+		}
+	}
+	if actual != nil && actual.ActualCost >= floor.ActualCost {
 		return actual
 	}
 	if floor.RoutingRateMultiplier == nil {

@@ -32,10 +32,10 @@ func TestUserDashboardCombinedScansPreserveRatesAndTotals(t *testing.T) {
 		WithArgs(int64(42), "active").
 		WillReturnRows(sqlmock.NewRows([]string{"total", "active"}).AddRow(3, 2))
 	columns := []string{"requests", "input", "output", "cache_create", "cache_read", "cost", "actual", "duration",
-		"today_requests", "today_input", "today_output", "today_cache_create", "today_cache_read", "today_cost", "today_actual", "recent_requests", "recent_tokens"}
+		"today_requests", "today_input", "today_output", "today_cache_create", "today_cache_read", "today_cost", "today_actual", "today_membership_saved", "recent_requests", "recent_tokens"}
 	mock.ExpectQuery(`(?s)COUNT\(\*\).*FILTER.*FROM usage_logs WHERE user_id = \$1`).
 		WithArgs(int64(42), sqlmock.AnyArg(), sqlmock.AnyArg()).
-		WillReturnRows(sqlmock.NewRows(columns).AddRow(10, 100, 20, 10, 30, 3., 2., 150., 4, 40, 8, 4, 12, 1.2, .8, 9, 99))
+		WillReturnRows(sqlmock.NewRows(columns).AddRow(10, 100, 20, 10, 30, 3., 2., 150., 4, 40, 8, 4, 12, 1.2, .8, .05, 9, 99))
 	mock.ExpectQuery(`(?s)FROM usage_logs ul.*GROUP BY`).
 		WithArgs(int64(42), sqlmock.AnyArg()).
 		WillReturnRows(sqlmock.NewRows([]string{"platform", "requests", "tokens", "cost", "today_requests", "today_tokens", "today_cost"}))
@@ -49,6 +49,7 @@ func TestUserDashboardCombinedScansPreserveRatesAndTotals(t *testing.T) {
 	require.EqualValues(t, 19, stats.Tpm)
 	require.Equal(t, 2., stats.TotalActualCost)
 	require.Equal(t, .8, stats.TodayActualCost)
+	require.Equal(t, .05, stats.TodayMembershipSaved)
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 

@@ -2,12 +2,14 @@
   <AppLayout :header-title="t('keys.title')" :header-subtitle="t('keys.description')" header-icon="key">
     <div class="sw-page sw-keys-page">
       <section class="sw-api-connect" aria-label="推荐 API 地址">
-        <div class="sw-key-intro">
-          <div class="sw-page-kicker"><Icon name="terminal" size="sm" />{{ t('keys.quickConnect') }}</div>
-          <h2>{{ t('keys.connectTitle') }}</h2>
-          <p>{{ t('keys.connectHelp') }}</p>
-          <div class="sw-api-badges"><span>OpenAI Compatible</span><span>Claude Code</span></div>
-        </div>
+        <MemberIntro>
+          <div class="sw-key-intro">
+            <div class="sw-page-kicker"><Icon name="terminal" size="sm" />{{ t('keys.quickConnect') }}</div>
+            <h2>{{ t('keys.connectTitle') }}</h2>
+            <p>{{ t('keys.connectHelp') }}</p>
+            <div class="sw-api-badges"><span>OpenAI Compatible</span><span>Claude Code</span></div>
+          </div>
+        </MemberIntro>
         <div class="sw-api-addresses">
           <div class="sw-api-address"><ModelIcon model="gpt-4" size="22px" /><div><label>OpenAI · {{ t('keys.recommendedUrl') }}</label><code :title="recommendedEndpoint">{{ recommendedEndpoint }}</code></div><EndpointLatencyButton :endpoint="recommendedRootEndpoint" /><button type="button" class="btn btn-secondary" :aria-label="recommendedEndpointCopied ? '已复制' : '复制 OpenAI 地址'" @click="copyRecommendedEndpoint"><Icon :name="recommendedEndpointCopied ? 'check' : 'clipboard'" size="sm" /></button></div>
           <div class="sw-api-address"><ModelIcon model="claude" size="22px" /><div><label>Anthropic / Claude Code · {{ t('keys.baseUrlLabel') }}</label><code :title="recommendedRootEndpoint">{{ recommendedRootEndpoint }}</code></div><EndpointLatencyButton :endpoint="recommendedRootEndpoint" /><button type="button" class="btn btn-secondary" :aria-label="rootEndpointCopied ? '已复制' : '复制 Anthropic 地址'" @click="copyRootEndpoint"><Icon :name="rootEndpointCopied ? 'check' : 'clipboard'" size="sm" /></button></div>
@@ -152,7 +154,7 @@
             >
               <PlatformIcon v-if="keyRouteSummaries[row.id]?.platform" :platform="keyRouteSummaries[row.id]?.platform" size="xs" class="shrink-0" aria-hidden="true" />
               <span class="sw-route-label">{{ keyRouteSummaries[row.id]?.label ?? t('keys.noGroup') }}</span>
-              <span v-if="keyRouteSummaries[row.id]?.rate" class="sw-route-rate">{{ keyRouteSummaries[row.id]?.rate }}</span>
+              <span v-if="keyRouteSummaries[row.id]?.rate" class="sw-route-rate" :class="{ 'sw-vip-rate': keyRouteSummaries[row.id]?.discounted }">{{ keyRouteSummaries[row.id]?.rate }}</span>
               <span v-if="keyRouteSummaries[row.id]?.remaining" class="sw-route-overflow">+{{ keyRouteSummaries[row.id]?.remaining }}</span>
               <span v-if="keyRouteSummaries[row.id]?.extra" class="shrink-0 rounded-md bg-sky-100 px-1.5 py-0.5 text-xs font-medium text-sky-700 dark:bg-sky-950 dark:text-sky-300">{{ keyRouteSummaries[row.id]?.extra }}</span>
               <Icon name="cog" size="xs" class="sw-route-settings" aria-hidden="true" />
@@ -1089,6 +1091,8 @@
 </template>
 
 <script setup lang="ts">
+import { useMembership } from '@/features/membership/useMembership'
+import MemberIntro from '@/features/membership/MemberIntro.vue'
 import LinkedGroupPanel from '@/components/keys/LinkedGroupPanel.vue'
 import { defaultLinks, defaultPreference, effectiveGroupIDs, getKeyLinks, linkedTargets, setKeyLinks, type LinkPreference } from '@/api/linkedGroups'
 import FloatingPanel from '@/components/common/FloatingPanel.vue'
@@ -1572,6 +1576,17 @@ const loadGroups = async () => {
   }
 }
 
+// An open key list can outlive a tier or publication. Reload the server's
+// effective rates when that changes, including when a plan is withdrawn.
+const { membership, loaded: membershipLoaded } = useMembership()
+watch(() => {
+  if (!membershipLoaded.value) return
+  const plan = membership.value.live
+  return plan ? plan.revision + '/' + plan.tier : ''
+}, (current, previous) => {
+  if (previous != null && current != null && groups.value.length) void loadGroups()
+})
+
 const loadUserGroupRates = async () => {
   try {
     userGroupRates.value = await userGroupsAPI.getUserGroupRates()
@@ -1688,6 +1703,7 @@ const keyRouteSummaries = computed(() => Object.fromEntries(apiKeys.value.map(ke
     label: primary?.label ?? (ids.length ? `#${ids[0]}` : undefined),
     platform: primary?.platform,
     rate: keyGroupRateLabel(primary, t('groups.subscription')),
+    discounted: primary?.memberRate != null && primary.subscriptionType !== 'subscription',
     remaining: Math.max(0, ids.length - 1),
   }] as const
 })))

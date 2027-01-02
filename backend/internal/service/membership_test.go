@@ -138,3 +138,41 @@ func TestMembershipTokenPricingGuards(t *testing.T) {
 	require.Len(t, v.Days, 1)
 	require.Empty(t, v.Groups)
 }
+
+func TestMembershipSavingsSnapshotUsesActualCustomerFloor(t *testing.T) {
+	for _, tc := range []struct {
+		actual, floor CostBreakdown
+		want          float64
+		json          string
+	}{
+		{CostBreakdown{ActualCost: .6, beforeMembership: 1}, CostBreakdown{ActualCost: .8}, .8, `{"source":"catalog","membership_saved":0.2}`},
+		{CostBreakdown{ActualCost: .8}, CostBreakdown{ActualCost: .6, beforeMembership: 1}, .8, `{"source":"catalog","membership_saved":0.2}`},
+		{CostBreakdown{ActualCost: .6, beforeMembership: .7}, CostBreakdown{ActualCost: .8}, .8, `{"source":"catalog"}`},
+	} {
+		c := higherOrderedRouteCost(&tc.actual, &tc.floor, .2, .2)
+		require.Equal(t, tc.want, c.ActualCost)
+		snapshot := `{"source":"catalog"}`
+		log := &UsageLog{ActualCost: tc.want, PriceSnapshot: &snapshot}
+		p := postUsageBillingParams{Cost: c}
+		p.recordMembershipSavings(log)
+		require.JSONEq(t, tc.json, *log.PriceSnapshot)
+	}
+}
+
+func TestMembershipSavingsSnapshotExclusions(t *testing.T) {
+	p := &postUsageBillingParams{Cost: &CostBreakdown{beforeMembership: 1, ActualCost: .5}}
+	log := &UsageLog{ActualCost: .5, BillingType: BillingTypeSubscription}
+	p.recordMembershipSavings(log)
+	require.Nil(t, log.PriceSnapshot)
+	log.BillingType = BillingTypeBalance
+	p.SimpleModeKeyRateLimitOnly = true
+	p.recordMembershipSavings(log)
+	require.Nil(t, log.PriceSnapshot)
+	p.SimpleModeKeyRateLimitOnly = false
+	(&checkReceipt{waive: true}).prepare(log, p)
+	p.recordMembershipSavings(log)
+	require.Nil(t, log.PriceSnapshot)
+	p.Cost = &CostBreakdown{beforeMembership: .002, ActualCost: 0}
+	p.recordMembershipSavings(log)
+	require.JSONEq(t, `{"membership_saved":0.002}`, *log.PriceSnapshot)
+}
