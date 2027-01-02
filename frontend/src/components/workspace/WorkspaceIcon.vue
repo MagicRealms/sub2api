@@ -10,7 +10,7 @@ import { computed } from 'vue'
 const props = defineProps<{ name?: string }>()
 // An original, soft geometric icon family for the Sunworld console.
 const shapes: Record<string, string> = {
-  crown: 'M5 16 2.5 6.5 8 10l4-7 4 7 5.5-3.5L19 16H5ZM6 20h12',
+  sunPin: 'M5.6 14.2a6.5 6.5 0 0 1 12.6-3.4M2.7 17.2c-1-2.9 16.8-8.9 18.6-6.5 2.1 3-16.7 10-18.6 6.5ZM3 11 1.5 10M6.5 6.5 5 4.8M12 5V2.6M17.5 6.5 19 5M12.5 17.7l.6 3.7 2-2 2.8.6-1.7-4',
   board: 'M4 5a1 1 0 0 1 1-1h5v8H4V5Zm10-1h5a1 1 0 0 1 1 1v3h-6V4ZM4 16h6v4H5a1 1 0 0 1-1-1v-3Zm10-4h6v7a1 1 0 0 1-1 1h-5v-8Z',
   key: 'M15.5 3a5.5 5.5 0 0 0-5.2 7.3L3 17.6V21h3.5l1-1v-2h2.2v-2.1H12l1.9-2A5.5 5.5 0 1 0 15.5 3ZM17 7.5h.01',
   records: 'M8 4h10a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8m4-4v4H4l4-4Zm1 8h7m-7 4h4',

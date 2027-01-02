@@ -3,6 +3,7 @@
 package admin
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -13,6 +14,45 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 )
+
+type listMembershipSettings struct {
+	service.SettingRepository
+}
+
+func (*listMembershipSettings) GetValue(context.Context, string) (string, error) {
+	return "", service.ErrSettingNotFound
+}
+
+func TestUserListMembershipOptIn(t *testing.T) {
+	admin := newStubAdminService()
+	admin.users = []service.User{{ID: 7, Role: service.RoleUser}, {ID: 8, Role: service.RoleAdmin}}
+	settings := service.NewSettingService(&listMembershipSettings{}, nil)
+	handler := NewUserHandler(admin, nil, nil, nil, nil, nil, settings, nil)
+	for _, enabled := range []bool{false, true} {
+		recorder := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(recorder)
+		path := "/api/v1/admin/users"
+		if enabled {
+			path += "?include_membership=true"
+		}
+		c.Request = httptest.NewRequest(http.MethodGet, path, nil)
+		handler.List(c)
+		require.Equal(t, http.StatusOK, recorder.Code)
+		var resp struct {
+			Data struct {
+				Items []UserWithConcurrency `json:"items"`
+			} `json:"data"`
+		}
+		require.NoError(t, json.Unmarshal(recorder.Body.Bytes(), &resp))
+		require.Len(t, resp.Data.Items, 2)
+		require.Nil(t, resp.Data.Items[1].Membership)
+		if enabled {
+			require.Equal(t, &service.MembershipBadge{}, resp.Data.Items[0].Membership)
+		} else {
+			require.Nil(t, resp.Data.Items[0].Membership)
+		}
+	}
+}
 
 func TestUserHandlerListDefaultsToMostRecentlyActive(t *testing.T) {
 	gin.SetMode(gin.TestMode)

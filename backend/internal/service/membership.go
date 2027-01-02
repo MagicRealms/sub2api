@@ -268,6 +268,54 @@ type MembershipProfile struct {
 	Live    *MembershipView `json:"live,omitempty"`
 }
 
+// MembershipBadge is the only membership information needed in the admin list.
+type MembershipBadge struct {
+	Tier    int  `json:"tier"`
+	Preview bool `json:"preview"`
+}
+
+func (s *SettingService) AdminMembershipBadges(ctx context.Context, users []User) (map[int64]*MembershipBadge, error) {
+	badges := make(map[int64]*MembershipBadge, len(users))
+	ids := make([]int64, 0, len(users))
+	for i := range users {
+		if users[i].Role == RoleUser {
+			ids = append(ids, users[i].ID)
+			badges[users[i].ID] = &MembershipBadge{}
+		}
+	}
+	if len(ids) == 0 {
+		return badges, nil
+	}
+	pubs, err := s.publications(ctx)
+	if err != nil {
+		return nil, err
+	}
+	plan := pubs.live
+	if plan == nil {
+		plan = pubs.preview
+	}
+	if plan == nil {
+		return badges, nil
+	}
+	r, ok := s.settingRepo.(interface {
+		MembershipDaysByUser(context.Context, []int64, time.Time) (map[int64][]MembershipDay, error)
+	})
+	if !ok {
+		return nil, errors.New("membership unavailable")
+	}
+	now := time.Now()
+	days, err := r.MembershipDaysByUser(ctx, ids, now)
+	if err != nil {
+		return nil, err
+	}
+	for _, uid := range ids {
+		b, _ := plan.evaluate(uid, MembershipFacts{Days: days[uid]}, now)
+		badges[uid].Tier = b.tier
+		badges[uid].Preview = pubs.live == nil
+	}
+	return badges, nil
+}
+
 func (p *MembershipPublication) project(uid int64, f MembershipFacts, groups []Group, now time.Time) *MembershipView {
 	if p == nil {
 		return nil

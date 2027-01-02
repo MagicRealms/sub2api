@@ -107,6 +107,7 @@ const DataTableStub = {
         <slot :name="'header-' + col.key" :column="col" />
       </template>
       <div v-for="row in data" :key="row.id">
+        <slot name="cell-email" :row="row" :value="row.email" />
         <slot name="cell-last_used_at" :value="row.last_used_at" :row="row" />
         <div :data-test="'actions-' + row.id"><slot name="cell-actions" :row="row" /></div>
       </div>
@@ -221,6 +222,33 @@ describe('admin UsersView', () => {
 
   afterEach(() => {
     vi.useRealTimers()
+  })
+
+  it('requests tiers with the page and distinguishes preview, V0 and unavailable membership', async () => {
+    const items = Array.from({ length: 6 }, (_, tier) =>
+      createAdminUser({ id: tier + 1, membership: { tier, preview: true } })
+    )
+    items.push(createAdminUser({ id: 7 }), createAdminUser({ id: 8, role: 'admin' }), createAdminUser({ id: 9, role: 'tester' }))
+    listUsers.mockResolvedValue({ items, total: items.length, page: 1, page_size: 20, pages: 1 })
+    const wrapper = mountBulkDeleteView()
+    await flushPromises()
+    expect(listUsers.mock.calls[0][2]).toMatchObject({ include_membership: true })
+    expect(wrapper.text()).toContain('会员预览')
+    const badges = wrapper.findAll('.user-tier')
+    expect(badges.map(b => b.text())).toEqual(['V0', 'V1', 'V2', 'V3', 'V4', 'V5', '—', '', ''])
+    expect(badges[5].attributes('aria-label')).toContain('会员预览 · V5')
+    expect(new Set(badges.slice(0, 6).map(b => b.get('img').attributes('src'))).size).toBe(6)
+    wrapper.unmount()
+  })
+
+  it('shows a live tier without a preview label', async () => {
+    const items = [createAdminUser({ membership: { tier: 4, preview: false } })]
+    listUsers.mockResolvedValue({ items, total: 1, page: 1, page_size: 20, pages: 1 })
+    const wrapper = mountBulkDeleteView()
+    await flushPromises()
+    expect(wrapper.get('.user-tier').attributes('title')).toBe('会员等级 · V4')
+    expect(wrapper.text()).not.toContain('会员预览')
+    wrapper.unmount()
   })
 
   it('uses latest activity first and ignores pre-migration sort preferences', async () => {

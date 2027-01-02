@@ -7,7 +7,7 @@
     :data-testid="'membership-' + variant"
     :title="label"
   >
-    <MemberCrown :tier="view.tier" :size="hero ? 58 : funds ? 34 : badge ? 16 : 21" />
+    <MemberEmblem :tier="view.tier" :size="hero ? 58 : funds ? 34 : badge ? 16 : 21" />
     <span class="member-info">
       <span class="member-line">
         <strong v-if="variant === 'menu'">{{ tr('我的会员', 'My membership') }}</strong>
@@ -32,7 +32,7 @@ import { computed } from 'vue'
 import { RouterLink } from 'vue-router'
 import { Icon } from '@/components/icons'
 import { balance } from './rules'
-import MemberCrown from './MemberCrown.vue'
+import MemberEmblem from './MemberEmblem.vue'
 import { useCopy } from './useCopy'
 import { useMembership } from './useMembership'
 

@@ -291,16 +291,21 @@
           @sort="handleSort"
           @update:selected-keys="handleSelectedKeysUpdate"
         >
-          <template #cell-email="{ value }">
+          <template #header-email="{ column }">
+            <span>{{ column.label }}</span>
+            <span v-if="previewMembership" class="badge badge-primary normal-case tracking-normal">
+              {{ tr('会员预览', 'VIP preview') }}
+            </span>
+          </template>
+          <template #cell-email="{ row, value }">
             <div class="flex items-center gap-2">
-              <div
-                class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary-100 dark:bg-primary-900/30"
-              >
-                <span class="text-sm font-medium text-primary-700 dark:text-primary-300">
-                  {{ value.charAt(0).toUpperCase() }}
-                </span>
-              </div>
-              <span class="min-w-0 [overflow-wrap:anywhere] font-medium text-gray-900 dark:text-white">{{ value }}</span>
+              <UserMembershipBadge :role="row.role" :membership="row.membership" />
+              <span class="min-w-0 [overflow-wrap:anywhere] font-medium text-gray-900 dark:text-white">
+                {{ value }}
+                <small v-if="row.membership?.preview" class="block text-primary-700 dark:text-primary-300 md:hidden">
+                  {{ tr('会员预览', 'VIP preview') }}
+                </small>
+              </span>
             </div>
           </template>
 
@@ -812,8 +817,11 @@ import { getPersistedPageSize } from '@/composables/usePersistedPageSize'
 import { useTableSelection } from '@/composables/useTableSelection'
 import { formatDateTime } from '@/utils/format'
 import Icon from '@/components/icons/Icon.vue'
+import UserMembershipBadge from '@/features/membership/UserMembershipBadge.vue'
+import { useCopy } from '@/features/membership/useCopy'
 
 const { t } = useI18n()
+const { tr } = useCopy()
 import { adminAPI } from '@/api/admin'
 import type { AdminUser, AdminGroup, UserAttributeDefinition } from '@/types'
 import type { BatchUserUsageStats } from '@/api/admin/dashboard'
@@ -1047,6 +1055,7 @@ const columns = computed<Column[]>(() =>
 )
 
 const users = ref<AdminUser[]>([])
+const previewMembership = computed(() => users.value.some(u => u.membership?.preview))
 const loading = ref(true)
 const searchQuery = ref('')
 // Start this default once for existing browsers as well; subsequent explicit
@@ -1559,6 +1568,7 @@ const loadUsers = async () => {
         attributes: Object.keys(attrFilters).length > 0 ? attrFilters : undefined,
         // 始终请求 subscriptions：列隐藏时仍需用于 UserPlatformQuotaModal 的 active-subscription 警示 banner
         include_subscriptions: true,
+        include_membership: true,
         sort_by: usageSort.value ? `${usageSort.value.key}_${usageSort.value.metric}` : sortState.sort_by,
         sort_order: usageSort.value?.order ?? sortState.sort_order
       },

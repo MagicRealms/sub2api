@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="enamel" x1=".22" y1="0" x2=".65" y2="1">
+      <stop stop-color="var(--light,#60c8ff)"/>
+      <stop offset=".52" stop-color="var(--mid,#317be2)"/>
+      <stop offset="1" stop-color="var(--deep,#173c94)"/>
+    </linearGradient>
+    <linearGradient id="gold" x1=".1" y1="0" x2=".8" y2="1">
+      <stop stop-color="#fffde0"/><stop offset=".5" stop-color="#ffce54"/><stop offset="1" stop-color="#ff9634"/>
+    </linearGradient>
+    <linearGradient id="sun" x1=".5" y1="0" x2=".4" y2="1">
+      <stop stop-color="#ffe477"/><stop offset=".55" stop-color="#ff951d"/><stop offset="1" stop-color="#ff5921"/>
+    </linearGradient>
+    <linearGradient id="silk" x1="0" x2=".8" y2="1">
+      <stop stop-color="#168595"/><stop offset="1" stop-color="#6effdf"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#enamel)" d="M27.5 2.4Q32 .1 36.5 2.4L56 12.8Q60 15 60 20v24Q60 49 56 51.2L36.5 61.6Q32 63.9 27.5 61.6L8 51.2Q4 49 4 44V20Q4 15 8 12.8Z"/>
+  <path fill="#fff" opacity=".1" d="M5 34V20q0-4 4-6L28 4q4-2 8 0l19 10q3 1.5 3.5 4Q40 31 5 34Z"/>
+  <path fill="none" stroke="var(--rim,#d4f4ff)" stroke-opacity=".8" stroke-width="1.5" d="M29 6q3-1.6 6 0l18.5 10Q56 17.3 56 20v24q0 2.7-2.5 4L35 58q-3 1.6-6 0L10.5 48Q8 46.7 8 44V20q0-2.7 2.5-4Z"/>
+  <g style="transform:var(--pin,translate(32px,32px))">
+    <g transform="rotate(-18)" stroke="#302959" stroke-linejoin="round" stroke-width="1.5">
+      <path fill="url(#silk)" style="display:var(--ribbon,inline)" d="M-1 5h8l2 16-4-3-3 4Zm9 0 6 1 5 12-4-2-2 3Z"/>
+      <path fill="url(#gold)" d="M-14-2-20-9l9 1-2-10 8 6L0-22l5 10 8-6-2 10 9-1-6 7Z"/>
+      <ellipse cy="4" rx="22.5" ry="6" fill="none" stroke-width="4.5"/>
+      <ellipse cy="4" rx="22.5" ry="6" fill="none" stroke="url(#gold)" stroke-width="2.4"/>
+      <circle r="13.5" fill="#292654"/>
+      <path fill="url(#sun)" stroke="#ffeb8e" stroke-width="1.1" d="M-12 3a12.4 12.4 0 1 1 24 0Q0-1-12 3Z"/>
+      <path d="M-8-6q1.3-2 4-2.6" stroke="#fffad0" stroke-width="2.2" fill="none" stroke-linecap="round"/>
+      <path d="M-22.5 4a22.5 6 0 0 0 45 0" fill="none" stroke-width="4.8"/>
+      <path d="M-22.5 4a22.5 6 0 0 0 45 0" fill="none" stroke="url(#gold)" stroke-width="2.7"/>
+      <circle cx="11" cy="9" r="3.5" fill="url(#gold)"/>
+      <circle cx="10.5" cy="8" r="1.2" fill="#fff" stroke="none"/>
+    </g>
+  </g>
+</svg>

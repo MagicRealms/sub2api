@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/service"
+	"github.com/lib/pq"
 )
 
 func (r *settingRepository) SaveMembershipDraft(ctx context.Context, key, previous, next string) (bool, error) {
@@ -117,4 +118,29 @@ func (r *settingRepository) MembershipFacts(ctx context.Context, userID int64, a
 		}
 	}
 	return f, rows.Err()
+}
+
+// MembershipDaysByUser loads only the current admin page, without the
+// per-group pricing data used by MembershipFacts. evaluate applies the
+// publication's calendar window to these same daily principal amounts.
+func (r *settingRepository) MembershipDaysByUser(ctx context.Context, ids []int64, at time.Time) (map[int64][]service.MembershipDay, error) {
+	const query = `WITH funds AS (` + membershipFundsSQL + `)
+ SELECT uid, to_char(paid AT TIME ZONE 'Asia/Shanghai','YYYY-MM-DD'), sum(principal)
+ FROM funds WHERE uid = ANY($2::bigint[]) AND principal > 0
+ GROUP BY 1, 2 ORDER BY 1, 2`
+	rows, err := clientFromContext(ctx, r.client).QueryContext(ctx, query, at, pq.Array(ids))
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	days := make(map[int64][]service.MembershipDay, len(ids))
+	for rows.Next() {
+		var uid int64
+		var d service.MembershipDay
+		if err := rows.Scan(&uid, &d.Date, &d.Amount); err != nil {
+			return nil, err
+		}
+		days[uid] = append(days[uid], d)
+	}
+	return days, rows.Err()
 }

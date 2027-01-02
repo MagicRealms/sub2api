@@ -23,7 +23,8 @@ import (
 // UserWithConcurrency wraps AdminUser with current concurrency info
 type UserWithConcurrency struct {
 	dto.AdminUser
-	CurrentConcurrency int `json:"current_concurrency"`
+	CurrentConcurrency int                      `json:"current_concurrency"`
+	Membership         *service.MembershipBadge `json:"membership,omitempty"`
 }
 
 // UserHandler handles admin user management
@@ -188,11 +189,22 @@ func (h *UserHandler) List(c *gin.Context) {
 		loadInfo, _ = h.concurrencyService.GetUsersLoadBatch(c.Request.Context(), usersConcurrency)
 	}
 
+	// Other callers (e.g. user pickers) do not need membership information.
+	var badges map[int64]*service.MembershipBadge
+	if h.settingService != nil && c.Query("include_membership") == "true" {
+		badges, err = h.settingService.AdminMembershipBadges(c.Request.Context(), users)
+		if err != nil {
+			// Leave the tier unknown, not V0, if the lookup failed.
+			slog.WarnContext(c.Request.Context(), "admin user list membership unavailable", "error", err)
+		}
+	}
+
 	// Build response with concurrency info
 	out := make([]UserWithConcurrency, len(users))
 	for i := range users {
 		out[i] = UserWithConcurrency{
-			AdminUser: *dto.UserFromServiceAdmin(&users[i]),
+			AdminUser:  *dto.UserFromServiceAdmin(&users[i]),
+			Membership: badges[users[i].ID],
 		}
 		if info := loadInfo[users[i].ID]; info != nil {
 			out[i].CurrentConcurrency = info.CurrentConcurrency

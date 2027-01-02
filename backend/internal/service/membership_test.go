@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -43,6 +44,68 @@ func memberRules() *MembershipRules {
 	}
 	return r
 }
+
+type badgeTestStore struct {
+	memberTestStore
+	batches [][]int64
+	fail    bool
+}
+
+func (m *badgeTestStore) MembershipDaysByUser(_ context.Context, ids []int64, at time.Time) (map[int64][]MembershipDay, error) {
+	m.batches = append(m.batches, ids)
+	if m.fail {
+		return nil, errors.New("batch unavailable")
+	}
+	now := at.In(membershipZone)
+	return map[int64][]MembershipDay{
+		1: {{Date: now.Format(time.DateOnly), Amount: decimal.NewFromInt(10)}},
+		2: {{Date: now.Format(time.DateOnly), Amount: decimal.NewFromInt(50)}},
+		3: {{Date: now.AddDate(0, 0, -30).Format(time.DateOnly), Amount: decimal.NewFromInt(60)}},
+	}, nil
+}
+
+func TestAdminMembershipBadges(t *testing.T) {
+	ctx := context.Background()
+	db := &badgeTestStore{}
+	s := NewSettingService(db, nil)
+	users := []User{{ID: 1, Role: RoleUser}, {ID: 2, Role: RoleUser}, {ID: 3, Role: RoleUser}, {ID: 4, Role: RoleUser}, {ID: 5, Role: RoleTester}, {ID: 6, Role: RoleAdmin}}
+	d, err := s.SaveMembershipPreview(ctx, MembershipDraft{Rules: memberRules()})
+	require.NoError(t, err)
+	got, err := s.AdminMembershipBadges(ctx, users)
+	require.NoError(t, err)
+	require.Len(t, got, 4)
+	require.Equal(t, &MembershipBadge{}, got[2])
+	require.Empty(t, db.batches)
+	d, err = s.PublishMembership(ctx, d.Version, "preview", true)
+	require.NoError(t, err)
+	d.Rules = memberRules()
+	d.Rules.Levels[0].Points = 11
+	d, err = s.SaveMembershipPreview(ctx, d)
+	require.NoError(t, err)
+	got, err = s.AdminMembershipBadges(ctx, users)
+	require.NoError(t, err)
+	require.Equal(t, [][]int64{{1, 2, 3, 4}}, db.batches)
+	require.Equal(t, &MembershipBadge{Tier: 1, Preview: true}, got[1])
+	require.Equal(t, &MembershipBadge{Tier: 5, Preview: true}, got[2])
+	require.Equal(t, &MembershipBadge{Preview: true}, got[3])
+	require.Equal(t, &MembershipBadge{Preview: true}, got[4])
+	_, err = s.PublishMembership(ctx, d.Version, "live", true)
+	require.NoError(t, err)
+	got, err = s.AdminMembershipBadges(ctx, users)
+	require.NoError(t, err)
+	require.Equal(t, &MembershipBadge{}, got[1])
+	require.Equal(t, &MembershipBadge{Tier: 5}, got[2])
+	got, err = s.AdminMembershipBadges(ctx, users[4:])
+	require.NoError(t, err)
+	require.Empty(t, got)
+	require.Len(t, db.batches, 2)
+	db.fail = true
+	got, err = s.AdminMembershipBadges(ctx, users)
+	require.Error(t, err)
+	require.Nil(t, got)
+	require.Zero(t, db.reads)
+}
+
 func TestMembershipPublicationsAreIndependent(t *testing.T) {
 	ctx := context.Background()
 	db := &memberTestStore{facts: MembershipFacts{Days: []MembershipDay{{Date: time.Now().In(membershipZone).Format(time.DateOnly), Amount: decimal.NewFromInt(30)}}}}

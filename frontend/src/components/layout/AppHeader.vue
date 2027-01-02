@@ -127,7 +127,7 @@
               >
               <span v-else>{{ userInitials }}</span>
             </div>
-            <MemberCrown
+            <MemberEmblem
               v-if="customer && memberView" :tier="memberView.tier" :size="17"
               class="pointer-events-none absolute bottom-0 right-0 rounded-full bg-white p-px dark:bg-dark-800 xl:hidden"
             />
@@ -222,7 +222,7 @@
 </template>
 
 <script setup lang="ts">
-import MemberCrown from '@/features/membership/MemberCrown.vue'
+import MemberEmblem from '@/features/membership/MemberEmblem.vue'
 import MemberEntry from '@/features/membership/MemberEntry.vue'
 import { useMembership } from '@/features/membership/useMembership'
 import HelpTooltip from '@/components/common/HelpTooltip.vue'

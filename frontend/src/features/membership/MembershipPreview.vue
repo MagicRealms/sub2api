@@ -3,7 +3,7 @@
     <section class="market-theme member-page vip" data-testid="membership-preview">
     <header class="member-sheet">
       <div class="member-heading">
-        <img src="./membership-crown.svg" width="42" height="42" alt="" />
+        <MemberEmblem :tier="2" :size="42" />
         <div class="member-title">
           <h2>{{ tr('会员管理', 'Membership management') }}</h2>
           <p>{{ tr('保存草稿后，可分别发布到预览和正式环境。', 'Save a draft, then publish each version independently.') }}</p>
@@ -86,6 +86,7 @@ import { computed, ref, onMounted, onBeforeUnmount } from 'vue'
 import { onBeforeRouteLeave } from 'vue-router'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import Toggle from '@/components/common/Toggle.vue'
+import MemberEmblem from './MemberEmblem.vue'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import RuleSummary from './RuleSummary.vue'
 import '@/styles/member-pages.css'
