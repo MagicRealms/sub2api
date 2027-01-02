@@ -1,5 +1,29 @@
 export default {
     accounts: {
+      console: {
+        quotaFailed: '上游额度未更新',
+        page: '本页概览',
+        beijing: '北京时间 · 今日',
+        accounts: '本页 / 筛选总数',
+        enabled: '调度已开',
+        calls: '今日请求',
+        tokens: '今日 Token',
+        detail: '账号用量详情',
+        unavailable: '用量暂不可用',
+        retry: '重试',
+        filters: '更多筛选',
+        clear: '重置',
+        trend: '历史趋势',
+        limits: '本站额度',
+        provider: '上游额度与工具',
+        sync: '同步上游名称与备注',
+        upstream: '上游',
+        explain: '按北京时间每日零点起算。账号计费按账号倍率统计，用户扣费按用户实际结算。',
+        windowUsed: '上游已用',
+        hours: '5 小时',
+        days: '7 天',
+        reset: '重置'
+      },
       order: {
         open: '排序',
         return: '回到我的排序',
@@ -163,7 +187,7 @@ export default {
         schedulable: '调度',
         todayStats: '今日统计',
         groups: '分组',
-        usageWindows: '用量窗口',
+        usageWindows: '今日用量',
         proxy: '代理',
         lastUsed: '最近使用',
         createdAt: '创建时间',
@@ -176,7 +200,7 @@ export default {
         ungrouped: '未分组',
         hint: '显示格式为“分组名 / 基础分 / 粘性加分”。基础分按当前筛选条件限定的候选账号计算，包含优先级、负载、排队、错误率、首包延迟、重置窗口、额度余量、计费倍率等因子；粘性加分只在开启粘性加权时用于 previous_response_id 或 session_hash。分数越大越优先。'
       },
-      usageWindowsHint: '“5h / 7d”是上游账号（如 OpenAI ChatGPT、Claude）官方的滚动用量窗口限制，由上游对账号设定，并非 sub2api 配置，也与你映射的模型无关。窗口滚动到期后用量会自动重置，无法在 sub2api 端解除该限制。',
+      usageWindowsHint: '北京时间零点起的本站用量。点击查看完整明细和历史趋势。下方的上游已用百分比按各自的滚动窗口统计。',
       ollamaCloud: {
         title: 'Ollama Cloud 用量',
         accountMode: {

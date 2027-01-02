@@ -70,6 +70,7 @@ import UsageProgressBar from './UsageProgressBar.vue'
 
 const props = defineProps<{
   account: Account
+  manualOnly?: boolean
 }>()
 
 const { t } = useI18n()
@@ -142,7 +143,7 @@ const snapshotIsStale = computed(() => {
 // 挂载时：先用持久化快照渲染；快照缺失或过期再自动探测一次（失败显示错误，
 // 避免静默失败导致单元格空白无提示）。
 onMounted(() => {
-  if (!visible.value) return
+  if (props.manualOnly || !visible.value) return
   if (!snapshotIsStale.value) return
   // 模块级去抖：列表页每行一个实例，翻页/筛选/刷新会重复挂载；同一账号
   // 短时间内已自动探测过则跳过，避免对上游形成探测风暴。

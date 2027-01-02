@@ -211,7 +211,8 @@ describe('admin AccountsView bulk edit scope', () => {
     expect(wrapper.get('[data-test="bulk-edit-modal"]').attributes('data-target-mode')).toBe('filtered')
   })
 
-  it('renders the created_at column by default', async () => {
+  it('renders the sortable created_at column when enabled in the saved layout', async () => {
+    localStorage.setItem('account-hidden-columns', JSON.stringify(['today_stats']))
     listAccounts.mockResolvedValue({
       items: [
         {

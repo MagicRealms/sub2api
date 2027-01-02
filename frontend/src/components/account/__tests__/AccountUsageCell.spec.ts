@@ -970,7 +970,7 @@ describe('AccountUsageCell', () => {
       await flushPromises()
       expect(wrapper.get('[role="alert"]').text()).toContain('quotaRefreshFailedUnknown')
       expect(wrapper.find('time').exists()).toBe(false)
-      expect(wrapper.text()).toContain('2 req')
+      expect(wrapper.text()).toContain('admin.accounts.stats.requests 2')
       expect(wrapper.text()).toContain('—')
       expect(wrapper.text()).not.toContain('0%')
       expect(wrapper.text()).not.toContain('usage.resetNow')

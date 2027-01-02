@@ -168,6 +168,22 @@ describe('admin AccountsView usage windows hint', () => {
     expect(wrapper.get('[data-test="account-filters"]').attributes('data-group-count')).toBe('1')
   })
 
+  it('keeps one usage column for older layouts and makes auxiliary columns optional', async () => {
+    const fresh = mountView()
+    await flushPromises()
+    const keys = () => fresh.getComponent(DataTableStub).props('columns').map((c: { key: string }) => c.key)
+    expect(keys()).toContain('usage')
+    for (const key of ['platform_type', 'upstream_billing_rate', 'today_stats', 'id', 'created_at']) {
+      expect(keys()).not.toContain(key)
+    }
+    fresh.unmount()
+    localStorage.setItem('account-hidden-columns', JSON.stringify(['usage']))
+    const existing = mountView()
+    await flushPromises()
+    expect(existing.find('[data-test="usage-header"]').exists()).toBe(true)
+    existing.unmount()
+  })
+
   it('renders an explanatory tooltip next to the usage windows column header', async () => {
     const wrapper = mountView()
     await flushPromises()
@@ -193,6 +209,7 @@ describe('admin AccountsView usage windows hint', () => {
   })
 
   it('renders the upstream billing trust warning next to the declared-rate column', async () => {
+    localStorage.setItem('account-hidden-columns', JSON.stringify(['today_stats']))
     const wrapper = mountView()
     await flushPromises()
 

@@ -213,6 +213,10 @@ describe('admin AccountsView lite account list', () => {
     await vi.advanceTimersByTimeAsync(1)
     await flushPromises()
     expect(wrapper.find('button[title="admin.accounts.schedulableEnabled"]').exists()).toBe(true)
+    expect(wrapper.find('button[title="admin.accounts.openaiQuotaReset.countTooltipLoad"]').exists()).toBe(false)
+    await wrapper.get('.account-name').trigger('click')
+    await wrapper.get('[data-test="upstream-tools"]').trigger('click')
+    await flushPromises()
     await wrapper.get('button[title="admin.accounts.openaiQuotaReset.countTooltipLoad"]').trigger('click')
     await flushPromises()
 
@@ -328,6 +332,42 @@ describe('admin AccountsView lite account list', () => {
     wrapper.unmount()
   })
 
+  it.each(['openai', 'deepseek', 'gemini', 'kimi', 'zhipu', 'anthropic'])(
+    'uses only the batch of local stats for %s keys, even when opening details',
+    async platform => {
+      const row = { ...listRow, type: 'apikey', platform }
+      listAccounts.mockResolvedValue({ items: [row], total: 1, page: 1, page_size: 20, pages: 1 })
+      getBatchTodayStats.mockResolvedValue({ stats: { '42': { requests: 10, tokens: 26, cost: 0.5, user_cost: 0.2 } } })
+      const wrapper = mountView(true, true)
+      await flushPromises()
+      expect(getBatchTodayStats).toHaveBeenCalledTimes(1)
+      expect(getBatchTodayStats).toHaveBeenCalledWith([42])
+      expect(wrapper.findComponent({ name: 'AccountUsageCell' }).exists()).toBe(false)
+      await wrapper.get('[data-test="open-usage"]').trigger('click')
+      expect(wrapper.find('[data-test="account-usage-dialog"]').exists()).toBe(true)
+      expect(wrapper.findComponent({ name: 'AccountUsageCell' }).exists()).toBe(false)
+      expect(getBatchUsage).not.toHaveBeenCalled()
+      expect(getById).not.toHaveBeenCalled()
+      if (platform === 'openai' || platform === 'anthropic') {
+        expect(wrapper.find('[data-test="upstream-tools"]').exists()).toBe(false)
+      }
+      await wrapper.get('[data-test="close-usage"]').trigger('click')
+      expect(wrapper.find('[data-test="account-usage-dialog"]').exists()).toBe(false)
+      wrapper.unmount()
+    }
+  )
+
+  it('retains a hidden usage column and fetches stats only when opening the account', async () => {
+    localStorage.setItem('account-hidden-columns', JSON.stringify(['usage', 'today_stats']))
+    const wrapper = mountView()
+    await flushPromises()
+    expect(getBatchTodayStats).not.toHaveBeenCalled()
+    await wrapper.get('.account-name').trigger('click')
+    expect(getBatchTodayStats).toHaveBeenCalledTimes(1)
+    await flushPromises()
+    wrapper.unmount()
+  })
+
   it('syncs the selected row without clearing notes missing from the upstream', async () => {
     const account = { ...listRow, type: 'apikey', notes: 'local notes' }
     listAccounts.mockResolvedValue({ items: [account], total: 1, page: 1, page_size: 20, pages: 1 })
@@ -335,6 +375,7 @@ describe('admin AccountsView lite account list', () => {
     updateAccount.mockReset().mockResolvedValue({ ...account, name: 'New group' })
     const wrapper = mountView()
     await flushPromises()
+    await wrapper.get('.account-name').trigger('click')
     const sync = wrapper.get('button[aria-label="admin.accounts.upstreamBilling.saveGroup"]')
     await sync.trigger('click')
     await flushPromises()

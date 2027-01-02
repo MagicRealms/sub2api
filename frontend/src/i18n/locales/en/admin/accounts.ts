@@ -1,5 +1,29 @@
 export default {
     accounts: {
+      console: {
+        quotaFailed: 'Quota refresh failed',
+        page: 'This page',
+        beijing: 'Today · UTC+8',
+        accounts: 'Page / filtered',
+        enabled: 'Enabled',
+        calls: 'Requests',
+        tokens: 'Tokens',
+        detail: 'Account usage',
+        unavailable: 'Usage unavailable',
+        retry: 'Retry',
+        filters: 'More filters',
+        clear: 'Reset',
+        trend: 'View history',
+        limits: 'Local limits',
+        provider: 'Provider usage and tools',
+        sync: 'Sync upstream name and notes',
+        upstream: 'Upstream',
+        explain: 'Totals start at midnight UTC+8. Account billing uses the account multiplier. User billing reflects the amount charged to users.',
+        windowUsed: 'Quota used',
+        hours: '5h',
+        days: '7d',
+        reset: 'Reset'
+      },
       order: {
         open: 'Sort',
         return: 'My order',
@@ -321,7 +345,7 @@ export default {
         schedulable: 'Schedulable',
         todayStats: 'Today Stats',
         groups: 'Groups',
-        usageWindows: 'Usage Windows',
+        usageWindows: 'Today’s usage',
         proxy: 'Proxy',
         lastUsed: 'Last Used',
         createdAt: 'Created',
@@ -334,7 +358,7 @@ export default {
         ungrouped: 'Ungrouped',
         hint: 'Displayed as "group / base score / sticky bonus". The base score is computed within the current filtered candidate set and includes priority, load, queue depth, error rate, first-token latency, reset window, quota headroom, billing rate, and related factors. The sticky bonus applies only when sticky weighting is enabled for previous_response_id or session_hash. Higher scores are preferred.'
       },
-      usageWindowsHint: '"5h / 7d" are the upstream account\'s official rolling usage windows (e.g. OpenAI ChatGPT, Claude). They are imposed by the upstream provider on the account itself — not configured by sub2api, and unrelated to the models you map. Usage resets automatically once each window rolls over, and the limit cannot be lifted from within sub2api.',
+      usageWindowsHint: 'Local usage since midnight UTC+8. Click for details and history. Provider percentages use separate rolling windows.',
       ollamaCloud: {
         title: 'Ollama Cloud usage',
         accountMode: {

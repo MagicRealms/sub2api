@@ -1,8 +1,24 @@
 <template>
   <div ref="rootRef" v-if="showUsageWindows" :aria-busy="loading || activeQueryLoading">
+    <div v-if="compact" class="flex flex-wrap items-center gap-x-3 text-xs text-gray-500 dark:text-dark-300">
+      <template v-if="summaryWindows.length">
+        <span class="mt-1.5">{{ t('admin.accounts.console.windowUsed') }}</span>
+        <span v-for="entry in summaryWindows" :key="entry.name" class="mt-1.5 inline-flex items-center gap-1.5 tabular-nums">
+          {{ t(entry.name) }}
+          <span class="h-1.5 w-8 overflow-hidden rounded-full bg-gray-200 dark:bg-dark-600">
+            <span class="block h-full rounded-full" :class="entry.used >= 90 ? 'bg-amber-500' : 'bg-teal-500'"
+              :style="{ width: Math.min(100, Math.max(0, entry.used)) + '%' }"></span>
+          </span>
+          <b class="font-semibold">{{ Math.round(entry.used) }}%</b>
+        </span>
+      </template>
+      <span v-if="error || usageInfo?.error || usageInfo?.error_code" class="mt-1 text-amber-600 dark:text-amber-400">
+        {{ t('admin.accounts.console.quotaFailed') }}
+      </span>
+    </div>
     <!-- Anthropic OAuth and Setup Token accounts: fetch real usage data -->
     <template
-      v-if="
+      v-else-if="
         account.platform === 'anthropic' &&
         (account.type === 'oauth' || account.type === 'setup-token')
       "
@@ -553,7 +569,7 @@
           class="text-xs text-gray-400"
           :title="t('admin.accounts.cnProviders.noBalanceEndpoint')"
         >-</div>
-        <CNProviderQuotaCell :account="account" />
+        <CNProviderQuotaCell :account="account" manual-only />
         <CNProviderBalanceCell :account="account" />
       </div>
     </template>
@@ -817,6 +833,7 @@ const USAGE_CACHE_TTL = 5 * 60 * 1000 // 5 minutes
 const props = withDefaults(
   defineProps<{
     account: Account
+    compact?: boolean
     todayStats?: WindowStats | null
     todayStatsLoading?: boolean
     manualRefreshToken?: number
@@ -852,6 +869,15 @@ const loading = ref(false)
 const activeQueryLoading = ref(false)
 const error = ref<string | null>(null)
 const usageInfo = ref<AccountUsageInfo | null>(null)
+const summaryWindows = computed(() => {
+  if (!props.compact || !['openai', 'anthropic'].includes(props.account.platform)) return []
+  return [
+    { name: 'admin.accounts.console.hours', window: usageInfo.value?.five_hour },
+    { name: 'admin.accounts.console.days', window: usageInfo.value?.seven_day }
+  ].flatMap(({ name, window }) => window && !window.utilization_unknown && Number.isFinite(window.utilization)
+    ? [{ name, used: window.utilization }]
+    : [])
+})
 watch(usageInfo, (usage) => {
   if (usage) emit('usage-loaded', usage)
 })
