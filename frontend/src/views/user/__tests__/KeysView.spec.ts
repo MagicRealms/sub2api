@@ -33,6 +33,9 @@ const {
 }))
 
 const { authState, resetUsage } = vi.hoisted(() => ({ authState: { user: { role: 'user' } }, resetUsage: vi.fn() }))
+const { plaza } = vi.hoisted(() => ({ plaza: vi.fn() }))
+vi.mock('@/api/modelPlaza', () => ({ getModelPlaza: plaza }))
+
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => authState }))
 
 const messages: Record<string, string> = {
@@ -427,6 +430,7 @@ describe('user KeysView column settings', () => {
     resetUsage.mockReset()
     localStorage.clear()
 
+    plaza.mockReset().mockResolvedValue({ groups: [] })
     listKeys.mockReset()
     updateKey.mockReset()
     vi.mocked(keysAPI.create).mockReset()
@@ -529,6 +533,68 @@ describe('user KeysView column settings', () => {
     await flushPromises()
   })
 
+  it('imports a multi-group key into the selected native client using only models in that group', async () => {
+    const groups = [
+      { id: 1, name: 'Private route', platform: 'anthropic' },
+      { id: 2, name: 'Primary', platform: 'deepseek' },
+      { id: 3, name: 'Backup', platform: 'kimi' }
+    ]
+    getAvailableGroups.mockResolvedValueOnce(groups)
+    listKeys.mockResolvedValueOnce({
+      items: [{ ...createApiKey(), group_id: 1, group_ids: [2, 3, 1], group: groups[0] }],
+      total: 1, page: 1, page_size: 20, pages: 1
+    })
+    plaza.mockResolvedValueOnce({ groups: [
+      { ...groups[1], models: [{ name: '*' }, { name: 'asr-test' }, { name: 'deepseek-v4-flash-vision' }, { name: 'deepseek-v4-pro' }, { name: 'deepseek-v4.1-flash-1214' }] },
+      { ...groups[2], models: [{ name: 'kimi-k3' }] }
+    ] })
+    const wrapper = await mountView()
+    const open = vi.spyOn(window, 'open').mockReturnValue(null)
+    try {
+      await getButtonByText(wrapper, 'keys.importToCcSwitch').trigger('click')
+      await flushPromises()
+      expect(wrapper.get('[role="dialog"]').text()).toContain('DeepSeek Harness')
+      expect(open).not.toHaveBeenCalled()
+      const route = wrapper.findAllComponents({ name: 'Select' }).find(s => s.attributes('data-testid') === 'ccs-group')!
+      route.vm.$emit('update:modelValue', 3)
+      await flushPromises()
+      expect(wrapper.get('[data-testid="ccs-confirm"]').text()).toContain('Kimi Code')
+      route.vm.$emit('update:modelValue', 2)
+      await flushPromises()
+      await wrapper.get('[data-testid="ccs-confirm"]').trigger('click')
+      const params = new URL(open.mock.calls[0][0] as string).searchParams
+      expect(params.get('app')).toBe('dsh')
+      expect(params.get('model')).toBe('deepseek-v4.1-flash-1214')
+      expect(params.get('name')).not.toContain('Private route')
+      expect(plaza).toHaveBeenCalledOnce()
+      expect(updateKey).not.toHaveBeenCalled()
+    } finally {
+      open.mockRestore()
+    }
+  })
+
+  it('uses the available platforms for a composite key and never defaults it to Claude', async () => {
+    const group = { id: 1, name: 'Multi', platform: 'composite' }
+    listKeys.mockResolvedValueOnce({ items: [{ ...createApiKey(), group_id: 1, group }], total: 1 })
+    plaza.mockResolvedValueOnce({ groups: [{ ...group, models: [
+      { name: 'gpt-6-sol', platform: 'openai' }, { name: 'deepseek-v4', platform: 'deepseek' }
+    ] }] })
+    const wrapper = await mountView()
+    const open = vi.spyOn(window, 'open').mockReturnValue(null)
+    try {
+      await getButtonByText(wrapper, 'keys.importToCcSwitch').trigger('click')
+      await flushPromises()
+      expect(wrapper.find('[data-client="claude"]').exists()).toBe(false)
+      await wrapper.get('[data-client="dsh"]').trigger('click')
+      await wrapper.get('[data-testid="ccs-confirm"]').trigger('click')
+      const params = new URL(open.mock.calls[0][0] as string).searchParams
+      expect(params.get('app')).toBe('dsh')
+      expect(params.get('model')).toBe('deepseek-v4')
+    } finally {
+      open.mockRestore()
+    }
+  })
+
   it.each([
     { platform: 'openai', choice: 'codexHttp', app: 'codex', webSocket: false },
     { platform: 'openai', choice: 'codexWebSocket', app: 'codex', webSocket: true },
@@ -597,6 +663,7 @@ describe('user KeysView column settings', () => {
       await getButtonByText(wrapper, 'keys.importToCcSwitch').trigger('click')
       expect(wrapper.find('[role="dialog"]').exists()).toBe(true)
       expect(open).not.toHaveBeenCalled()
+      await flushPromises()
       const dialogText = wrapper.get('[role="dialog"]').text()
       expect(dialogText).toContain('keys.ccsClientSelect.claudeCode')
       expect(dialogText).toContain('keys.ccsClientSelect.codexHttp')

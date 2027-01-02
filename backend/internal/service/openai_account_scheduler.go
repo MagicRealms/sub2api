@@ -2421,6 +2421,7 @@ func (s *OpenAIGatewayService) selectAccountWithSchedulerBySize(
 type openAIGroupPrivacyRequirementContextKey struct{}
 
 type openAIGroupPrivacyRequirement struct {
+	groupPlatform         string
 	groupID               int64
 	required              bool
 	strictPriorityEnabled *bool
@@ -2431,14 +2432,17 @@ func (s *OpenAIGatewayService) withOpenAIGroupPrivacyRequirement(ctx context.Con
 	group, err := s.loadOpenAIGroupSettings(ctx, groupID)
 	required := err != nil
 	var strictPriorityEnabled *bool
+	var groupPlatform string
 	if err == nil && group != nil {
 		required = group.RequirePrivacySet
 		strictPriorityEnabled = group.StrictPriorityEnabled
+		groupPlatform = group.Platform
 	}
 	return context.WithValue(ctx, openAIGroupPrivacyRequirementContextKey{}, openAIGroupPrivacyRequirement{
 		groupID:               derefGroupID(groupID),
 		required:              required,
 		strictPriorityEnabled: strictPriorityEnabled,
+		groupPlatform:         groupPlatform,
 		balanced:              err == nil && group != nil && group.BalancedSchedulingEnabled,
 	})
 }
@@ -2458,15 +2462,15 @@ func (s *OpenAIGatewayService) loadOpenAIGroupRequiresPrivacySet(ctx context.Con
 	return group != nil && group.RequirePrivacySet
 }
 
-func (s *OpenAIGatewayService) openAIGroupStrictPriorityOverride(ctx context.Context, groupID *int64) *bool {
+func (s *OpenAIGatewayService) openAIGroupStrictPriorityOverride(ctx context.Context, groupID *int64) (*bool, string) {
 	if cached, ok := ctx.Value(openAIGroupPrivacyRequirementContextKey{}).(openAIGroupPrivacyRequirement); ok && cached.groupID == derefGroupID(groupID) {
-		return cached.strictPriorityEnabled
+		return cached.strictPriorityEnabled, cached.groupPlatform
 	}
 	group, err := s.loadOpenAIGroupSettings(ctx, groupID)
 	if err != nil || group == nil {
-		return nil
+		return nil, ""
 	}
-	return group.StrictPriorityEnabled
+	return group.StrictPriorityEnabled, group.Platform
 }
 
 func (s *OpenAIGatewayService) loadOpenAIGroupSettings(ctx context.Context, groupID *int64) (*Group, error) {

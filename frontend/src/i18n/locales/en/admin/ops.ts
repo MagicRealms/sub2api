@@ -166,6 +166,19 @@ export default {
         startTime: 'Start Time',
         endTime: 'End Time'
       },
+      groupStats: {
+        title: 'Group stats',
+        search: 'Search groups, IDs or models',
+        group: 'Group',
+        active: '{active} / {total} groups with requests',
+        expand: 'Select a group to view models',
+        hint: 'Requests use the recorded group and requested model. Built-in probes and empty failures are excluded.',
+        empty: 'No matching groups',
+        error: 'Could not load group stats. Try refreshing.',
+        ungrouped: 'Ungrouped',
+        unknownModel: 'Unknown model',
+        fallback: 'Fallback accounts {count}'
+      },
       accountStats: {
         title: 'Account Stats',
         search: 'Search by account name or ID',
@@ -198,7 +211,8 @@ export default {
         detailError: 'Could not load recent requests. Refresh to retry.',
         metrics: 'How metrics are calculated',
         expand: 'Select an account for details',
-        hint: 'Requests are grouped by the serving account. Built-in probes and empty failure records are excluded. Cache hit rate divides cached reads by total input tokens, including cache reads and writes. TPS divides total output by total duration in seconds, including the wait for the first token, for requests with positive output and duration. TTFT uses recorded samples only. P95 is the 95th percentile. A dash indicates no data.',
+        hint: 'Requests are grouped by the serving account. Built-in probes and empty failure records are excluded.',
+        calculations: 'Cache hit rate divides cached reads by total input tokens, including cache reads and writes. TPS divides total output by total duration in seconds, including the wait for the first token, for requests with positive output and duration. TTFT uses recorded samples only. P95 is the 95th percentile. A dash indicates no data.',
         empty: 'No matching accounts',
         error: 'Could not load account stats. Try refreshing.'
       },
@@ -802,8 +816,8 @@ export default {
         dashboardCards: 'Dashboard Cards',
         displayAlertEvents: 'Display alert events',
         displayAlertEventsHint: 'Show the alert events button beside the dashboard title. Enabled by default.',
-        displayOpenAITokenStats: 'Show request and account stats',
-        displayOpenAITokenStatsHint: 'Show request and account stats beside the dashboard title, with platform and group filters. Hidden by default.',
+        displayOpenAITokenStats: 'Show request, account and group stats',
+        displayOpenAITokenStatsHint: 'Show request, account and group stats beside the dashboard title, with platform and group filters. Hidden by default.',
         autoRefreshCountdown: 'Auto refresh: {seconds}s',
         validation: {
           title: 'Please fix the following issues',

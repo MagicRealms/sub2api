@@ -18,6 +18,8 @@ func TestOpsAccountStatsMonitoringScope(t *testing.T) {
 	require.ErrorIs(t, err, ErrOpsDisabled)
 	_, err = s.GetDashboardAccountRequests(context.Background(), filter, 1)
 	require.ErrorIs(t, err, ErrOpsDisabled)
+	_, err = s.GetDashboardGroupStats(context.Background(), filter)
+	require.ErrorIs(t, err, ErrOpsDisabled)
 	s.cfg.Ops.Enabled = true
 	s.cfg.Ops.MonitoringStartAt = baseline.Format(time.RFC3339)
 	r, err := s.GetDashboardAccountStats(context.Background(), filter)
@@ -25,6 +27,10 @@ func TestOpsAccountStatsMonitoringScope(t *testing.T) {
 	require.Equal(t, baseline, r.StartTime)
 	require.Equal(t, start, filter.StartTime)
 	require.Equal(t, filter.EndTime, r.EndTime)
+	g, err := s.GetDashboardGroupStats(context.Background(), filter)
+	require.NoError(t, err)
+	require.Equal(t, baseline, g.StartTime)
+	require.Equal(t, filter.EndTime, g.EndTime)
 	_, err = s.GetDashboardAccountRequests(context.Background(), filter, 0)
 	require.Error(t, err)
 	_, err = s.GetDashboardAccountRequests(context.Background(), filter, 1)
@@ -32,6 +38,8 @@ func TestOpsAccountStatsMonitoringScope(t *testing.T) {
 	badID := int64(-1)
 	for _, f := range []*OpsDashboardFilter{nil, {}, {StartTime: baseline, EndTime: start}, {StartTime: start, EndTime: start.Add(31 * 24 * time.Hour)}, {StartTime: start, EndTime: baseline, GroupID: &badID}} {
 		_, err = s.GetDashboardAccountStats(context.Background(), f)
+		require.Error(t, err)
+		_, err = s.GetDashboardGroupStats(context.Background(), f)
 		require.Error(t, err)
 		_, err = s.GetDashboardAccountRequests(context.Background(), f, 1)
 		require.Error(t, err)

@@ -117,6 +117,10 @@ func (m *opsRepoMock) GetDashboardAccountStats(ctx context.Context, filter *OpsD
 	return nil, nil
 }
 
+func (m *opsRepoMock) GetDashboardGroupStats(ctx context.Context, filter *OpsDashboardFilter) ([]OpsGroupStatsItem, error) {
+	return nil, nil
+}
+
 func (m *opsRepoMock) GetOpenAITokenStats(ctx context.Context, filter *OpsOpenAITokenStatsFilter) (*OpsOpenAITokenStatsResponse, error) {
 	return &OpsOpenAITokenStatsResponse{}, nil
 }

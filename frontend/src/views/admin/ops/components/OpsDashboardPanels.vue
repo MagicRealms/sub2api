@@ -24,7 +24,8 @@ const panels = computed(() => ([
   { id: 'alerts', title: t('admin.ops.alertEvents.title'), icon: 'bell', visible: props.showAlertEvents },
   { id: 'logs', title: t('admin.ops.systemLogs.title'), icon: 'terminal', visible: true },
   { id: 'tokens', title: t('admin.ops.openaiTokenStats.title'), icon: 'trendingUp', visible: props.showTokenStats },
-  { id: 'accounts', title: t('admin.ops.accountStats.title'), icon: 'server', visible: props.showTokenStats }
+  { id: 'accounts', title: t('admin.ops.accountStats.title'), icon: 'server', visible: props.showTokenStats },
+  { id: 'groups', title: t('admin.ops.groupStats.title'), icon: 'cube', visible: props.showTokenStats }
 ] as const).filter(panel => panel.visible))
 const selected = ref<typeof panels.value[number]['id'] | null>(null)
 const activePanel = computed(() => panels.value.find(panel => panel.id === selected.value))
@@ -66,7 +67,9 @@ const activePanel = computed(() => panels.value.find(panel => panel.id === selec
       :group-id-filter="groupId"
     />
     <OpsAccountStatsCard
-      v-else-if="activePanel?.id === 'accounts'"
+      v-else-if="activePanel?.id === 'accounts' || activePanel?.id === 'groups'"
+      :key="activePanel.id"
+      :by-group="activePanel.id === 'groups'"
       :platform="platform"
       :group-id="groupId"
       :time-range="timeRange"

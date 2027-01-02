@@ -21,6 +21,11 @@ export default {
         codex: 'Start with “Codex CLI (HTTP)” and let your browser open CC Switch.',
         claude: 'Allow CC Switch to open. If prompted, select Claude Code.',
         gemini: 'Allow CC Switch to open. If prompted, select Gemini CLI.',
+        deepseek: 'Choose the DeepSeek group and a default model, then confirm the import into DeepSeek Harness.',
+        kimi: 'Choose the Kimi group and a default model, then confirm the import into Kimi Code.',
+        minimax: 'Choose the MiniMax group and a default model, then confirm the import into MiniMax Code.',
+        zhipu: 'Choose the Zhipu GLM group and a default model, then confirm the import into ZCode.',
+        mimo: 'Choose the MiMo group and a default model, then confirm the import into OpenCode.',
         grok: 'Use a Grok group key. Open CC Switch and confirm the import into Grok Build.'
       },
       manualStart: 'Choose a protocol',

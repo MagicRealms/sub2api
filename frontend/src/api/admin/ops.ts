@@ -229,11 +229,29 @@ export interface OpsAccountStatsParams {
   group_id?: number
 }
 
-export interface OpsAccountStatsItem {
+export interface OpsAccountStatsItem extends OpsUsageMetrics {
   account_id: number
   account_name: string
   platform: string
   deleted: boolean
+}
+
+export interface OpsGroupStatsItem extends OpsUsageMetrics {
+  group_id: number
+  group_name: string
+  platform: string
+  deleted: boolean
+  fallback_account_count: number
+  models: (OpsUsageMetrics & { model: string })[]
+}
+
+export interface OpsGroupStatsResponse {
+  start_time: string
+  end_time: string
+  items: OpsGroupStatsItem[]
+}
+
+export interface OpsUsageMetrics {
   request_count: number
   total_prompt_tokens: number
   total_cache_read_tokens: number
@@ -1144,6 +1162,17 @@ export async function getAccountStats(
   return data
 }
 
+export async function getGroupStats(
+  params: OpsAccountStatsParams,
+  options: OpsRequestOptions = {}
+): Promise<OpsGroupStatsResponse> {
+  const { data } = await apiClient.get<OpsGroupStatsResponse>('/admin/ops/dashboard/group-stats', {
+    params,
+    signal: options.signal
+  })
+  return data
+}
+
 export async function getAccountRequests(
   accountId: number,
   params: OpsAccountStatsParams,
@@ -1401,6 +1430,7 @@ export const opsAPI = {
   getErrorTrend,
   getErrorDistribution,
   getAccountStats,
+  getGroupStats,
   getAccountRequests,
   getOpenAITokenStats,
   getConcurrencyStats,

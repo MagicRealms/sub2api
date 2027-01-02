@@ -30,6 +30,25 @@ func (h *OpsHandler) GetDashboardAccountStats(c *gin.Context) {
 	response.Success(c, data)
 }
 
+// GET /api/v1/admin/ops/dashboard/group-stats
+func (h *OpsHandler) GetDashboardGroupStats(c *gin.Context) {
+	if h.opsService == nil {
+		response.Error(c, http.StatusServiceUnavailable, "Ops service not available")
+		return
+	}
+	filter, err := parseOpsAccountStatsFilter(c)
+	if err != nil {
+		response.BadRequest(c, err.Error())
+		return
+	}
+	data, err := h.opsService.GetDashboardGroupStats(c.Request.Context(), filter)
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, data)
+}
+
 // GET /api/v1/admin/ops/dashboard/account-stats/:account_id/requests
 func (h *OpsHandler) GetDashboardAccountRequests(c *gin.Context) {
 	if h.opsService == nil {

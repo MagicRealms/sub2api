@@ -394,6 +394,12 @@ export default {
     ccSwitchNotInstalled:
       'CC-Switch 未安装或协议处理程序未注册。请先安装 CC-Switch 或手动复制 API 密钥。',
     ccsClientSelect: {
+      loadingModels: '正在读取分组模型…',
+      unknown: '未找到可导入的分组，请检查密钥分组或刷新后重试。',
+      compatible: '兼容导入',
+      model: '默认模型',
+      enterModel: '请输入此分组可用的对话模型 ID',
+      open: '导入到',
       title: '选择客户端',
       description: '请选择您要导入到 CC-Switch 的客户端类型：',
       transportTitle: '选择 Codex 传输方式',

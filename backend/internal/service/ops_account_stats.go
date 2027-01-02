@@ -7,12 +7,31 @@ import (
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
 )
 
-// Missing measurements must stay distinct from measured zeroes.
 type OpsAccountStatsItem struct {
-	AccountID              int64      `json:"account_id"`
-	AccountName            string     `json:"account_name"`
-	Platform               string     `json:"platform"`
-	Deleted                bool       `json:"deleted"`
+	AccountID   int64  `json:"account_id"`
+	AccountName string `json:"account_name"`
+	Platform    string `json:"platform"`
+	Deleted     bool   `json:"deleted"`
+	OpsUsageMetrics
+}
+
+type OpsGroupStatsItem struct {
+	GroupID              int64  `json:"group_id"`
+	GroupName            string `json:"group_name"`
+	Platform             string `json:"platform"`
+	Deleted              bool   `json:"deleted"`
+	FallbackAccountCount int64  `json:"fallback_account_count"`
+	OpsUsageMetrics
+	Models []OpsGroupModelStatsItem `json:"models"`
+}
+
+type OpsGroupModelStatsItem struct {
+	Model string `json:"model"`
+	OpsUsageMetrics
+}
+
+// OpsUsageMetrics keeps missing measurements distinct from measured zeroes.
+type OpsUsageMetrics struct {
 	RequestCount           int64      `json:"request_count"`
 	TotalPromptTokens      int64      `json:"total_prompt_tokens"`
 	TotalCacheReadTokens   int64      `json:"total_cache_read_tokens"`
@@ -31,6 +50,12 @@ type OpsAccountStatsResponse struct {
 	StartTime time.Time             `json:"start_time"`
 	EndTime   time.Time             `json:"end_time"`
 	Items     []OpsAccountStatsItem `json:"items"`
+}
+
+type OpsGroupStatsResponse struct {
+	StartTime time.Time           `json:"start_time"`
+	EndTime   time.Time           `json:"end_time"`
+	Items     []OpsGroupStatsItem `json:"items"`
 }
 
 // OpsAccountRequest contains only the fields needed to compare recent requests.
@@ -57,7 +82,7 @@ func (s *OpsService) accountStatsScope(ctx context.Context, filter *OpsDashboard
 		return nil, infraerrors.ServiceUnavailable("OPS_REPO_UNAVAILABLE", "Ops repository not available")
 	}
 	if filter == nil || filter.StartTime.IsZero() || filter.EndTime.IsZero() || filter.StartTime.After(filter.EndTime) || filter.EndTime.Sub(filter.StartTime) > 30*24*time.Hour {
-		return nil, infraerrors.BadRequest("OPS_TIME_RANGE_INVALID", "Invalid account statistics time range")
+		return nil, infraerrors.BadRequest("OPS_TIME_RANGE_INVALID", "Invalid statistics time range")
 	}
 	if filter.GroupID != nil && *filter.GroupID <= 0 {
 		return nil, infraerrors.BadRequest("OPS_GROUP_ID_INVALID", "group_id must be > 0")
@@ -90,4 +115,18 @@ func (s *OpsService) GetDashboardAccountStats(ctx context.Context, filter *OpsDa
 		return nil, err
 	}
 	return &OpsAccountStatsResponse{StartTime: scoped.StartTime, EndTime: scoped.EndTime, Items: items}, nil
+}
+
+func (s *OpsService) GetDashboardGroupStats(ctx context.Context, filter *OpsDashboardFilter) (*OpsGroupStatsResponse, error) {
+	scoped, err := s.accountStatsScope(ctx, filter)
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
+	defer cancel()
+	items, err := s.opsRepo.GetDashboardGroupStats(ctx, scoped)
+	if err != nil {
+		return nil, err
+	}
+	return &OpsGroupStatsResponse{StartTime: scoped.StartTime, EndTime: scoped.EndTime, Items: items}, nil
 }

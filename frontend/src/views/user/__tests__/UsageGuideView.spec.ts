@@ -69,6 +69,11 @@ describe('UsageGuideView', () => {
     ['claude', 'Anthropic', ''],
     ['gemini', 'Gemini', ''],
     ['grok', 'Grok', '/v1'],
+    ['deepseek', 'DeepSeek', '/v1'],
+    ['kimi', 'Kimi', '/v1'],
+    ['minimax', 'MiniMax', '/v1'],
+    ['zhipu', 'Zhipu GLM', '/v1'],
+    ['mimo', 'MiMo', '/v1'],
     ['chat', 'OpenAI 兼容分组', '/v1']
   ])('switches the instructions and copies only the manual endpoint for %s', async (id, group, suffix) => {
     const page = render()

@@ -15,13 +15,19 @@ var errOpenAIStrictPriorityChanged = fmt.Errorf("%w: account priority changed du
 // global switch, so disabling scoring cannot silently restore capacity spillover.
 func (s *OpenAIGatewayService) useOpenAIStrictPriority(ctx context.Context, groupID *int64, platform string, imageCapability OpenAIImagesCapability, useUpstreamTokenCost bool) bool {
 	if s == nil || groupID == nil || *groupID <= 0 ||
-		platform != PlatformOpenAI || imageCapability != "" || !useUpstreamTokenCost {
+		(platform != PlatformOpenAI && platform != PlatformDeepseek) || imageCapability != "" || !useUpstreamTokenCost {
 		return false
 	}
 	if _, suppressed := ctx.Value(openAIProfitControlSuppressCtxKey{}).(struct{}); suppressed {
 		return false
 	}
-	if override := s.openAIGroupStrictPriorityOverride(ctx, groupID); override != nil {
+	override, groupPlatform := s.openAIGroupStrictPriorityOverride(ctx, groupID)
+	// Legacy IDs and existing composite flags were configured only for OpenAI.
+	// DeepSeek tiers require an explicit opt-in on a dedicated DeepSeek group.
+	if platform == PlatformDeepseek {
+		return groupPlatform == PlatformDeepseek && override != nil && *override && !IsAccountFinalFallbackAttempt(ctx)
+	}
+	if override != nil {
 		return *override
 	}
 	if s.cfg == nil {

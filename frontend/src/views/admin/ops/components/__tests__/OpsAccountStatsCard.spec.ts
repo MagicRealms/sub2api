@@ -3,8 +3,8 @@ import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import OpsAccountStatsCard from '../OpsAccountStatsCard.vue'
 import OpsAccountBrandIcon from '../OpsAccountBrandIcon.vue'
 
-const { getStats, getRequests } = vi.hoisted(() => ({ getStats: vi.fn(), getRequests: vi.fn() }))
-vi.mock('@/api/admin/ops', () => ({ opsAPI: { getAccountStats: getStats, getAccountRequests: getRequests } }))
+const { getGroups, getStats, getRequests } = vi.hoisted(() => ({ getGroups: vi.fn(), getStats: vi.fn(), getRequests: vi.fn() }))
+vi.mock('@/api/admin/ops', () => ({ opsAPI: { getGroupStats: getGroups, getAccountStats: getStats, getAccountRequests: getRequests } }))
 vi.mock('vue-i18n', async original => ({
   ...await original<typeof import('vue-i18n')>(),
   useI18n: () => ({ t: (key: string) => key, locale: { value: 'en' } })
@@ -174,4 +174,36 @@ describe('Ops account metrics', () => {
     await flushPromises()
     expect(w.text()).toContain('Alpha')
   })
+})
+
+it('drills down by requested model in the same group snapshot without account requests', async () => {
+  getGroups.mockResolvedValue({ start_time: start, end_time: end, items: [
+    { ...row, group_id: 9, group_name: 'Premium', models: [
+      { ...row, model: 'deepseek-v4', cache_hit_rate: 75.5 },
+      { ...row, model: 'deepseek-flash', request_count: 1, avg_tokens_per_sec: null }
+    ] },
+    { ...row, group_id: 10, group_name: 'Idle', request_count: 0, models: [] }
+  ] })
+  const w = mount(OpsAccountStatsCard, {
+    props: { byGroup: true, groupId: 9, platform: 'deepseek', timeRange: '6h' },
+    global: { stubs: { Select: true, Icon: true } }
+  })
+  await flushPromises()
+  expect(getGroups).toHaveBeenCalledWith({ group_id: 9, platform: 'deepseek', time_range: '6h' }, expect.anything())
+  await w.get('[data-testid="group-stat-10"] button').trigger('click')
+  expect(w.text()).toContain('accountStats.noRequests')
+  await w.get('input').setValue('flash')
+  expect(w.text()).not.toContain('Idle')
+  const button = w.get('[data-testid="group-stat-9"] button')
+  await button.trigger('click')
+  const models = w.findAll('[data-testid="group-model-stat"]')
+  expect(models).toHaveLength(2)
+  expect(models[0].text()).toContain('75.5%')
+  expect(models[1].text()).toContain('deepseek-flash')
+  expect(models[1].text()).toContain('—')
+  await button.trigger('click')
+  expect(w.find('[data-testid="group-model-stat"]').exists()).toBe(false)
+  expect(getGroups).toHaveBeenCalledTimes(1)
+  expect(getStats).not.toHaveBeenCalled()
+  expect(getRequests).not.toHaveBeenCalled()
 })

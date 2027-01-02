@@ -1938,7 +1938,7 @@
         <div
           v-if="
             !authStore.isSimpleMode &&
-            ['openai', 'composite'].includes(createForm.platform)
+            ['openai', 'deepseek', 'composite'].includes(createForm.platform)
           "
           class="border-t border-gray-200 dark:border-dark-400 pt-4 mt-4"
         >
@@ -1957,7 +1957,7 @@
                 }}
               </p>
               <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
-                {{ t("admin.groups.strictPriority.hint") }}
+                {{ t(createForm.platform === 'deepseek' ? 'admin.groups.strictPriority.deepseekHint' : 'admin.groups.strictPriority.hint') }}
               </p>
             </div>
             <Toggle
@@ -1966,7 +1966,7 @@
               @update:model-value="value => { if (value) createForm.balanced_scheduling_enabled = false }"
             />
           </div>
-          <div class="mt-4 flex items-start justify-between gap-4">
+          <div v-if="createForm.platform !== 'deepseek'" class="mt-4 flex items-start justify-between gap-4">
             <div>
               <label class="text-sm font-medium text-gray-700 dark:text-gray-300">
                 {{ t("admin.groups.balancedScheduling.title") }}
@@ -3685,7 +3685,7 @@
         <div
           v-if="
             !authStore.isSimpleMode &&
-            ['openai', 'composite'].includes(editForm.platform)
+            ['openai', 'deepseek', 'composite'].includes(editForm.platform)
           "
           class="border-t border-gray-200 dark:border-dark-400 pt-4 mt-4"
         >
@@ -3704,7 +3704,7 @@
                 }}
               </p>
               <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
-                {{ t("admin.groups.strictPriority.hint") }}
+                {{ t(editForm.platform === 'deepseek' ? 'admin.groups.strictPriority.deepseekHint' : 'admin.groups.strictPriority.hint') }}
               </p>
             </div>
             <Toggle
@@ -3713,7 +3713,7 @@
               @update:model-value="value => { if (value) editForm.balanced_scheduling_enabled = false }"
             />
           </div>
-          <div class="mt-4 flex items-start justify-between gap-4">
+          <div v-if="editForm.platform !== 'deepseek'" class="mt-4 flex items-start justify-between gap-4">
             <div>
               <label class="text-sm font-medium text-gray-700 dark:text-gray-300">
                 {{ t("admin.groups.balancedScheduling.title") }}

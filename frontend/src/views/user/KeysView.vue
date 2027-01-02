@@ -1064,43 +1064,8 @@
       @close="closeUseKeyModal"
     />
 
-    <!-- CC Switch import options -->
-    <BaseDialog
-      :show="pendingCcsRow !== null"
-      :title="t(selectingCodexTransport ? 'keys.ccsClientSelect.transportTitle' : 'keys.ccsClientSelect.title')"
-      width="narrow"
-      @close="closeCcsClientSelect"
-    >
-      <div class="space-y-4">
-        <p v-if="!selectingCodexTransport" class="text-sm text-gray-600 dark:text-gray-400">
-          {{ t('keys.ccsClientSelect.description') }}
-        </p>
-        <div class="grid grid-cols-2 gap-3">
-          <button
-            v-for="option in ccsClientOptions"
-            :key="option.clientType"
-            type="button"
-            @click="handleCcsClientSelect(option.clientType)"
-            class="flex flex-col items-center gap-2 p-4 rounded-xl border-2 border-gray-200 dark:border-dark-600 hover:border-primary-500 dark:hover:border-primary-500 hover:bg-primary-50 dark:hover:bg-primary-900/20 transition-all"
-          >
-            <Icon :name="option.icon" size="xl" class="text-gray-600 dark:text-gray-400" />
-            <span class="font-medium text-gray-900 dark:text-white">{{
-              t(`keys.ccsClientSelect.${option.label}`)
-            }}</span>
-            <span class="text-xs text-gray-500 dark:text-gray-400">{{
-              t(`keys.ccsClientSelect.${option.label}Desc`)
-            }}</span>
-          </button>
-        </div>
-      </div>
-      <template #footer>
-        <div class="flex justify-end">
-          <button @click="closeCcsClientSelect" class="btn btn-secondary">
-            {{ t('common.cancel') }}
-          </button>
-        </div>
-      </template>
-    </BaseDialog>
+    <CcSwitchImportDialog v-if="pendingCcsRow && ccsGroups.length" :key="pendingCcsRow.id"
+      :groups="ccsGroups" :api-key="pendingCcsRow.key" @close="pendingCcsRow = null" @select="executeCcsImport" />
 
     <KeyGroupDialog
       v-model="routeDraft"
@@ -1154,11 +1119,12 @@ import Icon from '@/components/icons/Icon.vue'
 	import UseKeyModal from '@/components/keys/UseKeyModal.vue'
 	import EndpointPopover from '@/components/keys/EndpointPopover.vue'
 	import OrderedGroupSelector from '@/components/keys/OrderedGroupSelector.vue'
-	import type { ApiKey, Group, PublicSettings, UpdateApiKeyRequest } from '@/types'
+	import type { ApiKey, Group, GroupPlatform, PublicSettings, UpdateApiKeyRequest } from '@/types'
 import type { Column } from '@/components/common/types'
 import type { BatchApiKeyUsageStats } from '@/api/usage'
 import { formatDateTime } from '@/utils/format'
 import KeyCredential from '@/components/keys/KeyCredential.vue'
+import CcSwitchImportDialog from '@/components/keys/CcSwitchImportDialog.vue'
 import RotateKeyDialog from '@/components/keys/RotateKeyDialog.vue'
 import ccSwitchIcon from '@/assets/icons/cc-switch.png'
 import PlatformIcon from '@/components/common/PlatformIcon.vue'
@@ -1167,6 +1133,8 @@ import { KEY_GROUP_PROVIDERS, KEY_GROUP_PROVIDER_ICONS, getKeyGroupProvider, typ
 import { MAX_KEY_GROUPS, keyGroupRateLabel, sortKeyGroupOptions, type OrderedGroupOption } from '@/utils/orderedKeyGroups'
 import {
   CC_SWITCH_USAGE_SCRIPT,
+  ccSwitchClients,
+  ccSwitchNeedsModel,
   buildCcSwitchImportDeeplink,
   type CcSwitchClientType
 } from '@/utils/ccswitchImport'
@@ -1362,28 +1330,6 @@ const showResetRateLimitDialog = ref(false)
 const showUseKeyModal = ref(false)
 const showColumnDropdown = ref(false)
 const pendingCcsRow = ref<ApiKey | null>(null)
-const selectingCodexTransport = computed(() => pendingCcsRow.value?.group?.platform === 'openai')
-const ccsClientOptions = computed(() => {
-  if (selectingCodexTransport.value) {
-    return [
-      { clientType: 'codex-http', icon: 'terminal', label: 'codexHttp' },
-      { clientType: 'codex-websocket', icon: 'terminal', label: 'codexWebSocket' }
-    ] as const
-  }
-  if (pendingCcsRow.value?.group?.platform === 'composite') {
-    // Composite Responses WebSocket only reaches OpenAI/Grok targets, so Codex
-    // is imported over HTTP (same as the composite Codex config in UseKeyModal).
-    return [
-      { clientType: 'claude', icon: 'terminal', label: 'claudeCode' },
-      { clientType: 'codex-http', icon: 'terminal', label: 'codexHttp' },
-      { clientType: 'gemini', icon: 'sparkles', label: 'geminiCli' }
-    ] as const
-  }
-  return [
-    { clientType: 'claude', icon: 'terminal', label: 'claudeCode' },
-    { clientType: 'gemini', icon: 'sparkles', label: 'geminiCli' }
-  ] as const
-})
 const selectedKey = ref<ApiKey | null>(null)
 const pendingStatus = reactive(new Set<number>())
 const rotateTarget = ref<Pick<ApiKey, 'id' | 'name' | 'key'> | null>(null)
@@ -2041,57 +1987,52 @@ const resetRateLimitUsage = async () => {
   }
 }
 
-const importToCcswitch = (row: ApiKey) => {
-  const platform = row.group?.platform || 'anthropic'
+const ccsGroups = computed(() => {
+  const row = pendingCcsRow.value
+  if (!row) return []
+  const ids = keyRouteIDs(row)
+  if (!ids.length && row.group) ids.push(row.group.id)
+  return ids.flatMap(id => {
+    const group = keyRouteGroup(row, id)
+    return group && group.status !== 'inactive' ? [group] : []
+  })
+})
 
-  if (platform === 'antigravity' || platform === 'openai' || platform === 'composite') {
-    pendingCcsRow.value = row
+const importToCcswitch = (row: ApiKey) => {
+  pendingCcsRow.value = row
+  const group = ccsGroups.value[0]
+  if (!group) {
+    pendingCcsRow.value = null
+    appStore.showError(t('keys.ccsClientSelect.unknown'))
     return
   }
-
-  executeCcsImport(row, platform === 'gemini' ? 'gemini' : 'claude')
-}
-
-const executeCcsImport = (row: ApiKey, clientType: CcSwitchClientType) => {
-  const baseUrl = publicSettings.value?.api_base_url || window.location.origin
-  const platform = row.group?.platform || 'anthropic'
-
-  const usageScript = CC_SWITCH_USAGE_SCRIPT
-  const providerName = publicSettings.value?.site_name?.trim() || appStore.siteName || ''
-  const deeplink = buildCcSwitchImportDeeplink({
-    baseUrl,
-    platform,
-    clientType,
-    providerName,
-    apiKey: row.key,
-    defaultModel: linkSettings.value.links.find(l => l.group_id === row.group_id)?.catalog_models.find(model => !model.includes('*'))
-      ?? (linkSettings.value.links.some(l => l.luna_group_id === row.group_id) ? 'gpt-6-luna' : undefined),
-    usageScript
-  })
-
-  try {
-    window.open(deeplink, '_self')
-
-    // Check if the protocol handler worked by detecting if we're still focused
-    setTimeout(() => {
-      if (document.hasFocus()) {
-        // Still focused means the protocol handler likely failed
-        appStore.showError(t('keys.ccSwitchNotInstalled'))
-      }
-    }, 100)
-  } catch (error) {
-    appStore.showError(t('keys.ccSwitchNotInstalled'))
+  const options = ccSwitchClients(group.platform)
+  if (ccsGroups.value.length === 1 && options.length === 1 && !ccSwitchNeedsModel(options[0])) {
+    executeCcsImport(group.id, group.platform, options[0])
   }
 }
 
-const handleCcsClientSelect = (clientType: CcSwitchClientType) => {
+const executeCcsImport = (id: number, platform: GroupPlatform, clientType: CcSwitchClientType, model?: string) => {
   const row = pendingCcsRow.value
-  closeCcsClientSelect()
-  if (row) executeCcsImport(row, clientType)
-}
-
-const closeCcsClientSelect = () => {
-  pendingCcsRow.value = null
+  if (!row || !ccsGroups.value.some(group => group.id === id && (group.platform === platform || group.platform === 'composite'))) return
+  const linkedModel = platform === 'openai'
+    ? linkSettings.value.links.find(link => link.group_id === id)?.catalog_models.find(name => !name.includes('*'))
+      ?? (linkSettings.value.links.some(link => link.luna_group_id === id) ? 'gpt-6-luna' : undefined)
+    : undefined
+  try {
+    const deeplink = buildCcSwitchImportDeeplink({
+      baseUrl: publicSettings.value?.api_base_url || window.location.origin,
+      platform, clientType,
+      providerName: publicSettings.value?.site_name?.trim() || appStore.siteName || '',
+      apiKey: row.key,
+      defaultModel: model || linkedModel,
+      usageScript: CC_SWITCH_USAGE_SCRIPT
+    })
+    pendingCcsRow.value = null
+    window.open(deeplink, '_self')
+  } catch {
+    appStore.showError(t('keys.ccSwitchNotInstalled'))
+  }
 }
 
 function formatResetTime(resetAt: string | null): string {

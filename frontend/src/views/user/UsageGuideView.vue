@@ -171,6 +171,11 @@ const clients = computed(() => [
   { id: 'claude', label: 'Claude Code', model: 'claude', protocol: 'Messages', group: 'Anthropic', v1: false },
   { id: 'gemini', label: 'Gemini CLI', model: 'gemini', protocol: 'GenerateContent', group: 'Gemini', v1: false },
   { id: 'grok', label: 'Grok Build', model: 'grok', protocol: 'Chat Completions', group: 'Grok', v1: true },
+  { id: 'deepseek', label: 'DeepSeek Harness', model: 'deepseek', protocol: 'Chat Completions', group: 'DeepSeek', v1: true },
+  { id: 'kimi', label: 'Kimi Code', model: 'kimi', protocol: 'Chat Completions', group: 'Kimi', v1: true },
+  { id: 'minimax', label: 'MiniMax Code', model: 'minimax', protocol: 'Chat Completions', group: 'MiniMax', v1: true },
+  { id: 'zhipu', label: 'ZCode', model: 'glm', protocol: 'Chat Completions', group: 'Zhipu GLM', v1: true },
+  { id: 'mimo', label: 'OpenCode', model: 'mimo', protocol: 'Chat Completions', group: 'MiMo', v1: true },
   { id: 'chat', label: t('usageGuide.cc.other'), model: '', protocol: 'Chat Completions', group: t('usageGuide.cc.compatible'), v1: true }
 ])
 const selected = ref('codex')
@@ -430,8 +435,6 @@ details p { padding-bottom: 15px; }
   .clients button:nth-child(-n+4) { min-height: 46px; }
   .clients { grid-template-columns: repeat(2, minmax(0, 1fr)); padding-block: 12px; }
   .clients button { flex-direction: row; justify-content: flex-start; text-align: left; gap: 7px; }
-  .clients button:last-child { grid-column: span 2; }
-  .clients button:last-child span:first-of-type { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; }
   .clients strong { font-size: 13px; }
   .clients button > svg { width: 21px; height: 21px; flex: none; }
   .steps li { padding-left: 35px; }
@@ -450,10 +453,9 @@ details p { padding-bottom: 15px; }
   .clients button { padding: 12px 8px; }
   .clients button > svg { width: 18px; height: 18px; }
   .clients small { display: none; }
-  .clients strong { font-size: 12px; }
+  .clients strong { font-size: 12px; overflow-wrap: anywhere; }
   .chosen { display: none; }
   .clients button[aria-pressed="true"] { box-shadow: inset 0 0 0 1px var(--highlight); }
-  .clients button:last-child { justify-content: center; }
   .shortcuts, .shortcuts .control { flex: 1; }
   .shortcuts .control { font-size: 12px; padding-inline: 5px; }
   .flow { padding-inline: 6px; gap: 3px; }

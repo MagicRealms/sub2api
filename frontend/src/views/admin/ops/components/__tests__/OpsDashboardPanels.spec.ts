@@ -35,7 +35,8 @@ describe('Ops dashboard dialog shortcuts', () => {
       'admin.ops.alertEvents.title',
       'admin.ops.systemLogs.title',
       'admin.ops.openaiTokenStats.title',
-      'admin.ops.accountStats.title'
+      'admin.ops.accountStats.title',
+      'admin.ops.groupStats.title'
     ])
   })
 
@@ -43,6 +44,7 @@ describe('Ops dashboard dialog shortcuts', () => {
     ['alerts', 'alertEvents', 'OpsAlertEventsCard', { groupId: 17 }],
     ['logs', 'systemLogs', 'OpsSystemLogTable', { groupId: 17, platformFilter: 'openai', refreshToken: 3 }],
     ['accounts', 'accountStats', 'OpsAccountStatsCard', { groupId: 17, platform: 'openai', timeRange: '6h' }],
+    ['groups', 'groupStats', 'OpsAccountStatsCard', { byGroup: true, groupId: 17, platform: 'openai', timeRange: '6h' }],
     ['tokens', 'openaiTokenStats', 'OpsOpenAITokenStatsCard', { groupIdFilter: 17, platformFilter: 'openai' }]
   ] as const)('mounts only the selected %s panel with dashboard filters until Escape', async (id, label, name, props) => {
     const wrapper = mountPanels()

@@ -389,6 +389,12 @@ export default {
     ipRestrictionEnabled: 'IP restriction enabled',
     ccSwitchNotInstalled: 'CC-Switch is not installed or the protocol handler is not registered. Please install CC-Switch first or manually copy the API key.',
     ccsClientSelect: {
+      loadingModels: 'Loading models…',
+      unknown: 'No compatible group found. Check the key groups or refresh and try again.',
+      compatible: 'Compatible client',
+      model: 'Default model',
+      enterModel: 'Enter a chat model ID available to this group',
+      open: 'Import to',
       title: 'Select Client',
       description: 'Please select the client type to import to CC-Switch:',
       transportTitle: 'Select Codex Transport',

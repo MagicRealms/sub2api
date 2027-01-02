@@ -5,10 +5,45 @@ import { buildCodexApiKeyAuthConfig } from '@/utils/codexAuthConfig'
 export const OPENAI_CC_SWITCH_CODEX_MODEL = 'gpt-6.1-sol'
 export const GROK_CC_SWITCH_MODEL = 'grok-4.5'
 
-export type CcSwitchClientType = 'claude' | 'gemini' | 'codex-http' | 'codex-websocket'
+export const ccSwitchClientNames = {
+  claude: 'Claude Code', gemini: 'Gemini CLI', 'codex-http': 'Codex (HTTP)', 'codex-websocket': 'Codex (WebSocket)',
+  agy: 'Antigravity', grokbuild: 'Grok Build', dsh: 'DeepSeek Harness', kimi: 'Kimi Code',
+  mcode: 'MiniMax Code', zcode: 'ZCode', opencode: 'OpenCode'
+} as const
+export type CcSwitchClientType = keyof typeof ccSwitchClientNames
+
+// App IDs belong to CC Switch. The gateway protocol alone does not identify
+// the destination (several native apps speak Chat Completions).
+export function ccSwitchClients(platform?: GroupPlatform | null): CcSwitchClientType[] {
+  switch (platform) {
+    case 'openai': return ['codex-http', 'codex-websocket']
+    case 'anthropic': return ['claude']
+    case 'gemini': return ['gemini']
+    case 'antigravity': return ['agy', 'gemini', 'claude']
+    case 'grok': return ['grokbuild']
+    case 'deepseek': return ['dsh']
+    case 'kimi': return ['kimi']
+    case 'minimax': return ['mcode']
+    case 'zhipu': return ['zcode']
+    case 'composite': return ['codex-http', 'claude', 'gemini']
+    default: {
+      const gateway = getPlatformSpec(platform)?.gateway
+      return gateway === 'openai' || gateway === 'anthropic' ? ['opencode'] : []
+    }
+  }
+}
+
+export function ccSwitchNeedsModel(client: string): boolean {
+  return ['dsh', 'kimi', 'mcode', 'zcode', 'opencode'].includes(client)
+}
+
+export function isConcreteCcSwitchModel(model: string): boolean {
+  return model.length > 0 && model.length <= 256 && !/[\s*?]/.test(model) && !/[\p{Cc}]/u.test(model)
+}
 
 export interface CcSwitchImportConfig {
   app: string
+  apiFormat?: 'openai_chat' | 'gemini_native' | 'anthropic'
   endpoint: string
   model?: string
 }
@@ -62,68 +97,38 @@ export function resolveCcSwitchImportConfig(
   clientType: CcSwitchClientType,
   baseUrl: string
 ): CcSwitchImportConfig {
-  switch (platform || 'anthropic') {
-    case 'antigravity':
-      return {
-        app: clientType === 'gemini' ? 'gemini' : 'claude',
-        endpoint: `${baseUrl.replace(/\/+$/, '')}/antigravity`
-      }
-    case 'openai':
-      return {
-        app: 'codex',
-        // CC Switch's Codex provider appends the OpenAI-compatible path itself.
-        // Passing /v1 here can make the client request /v1/v1/....
-        endpoint: withoutTrailingSlashes(baseUrl),
-        model: OPENAI_CC_SWITCH_CODEX_MODEL
-      }
-    case 'composite':
-      // Composite keys serve /v1/messages, /v1/responses and /v1beta, so the
-      // client chosen in the import dialog decides the CC Switch app.
-      if (clientType === 'gemini') {
-        return {
-          app: 'gemini',
-          endpoint: baseUrl
-        }
-      }
-      if (clientType === 'codex-http' || clientType === 'codex-websocket') {
-        return {
-          app: 'codex',
-          endpoint: withoutTrailingSlashes(baseUrl),
-          model: OPENAI_CC_SWITCH_CODEX_MODEL
-        }
-      }
-      return {
-        app: 'claude',
-        endpoint: baseUrl
-      }
-    case 'gemini':
-      return {
-        app: 'gemini',
-        endpoint: baseUrl
-      }
-    case 'grok':
-      return {
-        app: 'grokbuild',
-        endpoint: withV1Endpoint(baseUrl),
-        model: GROK_CC_SWITCH_MODEL
-      }
-    default:
-      return {
-        app: 'claude',
-        endpoint: baseUrl
-      }
+  const clients = ccSwitchClients(platform)
+  const client = clients.length === 1 ? clients[0] : platform === 'openai' && clientType !== 'codex-websocket' ? 'codex-http' : clientType
+  if (!clients.includes(client) && !(platform === 'composite' && client === 'codex-websocket')) {
+    throw new Error('Unsupported CC Switch destination')
   }
+  const root = withoutTrailingSlashes(baseUrl).replace(/\/v1$/, '')
+  if (platform === 'antigravity') {
+    return { app: client, endpoint: root + '/antigravity', apiFormat: client === 'claude' ? 'anthropic' : 'gemini_native' }
+  }
+  if (client === 'codex-http' || client === 'codex-websocket') {
+    return { app: 'codex', endpoint: withoutTrailingSlashes(baseUrl), model: OPENAI_CC_SWITCH_CODEX_MODEL }
+  }
+  if (client === 'grokbuild') {
+    return { app: 'grokbuild', endpoint: withV1Endpoint(baseUrl), model: GROK_CC_SWITCH_MODEL }
+  }
+  if (client === 'claude' || client === 'gemini') return { app: client, endpoint: root }
+  const messages = getPlatformSpec(platform)?.gateway === 'anthropic'
+  return { app: client, endpoint: messages ? root : withV1Endpoint(baseUrl), apiFormat: messages ? 'anthropic' : 'openai_chat' }
 }
 
 export function buildCcSwitchImportDeeplink(input: CcSwitchImportDeeplinkInput): string {
   const config = resolveCcSwitchImportConfig(input.platform, input.clientType, input.baseUrl)
-  if (config.app === 'codex' && input.platform === 'openai' && input.defaultModel) config.model = input.defaultModel
-  // Composite keys follow the selected client. Never include the key's
-  // private label, group name or credentials in a provider's display name.
+  const model = input.defaultModel?.trim() || ''
+  if (ccSwitchNeedsModel(config.app)) {
+    if (!isConcreteCcSwitchModel(model)) throw new Error('Select a model for CC Switch')
+    config.model = model
+  } else if (config.model && isConcreteCcSwitchModel(model)) {
+    config.model = model
+  }
+  // Never include private key labels or group names in the provider display name.
   const clientBrand = config.app === 'codex' ? 'OpenAI' : config.app === 'gemini' ? 'Gemini' : 'Anthropic'
-  const brand = input.platform === 'composite'
-    ? clientBrand
-    : getPlatformSpec(input.platform)?.display_name || clientBrand
+  const brand = getPlatformSpec(input.platform)?.display_name || clientBrand
   const site = input.providerName.trim()
   const name = site && !/^sub2api$/i.test(site) && site.toLowerCase() !== brand.toLowerCase()
     ? `${site} · ${brand}`
@@ -145,6 +150,7 @@ export function buildCcSwitchImportDeeplink(input: CcSwitchImportDeeplinkInput):
   // PNG, independent of any API endpoint chosen in the connection dialog.
   entries.push(['iconUrl', 'https://codex.magicrealms.top/sunworld-email-avatar.png'])
 
+  if (config.apiFormat) entries.push(['apiFormat', config.apiFormat])
   if (config.model) {
     entries.splice(2, 0, ['model', config.model])
   }

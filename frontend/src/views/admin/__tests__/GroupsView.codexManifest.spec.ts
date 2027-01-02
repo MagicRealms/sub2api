@@ -335,6 +335,27 @@ describe("GroupsView Codex manifest binding", () => {
     wrapper.unmount();
   });
 
+  it("saves strict failover for DeepSeek without enabling OpenAI balanced scheduling", async () => {
+    listGroups.mockResolvedValueOnce({
+      items: [{ ...sourceGroup, platform: "deepseek", strict_priority_enabled: false }],
+      total: 1, page: 1, page_size: 20, pages: 1,
+    });
+    const wrapper = mountView();
+    await flushPromises();
+    await wrapper.findAll("button").find((b) => b.text().includes("common.edit"))!.trigger("click");
+    await flushPromises();
+    expect(wrapper.find('[aria-label="admin.groups.balancedScheduling.title"]').exists()).toBe(false);
+    const strict = wrapper.get('[aria-label="admin.groups.strictPriority.title"]');
+    expect(strict.attributes("aria-checked")).toBe("false");
+    await strict.trigger("click");
+    await wrapper.get("#edit-group-form").trigger("submit");
+    await flushPromises();
+    expect(updateGroup).toHaveBeenCalledWith(sourceGroup.id, expect.objectContaining({
+      strict_priority_enabled: true,
+    }));
+    wrapper.unmount();
+  });
+
   it("switches from strict priority to balanced scheduling and saves both flags", async () => {
     const wrapper = mountView();
     await flushPromises();

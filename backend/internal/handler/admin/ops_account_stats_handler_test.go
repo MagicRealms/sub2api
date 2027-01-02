@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 )
@@ -31,4 +32,13 @@ func TestParseOpsAccountStatsFilter(t *testing.T) {
 		_, err = parseOpsAccountStatsFilter(c)
 		require.Error(t, err, raw)
 	}
+}
+
+func TestOpsGroupStatsRejectsInvalidScope(t *testing.T) {
+	recorder := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(recorder)
+	c.Request = httptest.NewRequest(http.MethodGet, "/ops/dashboard/group-stats?group_id=-3", nil)
+	h := &OpsHandler{opsService: &service.OpsService{}}
+	h.GetDashboardGroupStats(c)
+	require.Equal(t, http.StatusBadRequest, recorder.Code)
 }

@@ -162,6 +162,19 @@ export default {
         '30d': '近30天',
         custom: '自定义'
       },
+      groupStats: {
+        title: '分组统计',
+        search: '搜索分组、ID 或模型',
+        group: '分组',
+        active: '有请求 {active} / {total} 个分组',
+        expand: '点分组查看模型明细',
+        hint: '按请求发生时的分组和请求模型统计。排除内置探针和空白失败记录。',
+        empty: '没有符合条件的分组',
+        error: '加载分组统计失败，请稍后刷新。',
+        ungrouped: '未分组',
+        unknownModel: '未记录模型',
+        fallback: '保底账号 {count}'
+      },
       accountStats: {
         title: '账号统计',
         search: '搜索账号名称或 ID',
@@ -194,7 +207,8 @@ export default {
         detailError: '暂时无法加载请求明细，请刷新后重试。',
         metrics: '统计口径',
         expand: '点账号查看明细',
-        hint: '统计实际承接请求的账号，排除内置探针和空白失败记录。缓存命中率为缓存读取量占总输入 Token 的比例，总输入包含缓存读写。TPS 用有输出且耗时有效的请求计算，总输出 Token 除以总耗时（秒），包含首字等待。首字延迟只统计有记录的请求，P95 表示 95% 的样本不超过该值。无样本显示「—」。',
+        hint: '统计实际承接请求的账号，排除内置探针和空白失败记录。',
+        calculations: '缓存命中率为缓存读取量占总输入 Token 的比例，总输入包含缓存读写。TPS 用有输出且耗时有效的请求计算，总输出 Token 除以总耗时（秒），包含首字等待。首字延迟只统计有记录的请求，P95 表示 95% 的样本不超过该值。无样本显示「—」。',
         empty: '没有符合条件的账号',
         error: '加载账号统计失败，请稍后刷新。'
       },
@@ -803,8 +817,8 @@ export default {
         dashboardCards: '仪表盘卡片',
         displayAlertEvents: '展示告警事件',
         displayAlertEventsHint: '在运维监控标题旁显示告警事件按钮，默认开启。',
-        displayOpenAITokenStats: '展示请求统计和账号统计',
-        displayOpenAITokenStatsHint: '在运维监控标题旁显示请求统计和账号统计按钮，支持按平台和分组筛选，默认关闭。',
+        displayOpenAITokenStats: '展示请求统计、账号统计和分组统计',
+        displayOpenAITokenStatsHint: '在运维监控标题旁显示请求统计、账号统计和分组统计按钮，支持按平台和分组筛选，默认关闭。',
         autoRefreshCountdown: '自动刷新：{seconds}s',
         validation: {
           title: '请先修正以下问题',

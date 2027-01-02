@@ -21,6 +21,11 @@ export default {
         codex: '选「Codex CLI (HTTP)」，允许打开 CC Switch 并确认导入。',
         claude: '允许打开 CC Switch。如果出现客户端选择框，选「Claude Code」。',
         gemini: '允许打开 CC Switch。如果出现客户端选择框，选「Gemini CLI」。',
+        deepseek: '选择 DeepSeek 分组和默认模型，确认导入到 DeepSeek Harness。',
+        kimi: '选择 Kimi 分组和默认模型，确认导入到 Kimi Code。',
+        minimax: '选择 MiniMax 分组和默认模型，确认导入到 MiniMax Code。',
+        zhipu: '选择 智谱 GLM 分组和默认模型，确认导入到 ZCode。',
+        mimo: '选择 MiMo 分组和默认模型，确认导入到 OpenCode。',
         grok: '使用 Grok 分组密钥，允许打开 CC Switch 并确认导入到 Grok Build。'
       },
       manualStart: '选择接口类型',

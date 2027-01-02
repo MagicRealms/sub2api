@@ -95,6 +95,50 @@ func TestOpsAccountStatsScopeAndMeasurements(t *testing.T) {
 	require.Zero(t, *scoped[active.ID].CacheHitRate)
 
 	exec("UPDATE usage_logs SET requested_model='requested', stream=true, actual_cost=0.023016, rate_multiplier=0.1341 WHERE account_id=$1 AND output_tokens=300", active.ID)
+	groups := func(platform string, id *int64) map[int64]service.OpsGroupStatsItem {
+		t.Helper()
+		rows, err := repo.GetDashboardGroupStats(ctx, &service.OpsDashboardFilter{StartTime: start, EndTime: end, Platform: platform, GroupID: id})
+		require.NoError(t, err)
+		result := map[int64]service.OpsGroupStatsItem{}
+		for _, row := range rows {
+			require.NotContains(t, result, row.GroupID)
+			result[row.GroupID] = row
+		}
+		return result
+	}
+	exec(`UPDATE accounts SET extra=jsonb_build_object('account_final_fallback_enabled',true,'account_final_fallback_group_ids',jsonb_build_array($2::bigint)) WHERE id=$1`, idle.ID, group.ID)
+	for _, rows := range []map[int64]service.OpsGroupStatsItem{groups("", nil), groups(" OpenAI ", &group.ID)} {
+		require.NotContains(t, rows, other.ID)
+		g := rows[group.ID]
+		require.Equal(t, group.Name, g.GroupName)
+		require.EqualValues(t, 1, g.FallbackAccountCount)
+		require.EqualValues(t, 4, g.RequestCount)
+		require.EqualValues(t, 424, g.TotalOutputTokens)
+		require.EqualValues(t, 1100, g.TotalPromptTokens)
+		require.EqualValues(t, 2, g.RequestsWithFirstToken)
+		require.Equal(t, 250.0, *g.MedianFirstTokenMs)
+		require.InDelta(t, 385.0, *g.P95FirstTokenMs, 0.01)
+		require.InDelta(t, 19000.0/1100, *g.CacheHitRate, 1e-6)
+		require.Equal(t, 40.0, *g.AvgTokensPerSec)
+		require.Len(t, g.Models, 2)
+		require.Equal(t, "demo", g.Models[0].Model)
+		require.EqualValues(t, 3, g.Models[0].RequestCount)
+		require.EqualValues(t, 124, g.Models[0].TotalOutputTokens)
+		require.Equal(t, 100.0, *g.Models[0].MedianFirstTokenMs)
+		require.Equal(t, "requested", g.Models[1].Model)
+		require.Equal(t, 400.0, *g.Models[1].P95FirstTokenMs)
+	}
+	require.Empty(t, groups("anthropic", &group.ID))
+	require.Equal(t, scoped[active.ID].OpsUsageMetrics, groups("", &other.ID)[other.ID].OpsUsageMetrics)
+	exec("UPDATE groups SET exclude_from_ops=false WHERE id=$1", other.ID)
+	empty, err := repo.GetDashboardGroupStats(ctx, &service.OpsDashboardFilter{StartTime: end.Add(time.Hour), EndTime: end.Add(2 * time.Hour), GroupID: &other.ID})
+	require.NoError(t, err)
+	require.Len(t, empty, 1)
+	require.Zero(t, empty[0].RequestCount)
+	require.NotNil(t, empty[0].Models)
+	require.Empty(t, empty[0].Models)
+	require.Nil(t, empty[0].CacheHitRate)
+	exec("UPDATE groups SET exclude_from_ops=true WHERE id=$1", other.ID)
 	recent := func(platform string, id *int64) []service.OpsAccountRequest {
 		t.Helper()
 		items, err := repo.GetDashboardAccountRequests(ctx, &service.OpsDashboardFilter{StartTime: start, EndTime: end, GroupID: id, Platform: platform}, active.ID)

@@ -979,6 +979,7 @@ export default {
         hint: 'Prefer fewer active requests, shorter queues and more remaining quota. Rotate ties and switch on overload. Later requests can retry models during a capacity cooldown. Required context bindings, quota and concurrency limits still apply.'
       },
       strictPriority: {
+        deepseekHint: 'Applies to DeepSeek text requests in this group. Lower priority numbers go first. Accounts in a tier share the load. A full primary queues requests. Backups are tried when the higher tier is unavailable.',
         title: 'Strict primary and backup priority',
         enabled: 'Enabled — use accounts by priority tier; try backups only when higher-priority accounts are unavailable',
         disabled: 'Disabled — choose accounts by scheduler score and load',

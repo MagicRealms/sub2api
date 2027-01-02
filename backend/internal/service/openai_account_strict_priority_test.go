@@ -384,3 +384,62 @@ func TestOpenAIStrictPriority_StaleCompactSupportFallsThroughToCapableBackup(t *
 	require.Equal(t, accounts[1].ID, result.Account.ID)
 	result.ReleaseFunc()
 }
+
+func TestDeepSeekStrictPriority_OptInIsGroupScoped(t *testing.T) {
+	svc, _ := strictPriorityTestService()
+	id := strictPriorityTestGroup
+	enabled := true
+	group := &Group{ID: id, Platform: PlatformDeepseek, Status: StatusActive, Hydrated: true}
+	ctx := context.WithValue(context.Background(), ctxkey.Group, group)
+	require.False(t, svc.useOpenAIStrictPriority(ctx, &id, PlatformDeepseek, "", true), "legacy OpenAI IDs are not an opt-in")
+	group.StrictPriorityEnabled = &enabled
+	require.True(t, svc.useOpenAIStrictPriority(ctx, &id, PlatformDeepseek, "", true))
+	require.False(t, svc.useOpenAIStrictPriority(ctx, &id, PlatformDeepseek, "", false))
+	require.False(t, svc.useOpenAIStrictPriority(ctx, &id, PlatformDeepseek, OpenAIImagesCapabilityBasic, true))
+	require.False(t, svc.useOpenAIStrictPriority(WithOpenAIProfitControlSuppressed(ctx), &id, PlatformDeepseek, "", true))
+	enabled = false
+	require.False(t, svc.useOpenAIStrictPriority(ctx, &id, PlatformDeepseek, "", true))
+	enabled = true
+	group.Platform = PlatformComposite
+	ctx = svc.withOpenAIGroupPrivacyRequirement(ctx, &id)
+	require.False(t, svc.useOpenAIStrictPriority(ctx, &id, PlatformDeepseek, "", true))
+	require.True(t, svc.useOpenAIStrictPriority(ctx, &id, PlatformOpenAI, "", true))
+}
+
+func TestDeepSeekStrictPriority_PrimaryFailoverQueueAndRecovery(t *testing.T) {
+	resetOpenAIAdvancedSchedulerSettingCacheForTest()
+	svc, accounts := strictPriorityTestService()
+	svc.cfg.Gateway.OpenAIScheduler.StrictPriorityGroupIDs = nil
+	for i := range accounts {
+		accounts[i].Platform = PlatformDeepseek
+		accounts[i].Credentials = map[string]any{"model_mapping": map[string]any{"deepseek-v4.1-flash-1214": "deepseek-v4.1-flash-1214"}}
+	}
+	accounts[0].Priority, accounts[1].Priority, accounts[2].Priority = 2, 3, 1
+	groupID := strictPriorityTestGroup
+	on := true
+	ctx := context.WithValue(context.Background(), ctxkey.Group, &Group{
+		ID: groupID, Platform: PlatformDeepseek, Status: StatusActive, Hydrated: true, StrictPriorityEnabled: &on,
+	})
+	selectOne := func(failed map[int64]struct{}) *AccountSelectionResult {
+		t.Helper()
+		result, decision, err := svc.SelectAccountWithSchedulerForCapability(ctx, &groupID, "", "session", "deepseek-v4.1-flash-1214", failed, OpenAIUpstreamTransportAny, OpenAIEndpointCapabilityChatCompletions, false, false, true, PlatformDeepseek)
+		require.NoError(t, err)
+		require.Equal(t, openAIAccountScheduleLayerStrictPriority, decision.Layer)
+		return result
+	}
+	failed := map[int64]struct{}{}
+	for _, i := range []int{2, 0, 1} {
+		result := selectOne(failed)
+		require.Equal(t, accounts[i].ID, result.Account.ID)
+		failed[result.Account.ID] = struct{}{}
+		result.ReleaseFunc()
+	}
+	recovered := selectOne(nil)
+	require.Equal(t, accounts[2].ID, recovered.Account.ID)
+	recovered.ReleaseFunc()
+	svc.concurrencyService = NewConcurrencyService(schedulerTestConcurrencyCache{acquireResults: map[int64]bool{accounts[2].ID: false}})
+	full := selectOne(nil)
+	require.False(t, full.Acquired)
+	require.NotNil(t, full.WaitPlan)
+	require.Equal(t, accounts[2].ID, full.WaitPlan.AccountID)
+}

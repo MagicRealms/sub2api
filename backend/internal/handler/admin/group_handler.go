@@ -42,7 +42,7 @@ func (h *GroupHandler) adminGroupDTO(group *service.Group) *dto.AdminGroup {
 		out.StrictPriorityEnabled = *group.StrictPriorityEnabled
 		return out
 	}
-	if h != nil && h.cfg != nil {
+	if group.Platform != service.PlatformDeepseek && h != nil && h.cfg != nil {
 		for _, groupID := range h.cfg.Gateway.OpenAIScheduler.StrictPriorityGroupIDs {
 			if groupID == group.ID {
 				out.StrictPriorityEnabled = true

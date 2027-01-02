@@ -3,7 +3,8 @@ import {
   CC_SWITCH_USAGE_SCRIPT,
   GROK_CC_SWITCH_MODEL,
   OPENAI_CC_SWITCH_CODEX_MODEL,
-  buildCcSwitchImportDeeplink
+  buildCcSwitchImportDeeplink,
+  ccSwitchClients
 } from '@/utils/ccswitchImport'
 import type { GroupPlatform } from '@/types'
 
@@ -29,6 +30,37 @@ describe('ccswitchImport utils', () => {
   }
 
   it.each([
+    ['deepseek', 'dsh', 'deepseek-v4.1-flash-1214'],
+    ['kimi', 'kimi', 'kimi-k3.2-flash'],
+    ['minimax', 'mcode', 'minimax-m4'],
+    ['zhipu', 'zcode', 'glm-5.4'],
+    ['mimo', 'opencode', 'mimo-v2.6-pro'],
+    ['command_code', 'opencode', 'chat-1'],
+    ['route_relay', 'opencode', 'chat-2'],
+    ['opencode_go', 'opencode', 'chat-3'],
+    ['cline', 'opencode', 'chat-4'],
+    ['ollama_cloud', 'opencode', 'chat-5'],
+    ['typesafe', 'opencode', 'messages-1']
+  ] as const)('routes %s to %s even when a legacy caller passes Claude', (platform, app, defaultModel) => {
+    const input = { ...baseInput, baseUrl: baseInput.baseUrl + '/v1/', platform, clientType: 'claude' as const }
+    const params = paramsFromDeeplink(buildCcSwitchImportDeeplink({ ...input, defaultModel }))
+    expect(ccSwitchClients(platform)).toEqual([app])
+    expect(params.get('app')).toBe(app)
+    expect(params.get('apiFormat')).toBe(platform === 'typesafe' ? 'anthropic' : 'openai_chat')
+    expect(params.get('endpoint')).toBe(baseInput.baseUrl + (platform === 'typesafe' ? '' : '/v1'))
+    expect(params.get('model')).toBe(defaultModel)
+    expect(() => buildCcSwitchImportDeeplink({ ...input, defaultModel: '*' })).toThrow()
+    expect(() => buildCcSwitchImportDeeplink(input)).toThrow()
+  })
+
+  it('never silently imports unknown platforms into Claude', () => {
+    for (const platform of [null, undefined, 'unknown']) {
+      expect(ccSwitchClients(platform)).toEqual([])
+      expect(() => buildCcSwitchImportDeeplink({ ...baseInput, platform, clientType: 'claude' })).toThrow()
+    }
+  })
+
+  it.each([
     ['openai', 'codex-http', 'OpenAI'],
     ['anthropic', 'claude', 'Anthropic'],
     ['gemini', 'gemini', 'Gemini'],
@@ -45,7 +77,7 @@ describe('ccswitchImport utils', () => {
     ['route_relay', 'claude', '路由中转']
   ] as const)('uses the public brand for %s with %s', (platform, clientType, brand) => {
     const params = paramsFromDeeplink(buildCcSwitchImportDeeplink({
-      ...baseInput, platform, clientType, providerName: '  太阳新世界  '
+      ...baseInput, platform, clientType, defaultModel: 'model-1', providerName: '  太阳新世界  '
     }))
     expect(params.get('name')).toBe('太阳新世界 · ' + brand)
     expect(params.get('homepage')).toBe(baseInput.baseUrl)
