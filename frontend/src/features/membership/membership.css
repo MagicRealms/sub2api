@@ -112,3 +112,11 @@
   .vip .v-deposit { grid-template-columns: repeat(2,minmax(0,1fr)); }
   .vip .v-deposit label:first-child { grid-column: 1 / -1; }
 }
+
+.vip .v-publish { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%,360px),1fr)); gap: 12px; padding: var(--pad) var(--pad) 10px; }
+.vip .v-mode { display: grid; align-content: start; gap: 9px; border: 1px solid var(--line); border-radius: 14px; padding: 15px; background: var(--wash); }
+.vip .v-mode.is-enabled { background: linear-gradient(120deg,var(--soft),var(--surface)); border-color: var(--brand-line); }
+.vip .v-mode:not(.is-enabled) .v-pill { background: var(--surface); color: var(--muted); }
+.vip .v-mode button:disabled { cursor: not-allowed; opacity: .62; }
+.vip .v-publish-note { font-size: 13px; color: var(--muted); padding: 0 var(--pad) 12px; }
+.vip .vip-tabs { border-top: 1px solid var(--line); }

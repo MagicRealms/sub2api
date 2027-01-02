@@ -34,6 +34,8 @@ type APIKey struct {
 	Name     string
 	GroupID  *int64
 	GroupIDs []int64
+	// Per-request snapshot, deliberately excluded from auth cache entries.
+	membership *membershipBenefit
 	// RoutingBillingFloor is request-only and is never stored in the auth cache.
 	RoutingBillingFloor *Group
 	RoutingPricingAt    time.Time

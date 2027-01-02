@@ -15,7 +15,7 @@
             <b>{{ tr('会员值统计周期','Points policy') }}</b>
             <div class="member-tabs"><button v-for="c in cycles" :key="c" :aria-pressed="rules.cycle===c" @click="rules.cycle=c">{{ cycleName(c) }}</button></div>
           </div>
-          <label>{{ tr('切换间隔（月）','Switch interval (months)') }}
+          <label>{{ tr('试算切换间隔（月）','Simulated interval (months)') }}
             <input v-model.number="rules.cooldown_months" type="number" min="0" max="12" />
           </label>
           <label>{{ tr('7 日让利预警线 ($)','7-day savings warning ($)') }}
@@ -27,10 +27,10 @@
             <b class="v-blue">VIP{{ i+1 }}</b>
             <label>{{ tr('显示名称','Name') }}<input v-model.trim="l.name" maxlength="16" /></label>
             <label>{{ tr('会员值下限','Min. points') }}<input v-model.number="l.points" type="number" min="1" max="100000000" :data-testid="'level-'+i" /></label>
-            <label>{{ tr('建议并发','Proposed slots') }}<input v-model.number="l.concurrency" type="number" min="1" max="10000" /></label>
+            <label>{{ tr('档位并发','Tier slots') }}<input v-model.number="l.concurrency" type="number" min="1" max="10000" /></label>
           </div>
         </div>
-        <p class="member-note">{{ tr('切换间隔和并发仅用于预览。预警线只提示让利超标，不改变报价或限制用量。','The interval and concurrency are illustrative. Budget warnings do not change rates or limit usage.') }}</p>
+        <p class="member-note">{{ tr('正式生效后，并发取原值与档位中的较高值。切换间隔仅供试算，预警线只提示让利超标。','Live benefits retain the higher of existing and tier slots. The interval is for simulation only. Budget warnings are advisory.') }}</p>
       </div>
     </article>
     <article class="member-sheet">

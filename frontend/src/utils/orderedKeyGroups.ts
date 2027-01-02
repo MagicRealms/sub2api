@@ -9,6 +9,7 @@ export interface OrderedGroupOption {
   description?: string | null
   rate?: number
   userRate?: number | null
+  memberRate?: number
   subscriptionType?: SubscriptionType
   peakRateEnabled?: boolean
   peakStart?: string
@@ -20,7 +21,7 @@ export interface OrderedGroupOption {
 export function keyGroupRateLabel(option: OrderedGroupOption | undefined, subscriptionLabel: string) {
   if (option?.subscriptionType === 'subscription') return subscriptionLabel
   const rate = option?.userRate ?? option?.rate
-  return rate == null ? '' : `${rate}x`
+  return rate == null ? '' : `${option?.memberRate != null ? 'VIP ' : ''}${rate}x`
 }
 
 export function sortKeyGroupOptions(options: OrderedGroupOption[]): OrderedGroupOption[] {

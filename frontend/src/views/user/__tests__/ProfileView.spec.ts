@@ -2,6 +2,9 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import ProfileView from '@/views/user/ProfileView.vue'
 
+const getMembership = vi.hoisted(() => vi.fn())
+vi.mock('@/api/client', () => ({ apiClient: { get: getMembership } }))
+
 const {
   fetchPublicSettingsMock,
   refreshUserMock,
@@ -41,6 +44,7 @@ vi.mock('vue-i18n', async (importOriginal) => {
 
 describe('ProfileView', () => {
   beforeEach(() => {
+    getMembership.mockResolvedValue({ data: {} })
     refreshUserMock.mockReset()
     fetchPublicSettingsMock.mockReset()
     refreshUserMock.mockResolvedValue(undefined)
@@ -108,7 +112,10 @@ describe('ProfileView', () => {
     wrapper.unmount()
   })
 
-  it.each(['admin', 'user'])('gates membership and its deep link for %s', async (role) => {
+  it.each([
+    ['admin', false], ['user', false], ['admin', true], ['user', true]
+  ] as const)('only shows read-only membership for %s when published=%s', async (role, published) => {
+    getMembership.mockResolvedValue({ data: published ? { preview: { revision: 1 } } : {} })
     authState.user = { ...authState.user, role }
     window.history.replaceState({}, '', '/profile?tab=membership')
     const wrapper = mount(ProfileView, {
@@ -117,15 +124,17 @@ describe('ProfileView', () => {
           AppLayout: { template: '<div><slot /></div>' },
           ProfileInfoCard: { template: '<nav><slot name="navigation" /></nav>' },
           ProfileBalanceNotifyCard: true, ProfilePasswordForm: true, ProfileTotpCard: true,
-          MembershipPreview: true, ProfilePasskeyCard: true, Icon: true
+          MemberProfile: true, MembershipPreview: true, ProfilePasskeyCard: true, Icon: true
         }
       }
     })
     await flushPromises()
     const tab = wrapper.find('[data-testid="membership-tab"]')
-    expect(tab.exists()).toBe(role === 'admin')
-    expect(wrapper.find('membership-preview-stub').exists()).toBe(role === 'admin')
-    if (role === 'admin') expect(tab.attributes('aria-pressed')).toBe('true')
+    expect(tab.exists()).toBe(published)
+    expect(wrapper.find('member-profile-stub').exists()).toBe(published)
+    expect(wrapper.find('membership-preview-stub').exists()).toBe(false)
+    expect(getMembership).toHaveBeenCalledWith('/user/membership', expect.anything())
+    if (published) expect(tab.attributes('aria-pressed')).toBe('true')
     wrapper.unmount()
     window.history.replaceState({}, '', '/')
   })

@@ -365,9 +365,17 @@ func (h *APIKeyHandler) GetAvailableGroups(c *gin.Context) {
 		return
 	}
 
+	role, _ := middleware2.GetUserRoleFromContext(c)
+	member, err := h.apiKeyService.LiveMembership(c.Request.Context(), subject.UserID, role)
+	if err != nil {
+		response.InternalError(c, "Membership unavailable")
+		return
+	}
 	out := make([]dto.Group, 0, len(groups))
 	for i := range groups {
-		out = append(out, *dto.GroupFromService(&groups[i]).Localized(c.GetHeader("Accept-Language")))
+		item := dto.GroupFromService(&groups[i]).Localized(c.GetHeader("Accept-Language"))
+		item.MembershipRate = member.DisplayRate(&groups[i])
+		out = append(out, *item)
 	}
 	response.Success(c, out)
 }
@@ -475,4 +483,20 @@ func (h *APIKeyHandler) SaveKeyLinkPreference(c *gin.Context) {
 		return
 	}
 	response.Success(c, true)
+}
+
+// GetMembership returns only the signed-in user's published tiers and visible prices.
+func (h *APIKeyHandler) GetMembership(c *gin.Context) {
+	c.Header("Cache-Control", "private, no-store")
+	subject, ok := middleware2.GetAuthSubjectFromContext(c)
+	if !ok {
+		response.Unauthorized(c, "User not authenticated")
+		return
+	}
+	v, err := h.apiKeyService.MyMembership(c.Request.Context(), subject.UserID)
+	if err != nil {
+		response.InternalError(c, "Membership unavailable")
+		return
+	}
+	response.Success(c, v)
 }

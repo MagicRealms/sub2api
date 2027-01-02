@@ -617,6 +617,12 @@ func (d inflightEstimateDeps) estimateOne(ctx context.Context, apiKey *APIKey, m
 	}
 	useUnifiedTurnPricing := req.Turns > 1 || req.ExtraTurnBodyBytes > 0 || effectiveTier != "" || req.ReasoningEffort != ""
 	pricingAt := inflightPricingAt(ctx)
+	if req.Kind == InflightEstimateToken && req.SearchCalls == 0 && (resolved == nil || resolved.Mode == "" || resolved.Mode == BillingModeToken) && apiKey != nil && apiKey.membership != nil && apiKey.Group != nil {
+		base := apiKey.Group.RateMultiplier
+		if base > 0 && textRate == base*apiKey.Group.PeakMultiplierAt(pricingAt) {
+			textRate *= apiKey.MembershipTokenRate(base) / base
+		}
+	}
 	tokenCostForTurn := func(inTok, outTok int) float64 {
 		var baseCost float64
 		var pricing *ModelPricing

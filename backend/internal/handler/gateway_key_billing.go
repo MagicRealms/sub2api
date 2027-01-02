@@ -60,7 +60,7 @@ func (h *GatewayHandler) KeyBillingInfo(c *gin.Context) {
 		return
 	}
 
-	info := buildKeyBillingInfo(apiKey, resolvedRate, timezone.Now())
+	info := buildKeyBillingInfo(apiKey, apiKey.MembershipTokenRate(resolvedRate), timezone.Now())
 	if keyBillingIncludes(c, "group") {
 		group, err := h.apiKeyService.GetBillingGroupInfo(c.Request.Context(), *apiKey.GroupID, c.GetHeader("Accept-Language"))
 		if err != nil {

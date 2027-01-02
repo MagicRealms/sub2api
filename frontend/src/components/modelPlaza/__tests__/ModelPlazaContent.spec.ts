@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { mount, type DOMWrapper } from '@vue/test-utils'
+import { modelRate } from '../modelCards'
 import ModelPlazaContent from '../ModelPlazaContent.vue'
 import PlazaGroupSection from '../PlazaGroupSection.vue'
 import type { ModelPlazaGroup, ModelPlazaResponse, PlazaModel } from '@/api/modelPlaza'
@@ -254,4 +255,12 @@ describe('Model Plaza cards and filters', () => {
     expect(wrapper.find('.plaza-description').html()).not.toContain('onerror')
     expect(wrapper.find('.plaza-description').find('script').exists()).toBe(false)
   })
+})
+
+it('uses membership prices only on eligible token models and preserves negotiated prices', () => {
+  const g = group(1, { membership_rate: 0.18 })
+  expect(modelRate({group: g, model: model('gpt-6-sol')})).toBe(0.18)
+  expect(modelRate({group: g, model: model('gpt-image-2')})).toBe(0.3)
+  expect(modelRate({group: g, model: model('tts', {billing_mode:'per_request'})})).toBe(0.3)
+  expect(modelRate({group: {...g, user_rate_multiplier: 0.22}, model: model('gpt-6-sol')})).toBe(0.22)
 })

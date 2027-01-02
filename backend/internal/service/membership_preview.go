@@ -11,7 +11,7 @@ import (
 	"unicode/utf8"
 )
 
-// This draft has no consumer in the gateway, billing, user or public settings paths.
+// Keep the original draft key. Only explicit publications are consumed outside admin.
 const membershipPreviewKey = "admin_membership_preview_v1"
 
 var (
@@ -39,10 +39,19 @@ type MembershipRules struct {
 	Groups         []MembershipGroup `json:"groups"`
 }
 
+type MembershipPublication struct {
+	Revision    int64            `json:"revision"`
+	PublishedAt time.Time        `json:"published_at"`
+	Rules       *MembershipRules `json:"rules"`
+}
+
 type MembershipDraft struct {
-	Version   int64            `json:"version"`
-	UpdatedAt *time.Time       `json:"updated_at,omitempty"`
-	Rules     *MembershipRules `json:"rules"`
+	Revision  int64                  `json:"revision,omitempty"`
+	Preview   *MembershipPublication `json:"preview,omitempty"`
+	Live      *MembershipPublication `json:"live,omitempty"`
+	Version   int64                  `json:"version"`
+	UpdatedAt *time.Time             `json:"updated_at,omitempty"`
+	Rules     *MembershipRules       `json:"rules"`
 }
 
 type MembershipImpact struct {
@@ -120,6 +129,14 @@ func (s *SettingService) readMembershipDraft(ctx context.Context) (MembershipDra
 	if draft.Version <= 0 || !draft.Rules.Valid() {
 		return draft, "", errors.New("corrupt membership preview")
 	}
+	if draft.Revision == 0 {
+		draft.Revision = draft.Version
+	} // w08
+	for _, p := range []*MembershipPublication{draft.Preview, draft.Live} {
+		if p != nil && (p.Revision < 1 || p.Revision > draft.Revision || !p.Rules.Valid()) {
+			return draft, "", errors.New("corrupt membership publication")
+		}
+	}
 	return draft, value, nil
 }
 
@@ -127,20 +144,64 @@ func (s *SettingService) SaveMembershipPreview(ctx context.Context, input Member
 	if !input.Rules.Valid() {
 		return MembershipDraft{}, ErrMembershipInvalid
 	}
+	return s.updateMembership(ctx, input.Version, func(d *MembershipDraft) error {
+		now := time.Now().UTC()
+		d.Rules = input.Rules
+		d.UpdatedAt = &now
+		d.Revision = d.Version + 1
+		return nil
+	})
+}
+
+// Publication changes only one slot and always uses the saved server-side rules.
+// A stale browser cannot publish someone else's edits or overwrite the other slot.
+func (s *SettingService) PublishMembership(ctx context.Context, version int64, target string, enabled bool) (MembershipDraft, error) {
+	return s.updateMembership(ctx, version, func(d *MembershipDraft) error {
+		var slot **MembershipPublication
+		switch target {
+		case "preview":
+			slot = &d.Preview
+		case "live":
+			slot = &d.Live
+		default:
+			return ErrMembershipInvalid
+		}
+		if !d.Rules.Valid() {
+			return ErrMembershipInvalid
+		}
+		if enabled {
+			if s.defaultSubGroupReader != nil {
+				for _, item := range d.Rules.Groups {
+					g, err := s.defaultSubGroupReader.GetByID(ctx, item.GroupID)
+					if err != nil || !membershipEligible(g) {
+						return ErrMembershipInvalid
+					}
+				}
+			}
+			*slot = &MembershipPublication{Revision: d.Revision, PublishedAt: time.Now().UTC(), Rules: d.Rules}
+		} else {
+			*slot = nil
+		}
+		return nil
+	})
+}
+
+func (s *SettingService) updateMembership(ctx context.Context, version int64, edit func(*MembershipDraft) error) (MembershipDraft, error) {
 	store, ok := s.settingRepo.(membershipPreviewRepository)
 	if !ok {
 		return MembershipDraft{}, errors.New("membership preview unavailable")
 	}
-	current, previous, err := s.readMembershipDraft(ctx)
+	input, previous, err := s.readMembershipDraft(ctx)
 	if err != nil {
 		return MembershipDraft{}, err
 	}
-	if current.Version != input.Version {
+	if input.Version != version {
 		return MembershipDraft{}, ErrMembershipConflict
 	}
-	now := time.Now().UTC()
+	if err := edit(&input); err != nil {
+		return MembershipDraft{}, err
+	}
 	input.Version++
-	input.UpdatedAt = &now
 	data, err := json.Marshal(input)
 	if err != nil {
 		return MembershipDraft{}, err
@@ -152,6 +213,7 @@ func (s *SettingService) SaveMembershipPreview(ctx context.Context, input Member
 	if !saved {
 		return MembershipDraft{}, ErrMembershipConflict
 	}
+	s.membershipCache.invalidate()
 	return input, nil
 }
 

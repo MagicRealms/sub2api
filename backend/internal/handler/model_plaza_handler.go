@@ -80,6 +80,7 @@ type modelPlazaModel struct {
 
 // modelPlazaGroup 广场分组条目（白名单字段）。
 type modelPlazaGroup struct {
+	MembershipRate     *float64 `json:"membership_rate,omitempty"`
 	ID                 int64    `json:"id"`
 	Name               string   `json:"name"`
 	Description        string   `json:"description"`
@@ -159,6 +160,18 @@ func (h *ModelPlazaHandler) Get(c *gin.Context) {
 	// 追加而非覆盖：CORS 中间件已为具体来源写入 Vary: Origin。
 	c.Writer.Header().Add("Vary", "Accept-Language")
 	out := toLocalizedModelPlazaGroups(visible, userRates, c.GetHeader("Accept-Language"))
+	if authed {
+		c.Header("Cache-Control", "private, no-store")
+		role, _ := middleware.GetUserRoleFromContext(c)
+		member, loadErr := h.apiKeyService.LiveMembership(c.Request.Context(), subject.UserID, role)
+		if loadErr != nil {
+			response.InternalError(c, "Membership unavailable")
+			return
+		}
+		for i, g := range visible {
+			out[i].MembershipRate = member.DisplayRate(&service.Group{ID: g.ID, Status: service.StatusActive, RateMultiplier: g.RateMultiplier, SubscriptionType: g.SubscriptionType, IsExclusive: g.IsExclusive})
+		}
+	}
 	response.Success(c, modelPlazaResponse{
 		Description: rt.Description,
 		Groups:      out,

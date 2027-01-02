@@ -10,7 +10,16 @@ export type Rules = {
   levels: { name: string; points: number; concurrency: number }[]
   groups: Offer[]
 }
-export type Draft = { version: number; updated_at?: string; rules: Rules | null }
+export type Target = 'preview' | 'live'
+export type Publication = { revision: number; published_at: string; rules: Rules }
+export type Draft = { version: number; revision?: number; updated_at?: string; rules: Rules | null } & Partial<Record<Target, Publication>>
+export type MemberView = Pick<Rules, 'cycle' | 'levels'> & {
+  revision: number
+  tier: number
+  days: { date: string; amount: string }[]
+  groups: { id: number; name: string; base: number; rates: number[] }[]
+}
+export type Membership = { today?: string; live?: MemberView; preview?: MemberView }
 export type Report = {
   as_of: string
   rows: { cycle: Cycle; group_id: number; level: number; users: number; beneficiaries: number; cost: number; savings: number }[]
@@ -68,7 +77,7 @@ export function lastDay(date: string, cycle: Cycle) {
 export function example(today: string): Deposit[] {
   return [{ date: addDays(today, -26), amount: 45, bonus: 0 }, { date: today, amount: 91, bonus: 2 }]
 }
-export function levelFor(r: Rules, score: number) {
+export function levelFor(r: Pick<Rules, 'levels'>, score: number) {
   return r.levels.filter(l => score >= l.points).length
 }
 export function balance(deposits: Deposit[], cycle: Cycle, today: string) {

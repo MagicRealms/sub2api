@@ -1273,7 +1273,7 @@ function displayTargets(ids: number[], key?: number, pref = key ? linkSettings.v
     const group = groups.value.find(g => g.id === target.id)
     if (!group) return []
     const image = target.kind === 'disable_image'
-    const rate = image && group.image_rate_independent ? group.image_rate_multiplier : userGroupRates.value[group.id] ?? group.rate_multiplier
+    const rate = image && group.image_rate_independent ? group.image_rate_multiplier : userGroupRates.value[group.id] ?? (image ? undefined : group.membership_rate) ?? group.rate_multiplier
     const prices = [group.image_price_1k, group.image_price_2k, group.image_price_4k]
     const detail = !target.ready ? t('keys.routing.waitForPool')
       : image && group.image_count_billing && prices.every(p => p != null)
@@ -1445,7 +1445,8 @@ const toGroupOption = (group: Group): OrderedGroupOption => ({
   label: group.name,
   description: group.description,
   rate: group.rate_multiplier,
-  userRate: userGroupRates.value[group.id] ?? null,
+  userRate: userGroupRates.value[group.id] ?? group.membership_rate ?? null,
+  memberRate: userGroupRates.value[group.id] == null ? group.membership_rate : undefined,
   peakRateEnabled: group.peak_rate_enabled,
   peakStart: group.peak_start,
   peakEnd: group.peak_end,

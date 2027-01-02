@@ -13,7 +13,7 @@ import (
 
 func TestMembershipAdminOnly(t *testing.T) {
 	h := new(SettingHandler)
-	for _, action := range []gin.HandlerFunc{h.GetMembershipPreview, h.SaveMembershipPreview, h.EstimateMembership} {
+	for _, action := range []gin.HandlerFunc{h.GetMembershipPreview, h.SaveMembershipPreview, h.PublishMembership, h.EstimateMembership} {
 		for _, user := range [][2]string{{"", ""}, {service.RoleUser, "jwt"}, {service.RoleAdmin, "admin_api_key"}} {
 			w := httptest.NewRecorder()
 			c, _ := gin.CreateTestContext(w)

@@ -28,14 +28,7 @@ func (r *settingRepository) EstimateMembership(ctx context.Context, rules servic
   AS p(group_id bigint,floor numeric,discounts numeric[]) JOIN groups g ON g.id=p.group_id
   WHERE g.status='active' AND g.deleted_at IS NULL AND g.subscription_type='standard' AND NOT g.is_exclusive
  ), funds AS MATERIALIZED (
-  SELECT c.used_by uid,c.used_at AS paid,c.value AS principal FROM redeem_codes c
-  WHERE c.used_at >= $1::timestamptz - interval '37 days' AND c.used_at <= $1
-  AND c.status='used' AND c.type='balance' AND c.value>0 AND NOT c.exclude_from_affiliate
-  AND COALESCE(c.gift_code,'')='' AND NOT EXISTS(SELECT 1 FROM payment_orders o WHERE o.recharge_code=c.code)
-  UNION ALL
-  SELECT user_id,completed_at,GREATEST(amount-COALESCE(bonus_amount,0),0)
-  FROM payment_orders WHERE status='COMPLETED' AND order_type='balance' AND COALESCE(refund_amount,0)=0
-  AND completed_at >= $1::timestamptz - interval '37 days' AND completed_at <= $1
+ ` + membershipFundsSQL + `
  ), observations AS (
   SELECT id uid,$1::timestamptz happened,0::bigint gid,0::numeric cost,0::numeric rate,0::bigint lid FROM eligible
   UNION ALL
@@ -78,4 +71,50 @@ func (r *settingRepository) EstimateMembership(ctx context.Context, rules servic
 		result = append(result, item)
 	}
 	return result, rows.Err()
+}
+
+// Shared principal eligibility for retrospective simulation and live tiers.
+const membershipFundsSQL = `
+  SELECT c.used_by uid,c.used_at AS paid,c.value AS principal FROM redeem_codes c
+  WHERE c.used_at >= $1::timestamptz - interval '37 days' AND c.used_at <= $1
+  AND c.status='used' AND c.type='balance' AND c.value>0 AND NOT c.exclude_from_affiliate
+  AND COALESCE(c.gift_code,'')='' AND NOT EXISTS(SELECT 1 FROM payment_orders o WHERE o.recharge_code=c.code)
+  UNION ALL
+  SELECT user_id,completed_at,GREATEST(amount-COALESCE(bonus_amount,0),0)
+  FROM payment_orders WHERE status='COMPLETED' AND order_type='balance' AND COALESCE(refund_amount,0)=0
+  AND completed_at >= $1::timestamptz - interval '37 days' AND completed_at <= $1
+`
+
+// MembershipFacts reads a single user's daily principal and custom-rate flags in
+// one snapshot. No order identifiers, payment details or codes leave the query.
+func (r *settingRepository) MembershipFacts(ctx context.Context, userID int64, at time.Time) (service.MembershipFacts, error) {
+	const query = `WITH funds AS (` + membershipFundsSQL + `)
+ SELECT to_char(paid AT TIME ZONE 'Asia/Shanghai','YYYY-MM-DD') AS day, sum(principal)::numeric, 0::bigint
+ FROM funds WHERE uid=$2 AND principal>0 AND paid >= LEAST(
+ ((($1::timestamptz AT TIME ZONE 'Asia/Shanghai')::date-29)::timestamp AT TIME ZONE 'Asia/Shanghai'),
+ date_trunc('month',$1::timestamptz,'Asia/Shanghai'))
+ GROUP BY 1
+ UNION ALL
+ SELECT '',0::numeric,group_id FROM user_group_rate_multipliers WHERE user_id=$2 AND rate_multiplier IS NOT NULL
+ ORDER BY 1`
+	var f service.MembershipFacts
+	rows, err := clientFromContext(ctx, r.client).QueryContext(ctx, query, at, userID)
+	if err != nil {
+		return f, err
+	}
+	defer func() { _ = rows.Close() }()
+	f.Custom = make(map[int64]bool)
+	for rows.Next() {
+		var day service.MembershipDay
+		var gid int64
+		if err := rows.Scan(&day.Date, &day.Amount, &gid); err != nil {
+			return f, err
+		}
+		if gid > 0 {
+			f.Custom[gid] = true
+		} else {
+			f.Days = append(f.Days, day)
+		}
+	}
+	return f, rows.Err()
 }

@@ -483,6 +483,13 @@ func (s *ChannelMonitorV2Service) planCheck(ctx context.Context, user int64, inp
 	if resolved == nil || (resolved.Mode != "" && resolved.Mode != BillingModeToken && resolved.Mode != BillingModePerRequest) {
 		return nil, errCheckPrice
 	}
+	if resolved.Mode != BillingModePerRequest {
+		billed, loadErr := keys.applyMembership(ctx, key)
+		if loadErr != nil {
+			return nil, errCheckUnavailable
+		}
+		rate = billed.membership.rate(group, rate)
+	}
 	cost, err := resolver.billingService.CalculateCostUnified(CostInput{Ctx: ctx, Group: group, GroupID: &group.ID, Model: input.Model, PricingAt: now, RateMultiplier: rate, RequestCount: plan.requests, Resolver: resolver, Resolved: resolved, Tokens: UsageTokens{InputTokens: plan.quote.InputTokens, OutputTokens: plan.quote.OutputTokens}})
 	if err != nil || cost == nil || cost.ActualCost <= 0 || math.IsNaN(cost.ActualCost) || math.IsInf(cost.ActualCost, 0) {
 		return nil, errCheckPrice

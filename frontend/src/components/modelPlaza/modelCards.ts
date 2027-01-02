@@ -1,5 +1,5 @@
 import type { ModelPlazaGroup, PlazaModel } from '@/api/modelPlaza'
-import { BILLING_MODE_IMAGE, BILLING_MODE_VIDEO } from '@/constants/channel'
+import { BILLING_MODE_IMAGE, BILLING_MODE_TOKEN, BILLING_MODE_VIDEO } from '@/constants/channel'
 import { resolveIntervalPrices, type PricingCurrency } from '@/utils/pricing'
 import { isNanoBananaModel } from '@/utils/imageUsage'
 import { platformLabel } from '@/utils/platformColors'
@@ -39,6 +39,11 @@ export function modelKind(model: Pick<PlazaModel, 'name' | 'pricing'>): 'chat' |
   return 'chat'
 }
 
+export function hasMemberRate({ group, model }: PlazaModelVariant): boolean {
+  return group.membership_rate != null && group.user_rate_multiplier == null &&
+    (model.pricing?.billing_mode ?? BILLING_MODE_TOKEN) === BILLING_MODE_TOKEN && modelKind(model) === 'chat'
+}
+
 export function modelRate({ group, model }: PlazaModelVariant): number {
   if (model.pricing?.billing_mode === BILLING_MODE_IMAGE && group.image_rate_independent) {
     return group.image_rate_multiplier ?? 1
@@ -46,6 +51,7 @@ export function modelRate({ group, model }: PlazaModelVariant): number {
   if (model.pricing?.billing_mode === BILLING_MODE_VIDEO && group.video_rate_independent) {
     return Math.max(0, group.video_rate_multiplier ?? 1)
   }
+  if (hasMemberRate({ group, model })) return group.membership_rate!
   return group.user_rate_multiplier ?? group.rate_multiplier
 }
 

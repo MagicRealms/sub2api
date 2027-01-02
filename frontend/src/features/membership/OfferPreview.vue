@@ -10,33 +10,12 @@
         <button class="member-action" @click="emit('edit')"><Icon name="edit" size="sm" />{{ tr('调整权益','Edit benefits') }}</button>
       </div>
       <div class="member-body vip-overview">
-        <div class="vip-card">
-          <div class="vip-rank">
-            <img src="./membership-crown.svg" width="48" height="48" alt="" />
-            <div><small>{{ tr('当前等级','Current tier') }}</small><b>{{ name(tier) }}</b></div>
-          </div>
-          <div>
-            <div class="v-row">
-              <strong class="v-score">{{ current.score }}</strong>
-              <span class="v-muted">{{ cycleName(rules.cycle) }}{{ tr('会员值',' points') }}</span>
-            </div>
-            <div class="v-track" role="progressbar" :aria-label="tr('升级进度','Tier progress')" :aria-valuenow="current.score"
-              :aria-valuemin="0" :aria-valuemax="next?.points ?? current.score">
-              <i :style="{ width: (next ? current.score / next.points * 100 : 100) + '%' }"></i>
-            </div>
-            <p v-if="next" class="v-blue">{{ tr('再得 ', 'Earn ') }}<b>{{ +(next.points-current.score).toFixed(8) }}</b>{{ tr(' 点升至 ', ' more to reach ') }}{{ next.name }}</p>
-            <b v-else class="v-blue">{{ tr('已达到最高等级','Top tier reached') }}</b>
-          </div>
-          <div v-if="current.end" class="vip-expiry">
-            <b>{{ addDays(current.end,1).split('-').join('/') }} {{ tr('到期 ', 'expires · ') }}{{ +(current.score-current.remaining).toFixed(8) }} {{ tr('点','points') }}</b>
-            <span v-if="gap>0" class="v-muted">{{ tr('保留 ', 'Keep ') }}{{ name(tier) }}{{ tr(' 还差 ', ' with ') }}{{ gap }}{{ tr(' 点',' more points') }}</span>
-            <span v-else class="v-muted">{{ tr('到期后剩余 ', 'Remaining ') }}{{ current.remaining }} {{ tr('点', 'points') }} · {{ name(levelFor(rules,current.remaining)) }}</span>
-          </div>
+        <MembershipCard :rules="rules" :current="current" :tier="tier">
           <button class="v-cycle" data-testid="compare" @click="compare=true">
             <Icon name="calendar" size="md" /><b>{{ cycleName(rules.cycle) }}</b>
             <span class="v-right">{{ tr('对比与切换','Compare') }}</span><Icon name="chevronRight" size="sm" />
           </button>
-        </div>
+        </MembershipCard>
         <div class="v-stack">
           <div class="v-scroll">
             <table class="v-table">
@@ -44,7 +23,7 @@
                 <tr>
                   <th>{{ tr('等级','Tier') }}</th><th>{{ tr('会员值','Points') }}</th>
                   <th v-for="g in groups" :key="g.id">{{ g.name }}<small>{{ multiplier(g.rate_multiplier) }}</small></th>
-                  <th>{{ tr('建议并发','Proposed slots') }}</th>
+                  <th>{{ tr('档位并发','Tier slots') }}</th>
                 </tr>
               </thead>
               <tbody>
@@ -65,7 +44,7 @@
             </table>
           </div>
           <div class="v-row member-note">
-            {{ tr('点等级名称可按门槛试算。并发仅作对照，实际并发保持原值。','Select a tier to simulate its threshold. Live concurrency stays unchanged.') }}
+            {{ tr('点击等级名称按门槛试算。试算不会更改用户的实际并发。','Select a tier to simulate its threshold. Simulation leaves live limits unchanged.') }}
             <button class="member-link v-right" @click="deposits=example(today)"><Icon name="refresh" size="xs" />{{ tr('还原示例','Reset sample') }}</button>
           </div>
         </div>
@@ -164,7 +143,8 @@
 import { computed, ref } from 'vue'
 import { Icon } from '@/components/icons'
 import BaseDialog from '@/components/common/BaseDialog.vue'
-import { addDays, balance, beijingDate, cycles, example, lastDay, levelFor, multiplier, quote, usd, type CatalogGroup, type Rules } from './rules'
+import MembershipCard from './MembershipCard.vue'
+import { balance, beijingDate, cycles, example, lastDay, levelFor, multiplier, quote, usd, type CatalogGroup, type Rules } from './rules'
 import { useCopy } from './useCopy'
 
 const rules = defineModel<Rules>({ required: true })
@@ -180,8 +160,6 @@ const policies = computed(() => cycles.map(cycle => ({cycle, info: balance(depos
 const current = computed(() => balance(deposits.value,rules.value.cycle,today))
 const tier = computed(() => levelFor(rules.value,current.value.score))
 const name = (t: number) => rules.value.levels[t-1]?.name ?? tr('普通用户','Standard')
-const gap = computed(() => +((rules.value.levels[tier.value-1]?.points ?? 0) - current.value.remaining).toFixed(8))
-const next = computed(() => rules.value.levels[tier.value])
 function tryTier(points: number) {
   deposits.value = [{date:today,amount:points,bonus:0}]
 }

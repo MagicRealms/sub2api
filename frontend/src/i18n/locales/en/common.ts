@@ -163,6 +163,7 @@ export default {
 
   // Navigation
   nav: {
+    membership: 'Membership',
     priceBook: 'Pricing',
     dashboard: 'Data Board',
     announcements: 'Announcements',

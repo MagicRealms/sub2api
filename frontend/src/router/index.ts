@@ -690,6 +690,17 @@ const routes: RouteRecordRaw[] = [
     }
   },
   {
+    path: '/admin/membership',
+    name: 'AdminMembership',
+    component: () => import('@/features/membership/MembershipPreview.vue'),
+    meta: {
+      requiresAuth: true,
+      requiresAdmin: true,
+      title: 'Membership management',
+      titleKey: 'nav.membership'
+    }
+  },
+  {
     path: '/admin/settings',
     name: 'AdminSettings',
     component: () => import('@/views/admin/SettingsView.vue'),
@@ -1079,6 +1090,7 @@ router.beforeEach(async (to, _from, next) => {
   if (authStore.isSimpleMode) {
     const restrictedPaths = [
       '/admin/subscriptions',
+      '/admin/membership',
       '/admin/redeem',
       '/subscriptions',
       '/redeem'

@@ -11,7 +11,9 @@ func higherOrderedRouteCost(actual, floor *CostBreakdown, rate, imageRate float6
 	if floor == nil || (actual != nil && actual.ActualCost >= floor.ActualCost) {
 		return actual
 	}
-	floor.RoutingRateMultiplier = &rate
+	if floor.RoutingRateMultiplier == nil {
+		floor.RoutingRateMultiplier = &rate
+	}
 	floor.RoutingImageMultiplier = &imageRate
 	if actual != nil {
 		upstreamTotal := actual.TotalCost
@@ -42,6 +44,8 @@ func orderedRoutingRecordedMultipliers(cost *CostBreakdown, rate, imageRate floa
 
 func (s *GatewayService) calculateRecordUsageCost(ctx context.Context, result *ForwardResult, key *APIKey, model string, rate, imageRate float64, at time.Time) *CostBreakdown {
 	actual := s.calculateRecordUsageCostForGroup(ctx, result, key, model, rate, imageRate, at)
+	media := result != nil && (result.ImageCount > 0 || result.Usage.ImageOutputTokens > 0 || result.AudioUsage != nil || result.CacheStorageTokenHours > 0 || result.SearchCount > 0)
+	key.applyMemberCharge(actual, rate, media, at)
 	floor := orderedRoutingFloorKey(key)
 	if floor == nil {
 		return actual
@@ -52,6 +56,7 @@ func (s *GatewayService) calculateRecordUsageCost(ctx context.Context, result *F
 		model = key.RoutingModel
 	}
 	floorCost := s.calculateRecordUsageCostForGroup(ctx, result, floor, model, floorRate, floorImageRate, at)
+	floor.applyMemberCharge(floorCost, floorRate, media, at)
 	return higherOrderedRouteCost(actual, floorCost, floorRate, floorImageRate)
 }
 
@@ -64,8 +69,10 @@ func (s *OpenAIGatewayService) calculateOpenAIRecordUsageCost(
 	if err != nil {
 		return nil, err
 	}
+	media := result != nil && (result.ImageCount > 0 || result.Usage.ImageOutputTokens > 0 || result.VideoCount > 0 || result.AudioUsage != nil || result.WebSearchCalls > 0 || result.SearchCount > 0)
 	floor := orderedRoutingFloorKey(key)
 	if floor == nil {
+		key.applyMemberCharge(actual, rate, media, at)
 		return actual, nil
 	}
 	// Each group's Fast policy is evaluated independently before comparing.
@@ -94,5 +101,7 @@ func (s *OpenAIGatewayService) calculateOpenAIRecordUsageCost(
 		}
 		floorCost.ActualCost = standard.ActualCost
 	}
+	key.applyMemberCharge(actual, rate, media, at)
+	floor.applyMemberCharge(floorCost, floorRate, media, at)
 	return higherOrderedRouteCost(actual, floorCost, floorRate, floorImageRate), nil
 }

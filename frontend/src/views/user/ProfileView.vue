@@ -23,8 +23,8 @@
             <button v-if="user && balanceLowNotifyEnabled" type="button" :aria-pressed="section === 'alerts'" @click="section = 'alerts'">
               <Icon name="bell" size="sm" />{{ t('profile.balanceNotify.title') }}
             </button>
-            <button v-if="user?.role === 'admin'" type="button" data-testid="membership-tab" :aria-pressed="section === 'membership'" @click="section = 'membership'">
-              <Icon name="sparkles" size="sm" />{{ locale === 'en' ? 'Membership pilot' : '会员试运营' }}
+            <button v-if="hasMembership" type="button" data-testid="membership-tab" :aria-pressed="section === 'membership'" @click="section = 'membership'">
+              <Icon name="sparkles" size="sm" />{{ locale === 'en' ? 'My membership' : '我的会员' }}
             </button>
           </nav>
         </template>
@@ -37,10 +37,9 @@
         </template>
       </ProfileInfoCard>
 
-      <MembershipPreview
-        v-if="user?.role === 'admin' && visitedMembership"
-        v-show="section === 'membership'"
-        :key="user.id"
+      <MemberProfile
+        v-if="user && hasMembership && section === 'membership'"
+        :key="user.id" :membership="membership" :admin="user.role === 'admin'" :concurrency="user.concurrency"
       />
 
       <div v-show="section === 'security'" class="member-pair profile-security">
@@ -68,6 +67,8 @@
 import '@/styles/member-pages.css'
 import { computed, defineAsyncComponent, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { apiClient } from '@/api/client'
+import type { Membership } from '@/features/membership/rules'
 import { Icon } from '@/components/icons'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import ProfileBalanceNotifyCard from '@/components/user/profile/ProfileBalanceNotifyCard.vue'
@@ -84,15 +85,25 @@ const appStore = useAppStore()
 const authStore = useAuthStore()
 const user = computed(() => authStore.user)
 
-const MembershipPreview = defineAsyncComponent(() => import('@/features/membership/MembershipPreview.vue'))
+const MemberProfile = defineAsyncComponent(() => import('@/features/membership/MemberProfile.vue'))
 const section = ref<'account' | 'security' | 'alerts' | 'membership'>('account')
-const visitedMembership = ref(false)
-watch(section, value => { if (value === 'membership') visitedMembership.value = true }, { flush: 'sync' })
-watch(() => user.value?.role, role => {
-  if (role === 'admin' && new URLSearchParams(window.location.search).get('tab') === 'membership') {
-    section.value = 'membership'
-  } else if (role !== 'admin' && section.value === 'membership') {
-    section.value = 'account'
+const membership = ref<Membership>({})
+const hasMembership = computed(() => !!(membership.value.live || membership.value.preview))
+watch([() => user.value?.id, () => user.value?.role], async ([id], _, onCleanup) => {
+  membership.value = {}
+  if (section.value === 'membership') section.value = 'account'
+  if (!id || authStore.isSimpleMode) return
+  const controller = new AbortController()
+  onCleanup(() => controller.abort())
+  try {
+    const { data } = await apiClient.get<Membership>('/user/membership', { signal: controller.signal })
+    if (controller.signal.aborted || id !== user.value?.id) return
+    membership.value = data
+    if (hasMembership.value && section.value === 'account' && new URLSearchParams(window.location.search).get('tab') === 'membership') {
+      section.value = 'membership'
+    }
+  } catch {
+    // Membership visibility must not block the rest of the profile.
   }
 }, { immediate: true })
 const contactInfo = ref('')

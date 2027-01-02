@@ -163,6 +163,7 @@ export default {
 
   // Navigation
   nav: {
+    membership: '会员管理',
     priceBook: '定价管理',
     dashboard: '数据看板',
     announcements: '公告',

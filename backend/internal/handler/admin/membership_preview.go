@@ -58,11 +58,31 @@ func (h *SettingHandler) GetMembershipPreview(c *gin.Context) {
 }
 
 func (h *SettingHandler) SaveMembershipPreview(c *gin.Context) {
-	var req service.MembershipDraft
+	var req struct {
+		Version int64                    `json:"version"`
+		Rules   *service.MembershipRules `json:"rules"`
+	}
 	if !membershipAdmin(c) || !readMembership(c, &req) {
 		return
 	}
-	draft, err := h.settingService.SaveMembershipPreview(c.Request.Context(), req)
+	draft, err := h.settingService.SaveMembershipPreview(c.Request.Context(), service.MembershipDraft{Version: req.Version, Rules: req.Rules})
+	membershipResponse(c, draft, err)
+}
+
+func (h *SettingHandler) PublishMembership(c *gin.Context) {
+	var req struct {
+		Version int64  `json:"version"`
+		Target  string `json:"target"`
+		Enabled *bool  `json:"enabled"`
+	}
+	if !membershipAdmin(c) || !readMembership(c, &req) {
+		return
+	}
+	if req.Enabled == nil || req.Version < 1 {
+		response.BadRequest(c, "Invalid membership publication")
+		return
+	}
+	draft, err := h.settingService.PublishMembership(c.Request.Context(), req.Version, req.Target, *req.Enabled)
 	membershipResponse(c, draft, err)
 }
 

@@ -18,7 +18,7 @@
         <div class="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[11px] text-gray-500 dark:text-dark-400">
           <span>{{ modelPlazaPlatformLabel(entry.platform) }}</span>
           <span class="billing-mode rounded px-1.5 py-0.5 font-medium">{{ modeLabel }}</span>
-          <span data-test="model-rate" :title="t('modelPlaza.cards.effectiveRate')" class="font-semibold text-gray-700 dark:text-gray-200">{{ rate }}×</span>
+          <span data-test="model-rate" :title="t('modelPlaza.cards.effectiveRate')" class="font-semibold text-gray-700 dark:text-gray-200"><span v-if="hasMemberRate(variant)" class="text-primary-600">VIP </span>{{ rate }}×</span>
         </div>
         <h2 class="mt-1 break-all text-[15px] font-semibold leading-5 text-gray-900 dark:text-gray-100">{{ entry.name }}</h2>
       </div>
@@ -87,7 +87,7 @@ import { BILLING_MODE_IMAGE, BILLING_MODE_TOKEN } from '@/constants/channel'
 import { formatScaled } from '@/utils/pricing'
 import { platformAccentColor } from '@/utils/platformColors'
 import type { GroupPlatform } from '@/types'
-import { baseTokenPrices, modelKind, modelPlazaPlatformLabel, modelPriceUnitKey, modelPricingCurrency, modelRate, type PlazaModelEntry, type PlazaModelVariant } from './modelCards'
+import { baseTokenPrices, hasMemberRate, modelKind, modelPlazaPlatformLabel, modelPriceUnitKey, modelPricingCurrency, modelRate, type PlazaModelEntry, type PlazaModelVariant } from './modelCards'
 
 const props = defineProps<{ entry: PlazaModelEntry }>()
 const emit = defineEmits<{ open: [variant: PlazaModelVariant] }>()
@@ -98,7 +98,7 @@ const selectedGroupId = ref<number>()
 const variant = computed(() => props.entry.variants.find(v => v.group.id === selectedGroupId.value) ?? props.entry.variants[0]!)
 const groupOptions = computed(() => props.entry.variants.map(item => ({
   value: item.group.id,
-  label: `${item.group.name} · ${modelRate(item)}×${item.group.is_exclusive ? ` · ${t('modelPlaza.badges.exclusive')}` : ''}`,
+  label: `${item.group.name} · ${hasMemberRate(item) ? 'VIP ' : ''}${modelRate(item)}×${item.group.is_exclusive ? ` · ${t('modelPlaza.badges.exclusive')}` : ''}`,
   platform: item.group.platform
 })))
 const currency = computed(() => modelPricingCurrency(variant.value.model))

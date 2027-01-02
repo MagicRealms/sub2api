@@ -598,6 +598,7 @@ func registerSettingsRoutes(admin *gin.RouterGroup, h *handler.Handlers, stepUpA
 		adminSettings.GET("", h.Admin.Setting.GetSettings)
 		adminSettings.GET("/membership-preview", h.Admin.Setting.GetMembershipPreview)
 		adminSettings.PUT("/membership-preview", h.Admin.Setting.SaveMembershipPreview)
+		adminSettings.PUT("/membership-preview/publication", h.Admin.Setting.PublishMembership)
 		adminSettings.POST("/membership-preview/estimate", h.Admin.Setting.EstimateMembership)
 		adminSettings.PUT("", h.Admin.Setting.UpdateSettings)
 		adminSettings.GET("/gateway-error-messages", h.Admin.Setting.GetGatewayErrorMessages)

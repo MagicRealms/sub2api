@@ -101,7 +101,7 @@ import BaseDialog from '@/components/common/BaseDialog.vue'
 import PlazaFilterBar from './PlazaFilterBar.vue'
 import PlazaModelCard from './PlazaModelCard.vue'
 import PlazaGroupSection from './PlazaGroupSection.vue'
-import { modelKind, modelPlazaPlatformLabel, modelRate, type PlazaModelEntry, type PlazaModelVariant } from './modelCards'
+import { hasMemberRate, modelKind, modelPlazaPlatformLabel, modelRate, type PlazaModelEntry, type PlazaModelVariant } from './modelCards'
 import type { ModelPlazaGroup, ModelPlazaResponse } from '@/api/modelPlaza'
 import { useAuthStore } from '@/stores/auth'
 
@@ -151,7 +151,9 @@ const detailGroup = computed(() => {
   if (!detail.value) return null
   const group = props.response?.groups.find(g => g.id === detail.value?.group.id)
   const model = group?.models.find(m => m.name === detail.value?.model.name && m.platform === detail.value?.model.platform)
-  return group && model ? { ...group, models: [model] } : null
+  if (!group || !model) return null
+  const userRate = hasMemberRate({ group, model }) ? group.membership_rate : group.user_rate_multiplier
+  return { ...group, user_rate_multiplier: userRate, models: [model] }
 })
 const uniqueModelCount = computed(() => new Set((props.response?.groups ?? []).flatMap(g => g.models.map(m => `${m.platform}:${m.name}`))).size)
 const searchActive = computed(() => selectedKind.value !== 'all' || selectedPlatform.value !== 'all' ||
@@ -164,9 +166,9 @@ const descriptionHtml = computed(() => {
   return DOMPurify.sanitize(marked.parse(md) as string)
 })
 
-/** 生效倍率 = 用户专属倍率 ?? 分组默认倍率。 */
+/** 专属倍率优先。混合分组的非文本模型仍按原价筛选。 */
 function effectiveRate(g: ModelPlazaGroup): number {
-  return g.user_rate_multiplier ?? g.rate_multiplier
+  return g.user_rate_multiplier ?? (g.membership_rate != null && g.models.some(model => hasMemberRate({ group: g, model })) ? g.membership_rate : g.rate_multiplier)
 }
 
 const platformSamples = computed(() => {
@@ -191,7 +193,7 @@ const groupOptions = computed(() =>
 
 /** 全量生效倍率;当前组合下不可用的项由 FilterBar 置灰而非隐藏。 */
 const rates = computed(() =>
-  [...new Set((props.response?.groups ?? []).map(effectiveRate))].sort((a, b) => a - b)
+  [...new Set((props.response?.groups ?? []).flatMap(g => g.membership_rate == null ? [effectiveRate(g)] : g.models.map(model => modelRate({ group: g, model }))))].sort((a, b) => a - b)
 )
 
 /** 数据刷新后选中的倍率可能不复存在,重置为全部。 */
@@ -211,7 +213,11 @@ const matchingGroups = computed(() => {
     groups = groups.filter((g) => g.id === selectedGroupId.value)
   }
   if (selectedRate.value !== 'all') {
-    groups = groups.filter((g) => effectiveRate(g) === selectedRate.value)
+    groups = groups.flatMap(g => {
+      if (g.membership_rate == null) return effectiveRate(g) === selectedRate.value ? [g] : []
+      const models = g.models.filter(model => modelRate({ group: g, model }) === selectedRate.value)
+      return models.length ? [{ ...g, models }] : []
+    })
   }
   if (selectedMode.value !== 'all') {
     groups = groups
