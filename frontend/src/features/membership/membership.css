@@ -85,6 +85,20 @@
 .vip .v-editor :is(th,td) { padding: 10px; }
 .vip .v-editor td input { min-width: 76px; max-width: 110px; }
 .vip .v-editor td small { margin-top: 4px; color: var(--blue); }
+.vip .v-group-cell { display: flex; align-items: center; gap: 14px; }
+.vip .v-order-heading, .vip .v-group-cell .v-order { flex: none; width: 90px; text-align: center; }
+.vip .v-order { display: flex; align-items: center; color: var(--muted); }
+.vip .v-order > * { display: grid; place-items: center; width: 30px; height: 32px; border-radius: 8px; }
+.vip .v-order-grip { cursor: grab; user-select: none; touch-action: none; }
+.vip .v-order-grip:active { cursor: grabbing; }
+.vip .v-order button { border: 1px solid var(--line); background: var(--wash); }
+.vip .v-order button:first-of-type { border-radius: 8px 0 0 8px; }
+.vip .v-order button:last-of-type { border-radius: 0 8px 8px 0; border-left: 0; }
+.vip .v-order button:disabled, .vip .v-order-grip[aria-disabled=true] { opacity: .35; cursor: default; }
+.vip .v-order button:enabled:is(:hover,:focus-visible), .vip .v-order-grip[aria-disabled=false]:hover {
+  color: var(--blue); background: var(--soft);
+}
+.vip .v-editor .v-order-ghost > :is(th,td) { background: var(--soft); }
 @container member (max-width: 980px) {
   .vip .vip-overview { grid-template-columns: minmax(0,1fr); }
   .vip .v-levels { grid-template-columns: repeat(auto-fit,minmax(min(160px,100%),1fr)); }
@@ -99,6 +113,11 @@
   .vip .member-title { flex-basis: 100%; }
   .vip .v-table :is(th,td) { padding: 9px; }
   .vip .v-table th:first-child { max-width: 106px; min-width: 84px; white-space: normal; }
+  .vip .v-editor th:first-child { min-width: 128px; max-width: 128px; overflow-wrap: anywhere; }
+  .vip .v-group-cell { flex-direction: column-reverse; align-items: flex-start; gap: 6px; }
+  .vip .v-order-heading { display: none; }
+  .vip .v-group-cell .v-order { width: 108px; }
+  .vip .v-order > * { width: 36px; height: 36px; }
   .vip .v-table th .member-link { overflow-wrap: anywhere; gap: 3px; }
   .vip .v-table th .member-link svg { display: none; }
   .vip .vip-quote { grid-template-columns: 1fr 1fr; }

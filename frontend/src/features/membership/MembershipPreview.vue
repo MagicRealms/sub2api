@@ -53,9 +53,9 @@
     </header>
     <fieldset v-if="rules" class="member-stack" :disabled="busy && !estimating">
       <OfferPreview v-show="!invalid && page === 'view'" v-model="rules" :catalog="catalog" @edit="page='rules'" />
-      <RulesEditor v-if="page === 'rules'" v-model="rules" :catalog="catalog" @reset="reset" @preview="page='view'" />
+      <RulesEditor v-if="page === 'rules'" v-model="rules" :catalog="catalog" :busy="busy" @reset="reset" @preview="page='view'" />
       <ImpactPanel v-if="page === 'report'" :rules="rules" :catalog="catalog" :report="report" :busy="busy"
-        :invalid="!!invalid" :stale="estimateKey !== snapshot" @estimate="estimate" />
+        :invalid="!!invalid" :stale="estimateKey !== estimateSnapshot" @estimate="estimate" />
     </fieldset>
     <BaseDialog :show="!!pending" :title="actionTitle" @close="!publishing && (pending=null)">
       <div v-if="pending" class="market-theme vip v-stack">
@@ -114,6 +114,10 @@ const draft = ref<Draft>({ version: 0, rules: null })
 const rules = ref<Rules>()
 const saved = ref('')
 const snapshot = computed(() => JSON.stringify(rules.value))
+// Reordering is a draft change, but estimates are keyed by group ID, independent of display order.
+const estimateSnapshot = computed(() => rules.value ? JSON.stringify({
+  ...rules.value, groups: [...rules.value.groups].sort((a, b) => a.group_id - b.group_id)
+}) : '')
 const dirty = computed(() => !!rules.value && saved.value !== snapshot.value)
 const loading = ref(false)
 const saving = ref(false)
@@ -225,7 +229,7 @@ async function estimate() {
   if (!rules.value || busy.value || invalid.value) return
   estimating.value = true
   error.value = ''
-  const key = snapshot.value
+  const key = estimateSnapshot.value
   try {
     report.value = (await apiClient.post<Report>(endpoint + '/estimate', rules.value, { timeout: 15000 })).data
     estimateKey.value = key
