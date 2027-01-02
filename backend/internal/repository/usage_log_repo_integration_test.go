@@ -902,10 +902,12 @@ func (s *UsageLogRepoSuite) TestGetUserDashboardStatsCombinedWindows() {
 	inactive := mustCreateApiKey(s.T(), s.client, &service.APIKey{UserID: user.ID, Key: "sk-combined-inactive", Name: "inactive"})
 	s.Require().NoError(s.client.APIKey.UpdateOneID(inactive.ID).SetStatus("inactive").Exec(s.ctx))
 	account := mustCreateAccount(s.T(), s.client, &service.Account{Name: "combined-dashboard"})
-	s.createUsageLog(user, key, account, 10, 5, .5, usagestats.DashboardDay(time.Now()).Add(-time.Hour))
-	s.createUsageLog(user, key, account, 20, 7, .7, usagestats.DashboardDay(time.Now()).Add(time.Hour))
+	now := time.Now()
+	start := usagestats.DashboardDay(now)
+	s.createUsageLog(user, key, account, 10, 5, .5, start.Add(-time.Hour))
+	s.createUsageLog(user, key, account, 20, 7, .7, start)
 	for i := 0; i < 6; i++ {
-		s.createUsageLog(user, key, account, 3, 2, .1, time.Now().Add(-time.Minute))
+		s.createUsageLog(user, key, account, 3, 2, .1, now)
 	}
 	stats, err := s.repo.GetUserDashboardStats(s.ctx, user.ID)
 	s.Require().NoError(err)
@@ -918,7 +920,13 @@ func (s *UsageLogRepoSuite) TestGetUserDashboardStatsCombinedWindows() {
 	s.Require().InDelta(1.8, stats.TotalActualCost, 1e-8)
 	s.Require().InDelta(1.3, stats.TodayActualCost, 1e-8)
 	s.Require().Equal(int64(1), stats.Rpm)
-	s.Require().Equal(int64(6), stats.Tpm)
+	// During the first five minutes of the Beijing day, the midnight
+	// sample also belongs to the recent window.
+	recent := int64(6 * (3 + 2))
+	if now.Sub(start) < 5*time.Minute {
+		recent += 20 + 7
+	}
+	s.Require().Equal(recent/5, stats.Tpm)
 	ctx, cancel := context.WithCancel(s.ctx)
 	cancel()
 	_, err = s.repo.GetUserDashboardStats(ctx, user.ID)

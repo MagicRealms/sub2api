@@ -12,11 +12,16 @@
           {{ tab.name }}
         </button>
       </div>
+      <button type="button" class="member-link" data-testid="membership-rules" @click="compare=true"><Icon name="infoCircle" size="sm" />{{ tr('会员机制','How it works') }}</button>
       <button class="member-link" @click="details=true"><Icon name="clock" size="sm" />{{ tr('会员值明细','Points history') }}</button>
     </div>
     <div class="member-body vip-overview">
       <MembershipCard :rules="view" :current="current" :tier="view.tier">
-        <div class="v-row v-muted"><Icon name="calendar" size="sm" />{{ cycleName(view.cycle) }} · {{ tr('北京时间','UTC+8') }}</div>
+        <button type="button" class="v-cycle" data-testid="customer-period" @click="compare=true">
+          <Icon name="calendar" size="md" /><b>{{ cycleName(view.cycle) }}</b>
+          <span class="v-right">{{ admin || !view.alternate ? tr('查看规则','Rules') : !active ? tr('对比试算','Compare') : view.next_switch_at ? tr('查看切换时间','Next change') : tr('对比与切换','Compare & switch') }}</span>
+          <Icon name="chevronRight" size="sm" />
+        </button>
       </MembershipCard>
       <div class="v-stack">
         <p class="v-alert" :class="active ? 'v-green' : 'v-blue'">
@@ -33,10 +38,10 @@
             </tr></thead>
             <tbody>
               <tr v-for="(level,i) in view.levels" :key="i" :class="{ 'is-current': view.tier===i+1 }">
-                <th><Icon v-if="view.tier===i+1" name="checkCircle" size="sm" class="mr-1 inline" />{{ level.name }}</th>
+                <th scope="row"><span class="v-tier"><MemberEmblem :tier="i+1" :size="24" />{{ level.name }}</span></th>
                 <td>≥ {{ level.points }}</td>
                 <td v-for="g in view.groups" :key="g.id">
-                  <b>{{ multiplier(g.rates[i]) }}</b>
+                  <b class="v-rate">{{ memberMultiplier(g.rates[i]) }}</b>
                   <small v-if="g.rates[i]<g.base">{{ tr('减免 ','Save ') }}{{ +((1-g.rates[i]/g.base)*100).toFixed(2) }}%</small>
                 </td>
                 <td>{{ level.concurrency }}</td>
@@ -49,6 +54,8 @@
         </p>
       </div>
     </div>
+    <MemberPeriodDialog v-if="compare" :view="view" :admin="admin" :active="active" :concurrency="concurrency"
+      :today="membership.today ?? ''" :busy="busy" @close="compare=false" @choose="choose" />
     <BaseDialog :show="details" :title="tr('会员值明细','Points history')" @close="details=false">
       <div class="market-theme vip v-stack">
         <p>{{ cycleName(view.cycle) }} · {{ tr('按北京时间汇总','Daily totals in UTC+8') }}</p>
@@ -63,10 +70,14 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { Icon } from '@/components/icons'
 import BaseDialog from '@/components/common/BaseDialog.vue'
-import { balance, lastDay, multiplier, type Membership, type Target } from './rules'
+import { apiClient } from '@/api/client'
+import { useAppStore } from '@/stores/app'
+import MemberPeriodDialog from './MemberPeriodDialog.vue'
+import MemberEmblem from './MemberEmblem.vue'
+import { periodBalance, lastDay, multiplier, memberMultiplier, type Membership, type Target, type Cycle } from './rules'
 import MembershipCard from './MembershipCard.vue'
 import { useCopy } from './useCopy'
 import './membership.css'
@@ -75,8 +86,44 @@ const { tr, cycleName } = useCopy()
 const mode = ref<Target>(props.membership.live ? 'live' : 'preview')
 const tabs = computed(() => [{ id: 'live', name: tr('正式权益','Live benefits') }, { id: 'preview', name: tr('预览方案','Preview') }] as const)
 const details = ref(false)
-const view = computed(() => props.membership[mode.value])
+const emit = defineEmits<{ refresh: [] }>()
+const app = useAppStore()
 const active = computed(() => mode.value === 'live' && !props.admin)
-const current = computed(() => balance((view.value?.days ?? []).map(d => ({ date: d.date, amount: Number(d.amount), bonus: 0 })),
-  view.value?.cycle ?? 'rolling', props.membership.today ?? ''))
+const compare = ref(false)
+const busy = ref(false)
+const trial = ref<Cycle>()
+const published = computed(() => props.membership[mode.value])
+const view = computed(() => {
+  const v = published.value
+  if (mode.value !== 'preview' || !v?.alternate || trial.value !== v.alternate.cycle) return v
+  return { ...v, ...v.alternate, alternate: { cycle: v.cycle, tier: v.tier, days: v.days } }
+})
+const current = computed(() => periodBalance(view.value!, props.membership.today ?? ''))
+watch([mode, () => published.value?.revision, () => published.value?.choice_version, () => props.membership.today], () => {
+  trial.value = undefined
+  compare.value = false
+  details.value = false
+})
+
+async function choose() {
+  const v = view.value
+  if (!v?.alternate || busy.value || props.admin) return
+  if (!active.value) {
+    trial.value = v.alternate.cycle
+    compare.value = false
+    return
+  }
+  if (v.next_switch_at || v.choice_version == null) return
+  busy.value = true
+  try {
+    await apiClient.put('/user/membership/cycle', { cycle: v.alternate.cycle, revision: v.revision, choice_version: v.choice_version })
+    app.showSuccess(tr('已切换至', 'Switched to ') + cycleName(v.alternate.cycle))
+  } catch {
+    app.showError(tr('未能确认切换，请查看刷新后的周期和可切换时间。', 'Could not confirm the switch. Check the refreshed period and next available time.'))
+  } finally {
+    compare.value = false
+    busy.value = false
+    emit('refresh')
+  }
+}
 </script>

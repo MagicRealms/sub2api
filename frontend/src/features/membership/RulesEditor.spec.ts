@@ -65,3 +65,14 @@ describe('Membership discount order', () => {
     expect(control('下移 GPT-Plus').attributes('disabled')).toBeDefined()
   })
 })
+
+it('keeps one period enabled and restores the rolling default with both enabled', async () => {
+  const { wrapper, rules } = setup()
+  await wrapper.get('[data-testid="enable-rolling"]').trigger('click')
+  expect(rules.enabled_cycles).toEqual(['month'])
+  expect(rules.cycle).toBe('month')
+  expect(wrapper.get('[data-testid="enable-month"]').attributes('disabled')).toBeDefined()
+  await wrapper.get('[data-testid="enable-rolling"]').trigger('click')
+  expect(rules.enabled_cycles).toEqual(['rolling','month'])
+  expect(rules.cycle).toBe('rolling')
+})

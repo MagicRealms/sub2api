@@ -4,7 +4,7 @@
       <span class="member-symbol"><Icon name="chartBar" size="md" /></span>
       <div class="member-title">
         <h2>{{ tr('按历史用量测算','Historical estimate') }}</h2>
-        <p>{{ tr('近 7 天 · 按每笔请求发生时的会员值和实扣倍率试算，两种周期一起比较。', 'Last 7 days · Both policies use points and actual rates at the time of each request.') }}</p>
+        <p>{{ tr('近 7 天 · 按每笔请求发生时的会员值和实扣倍率试算，分别模拟所有用户选择同一周期的情况。', 'Last 7 days · Both policies use points and actual rates at the time of each request.') }}</p>
       </div>
       <button class="member-action is-primary" :disabled="busy || invalid" data-testid="estimate" @click="emit('estimate')">
         <Icon name="calculator" size="sm" />{{ busy ? tr('请稍候…','Please wait…') : report ? tr('重新测算','Recalculate') : tr('开始测算','Calculate') }}
@@ -16,7 +16,7 @@
         <div class="v-comparison" data-testid="impact-result">
           <article v-for="item in totals" :key="item.cycle" :class="{current:item.cycle===rules.cycle}">
             <div class="v-row"><Icon name="calendar" size="md" /><b>{{ cycleName(item.cycle) }}</b>
-              <span v-if="item.cycle===rules.cycle" class="v-pill">{{ tr('草稿周期','Selected') }}</span>
+              <span v-if="item.cycle===rules.cycle" class="v-pill">{{ tr('默认周期','Default') }}</span>
             </div>
             <div><small>{{ tr('预计少扣','Estimated savings') }}</small>
               <strong :title="usd(item.savings)">{{ summary(item.savings) }}</strong>

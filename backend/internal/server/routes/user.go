@@ -31,6 +31,7 @@ func RegisterUserRoutes(
 		{
 			user.GET("/profile", h.User.GetProfile)
 			user.GET("/membership", h.APIKey.GetMembership)
+			user.PUT("/membership/cycle", h.APIKey.ChooseMembershipCycle)
 			if h.MCPOAuth != nil {
 				user.GET("/mcp/config", h.MCPOAuth.ConnectionConfig)
 				user.GET("/mcp/grants", h.MCPOAuth.ListGrants)

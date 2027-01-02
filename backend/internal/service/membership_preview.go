@@ -32,6 +32,7 @@ type MembershipGroup struct {
 }
 
 type MembershipRules struct {
+	EnabledCycles  []string          `json:"enabled_cycles,omitempty"`
 	Cycle          string            `json:"cycle"`
 	CooldownMonths int               `json:"cooldown_months"`
 	Budget         float64           `json:"budget"`
@@ -82,6 +83,14 @@ func (rules *MembershipRules) Valid() bool {
 	if rules == nil || (rules.Cycle != "rolling" && rules.Cycle != "month") || rules.CooldownMonths < 0 || rules.CooldownMonths > 12 ||
 		!inMembershipRange(rules.Budget, 1e9) || len(rules.Levels) != 5 || len(rules.Groups) > 100 || rules.Groups == nil {
 		return false
+	}
+	if rules.EnabledCycles != nil {
+		if len(rules.EnabledCycles) < 1 || len(rules.EnabledCycles) > 2 || !rules.available(rules.Cycle) {
+			return false
+		}
+		if len(rules.EnabledCycles) == 2 && (!rules.available("rolling") || !rules.available("month")) {
+			return false
+		}
 	}
 	prev := 0
 	prevSlots := 0

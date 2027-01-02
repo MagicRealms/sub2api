@@ -4,6 +4,7 @@ export type Cycle = 'rolling' | 'month'
 export type CatalogGroup = Pick<Group, 'id' | 'name' | 'rate_multiplier' | 'status' | 'subscription_type' | 'is_exclusive'>
 export type Offer = { group_id: number; discounts: number[]; floor: number }
 export type Rules = {
+  enabled_cycles?: Cycle[]
   cycle: Cycle
   cooldown_months: number
   budget: number
@@ -13,10 +14,13 @@ export type Rules = {
 export type Target = 'preview' | 'live'
 export type Publication = { revision: number; published_at: string; rules: Rules }
 export type Draft = { version: number; revision?: number; updated_at?: string; rules: Rules | null } & Partial<Record<Target, Publication>>
-export type MemberView = Pick<Rules, 'cycle' | 'levels'> & {
+export type MemberPeriod = { cycle: Cycle; tier: number; days: { date: string; amount: string }[] }
+export type MemberView = Pick<Rules, 'levels'> & MemberPeriod & {
   revision: number
-  tier: number
-  days: { date: string; amount: string }[]
+  alternate?: MemberPeriod
+  cooldown_months?: number
+  choice_version?: number
+  next_switch_at?: string
   groups: { id: number; name: string; base: number; rates: number[] }[]
 }
 export type Membership = { today?: string; live?: MemberView; preview?: MemberView }
@@ -38,7 +42,7 @@ export function preset(catalog: CatalogGroup[]): Rules {
     if (match) groups.push({ group_id: match.id, floor: 0.01, discounts: name === 'GPT-Pro' ? [2, 3, 4, 5, 6] : [1, 2, 3, 4, 5] })
   }
   return {
-    cycle: 'rolling', cooldown_months: 3, budget: 15,
+    cycle: 'rolling', enabled_cycles: [...cycles], cooldown_months: 3, budget: 15,
     levels: [20, 50, 100, 300, 500].map((points, i) => ({
       name: 'VIP' + (i + 1), points, concurrency: [22, 24, 28, 32, 40][i]
     })),
@@ -49,7 +53,13 @@ export function preset(catalog: CatalogGroup[]): Rules {
 const integer = (n: number, min: number, max: number) => Number.isInteger(n) && n >= min && n <= max
 const decimal = (n: number, max: number) => Number.isFinite(n) && n >= 0 && n <= max && Math.abs(n * 1e4 - Math.round(n * 1e4)) < 1e-6
 
+export function enabledPeriods(r: Rules) {
+  return cycles.filter(c => (r.enabled_cycles ?? cycles).includes(c))
+}
+
 export function validate(r: Rules) {
+  const enabled = enabledPeriods(r)
+  if (!enabled.includes(r.cycle) || (r.enabled_cycles && enabled.length !== r.enabled_cycles.length)) return 'settings'
   if (!cycles.includes(r.cycle) || !integer(r.cooldown_months, 0, 12) || !decimal(r.budget, 1e9)) return 'settings'
   if (r.levels.length !== 5 || r.levels.some((v, i, a) => !v.name.trim() || Array.from(v.name).length > 16 ||
     !integer(v.points, (a[i - 1]?.points ?? 0) + 1, 1e8) || !integer(v.concurrency, a[i - 1]?.concurrency ?? 1, 10000))) return 'levels'
@@ -94,3 +104,9 @@ export function quote(base: number, offer: Offer, tier: number, amount = 1, excl
 }
 export const multiplier = (v: number) => +v.toFixed(8) + '×'
 export const usd = (v: number) => '$' + v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 6 })
+
+const rateLabel = new Intl.NumberFormat('en-US', { minimumFractionDigits: 3, maximumFractionDigits: 8, useGrouping: false })
+export const memberMultiplier = (rate: number) => rateLabel.format(rate) + '×'
+export function periodBalance(period: MemberPeriod, today: string) {
+  return balance(period.days.map(day => ({ date: day.date, amount: Number(day.amount), bonus: 0 })), period.cycle, today)
+}

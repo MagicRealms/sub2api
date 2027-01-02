@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"time"
 
@@ -86,61 +87,80 @@ const membershipFundsSQL = `
   AND completed_at >= $1::timestamptz - interval '37 days' AND completed_at <= $1
 `
 
-// MembershipFacts reads a single user's daily principal and custom-rate flags in
-// one snapshot. No order identifiers, payment details or codes leave the query.
+// Both the gateway and Profile read the selected period and principal in the
+// same statement. Only the gateway/profile query needs custom group flags.
 func (r *settingRepository) MembershipFacts(ctx context.Context, userID int64, at time.Time) (service.MembershipFacts, error) {
-	const query = `WITH funds AS (` + membershipFundsSQL + `)
- SELECT to_char(paid AT TIME ZONE 'Asia/Shanghai','YYYY-MM-DD') AS day, sum(principal)::numeric, 0::bigint
- FROM funds WHERE uid=$2 AND principal>0 AND paid >= LEAST(
- ((($1::timestamptz AT TIME ZONE 'Asia/Shanghai')::date-29)::timestamp AT TIME ZONE 'Asia/Shanghai'),
- date_trunc('month',$1::timestamptz,'Asia/Shanghai'))
- GROUP BY 1
- UNION ALL
- SELECT '',0::numeric,group_id FROM user_group_rate_multipliers WHERE user_id=$2 AND rate_multiplier IS NOT NULL
- ORDER BY 1`
-	var f service.MembershipFacts
-	rows, err := clientFromContext(ctx, r.client).QueryContext(ctx, query, at, userID)
-	if err != nil {
-		return f, err
-	}
-	defer func() { _ = rows.Close() }()
-	f.Custom = make(map[int64]bool)
-	for rows.Next() {
-		var day service.MembershipDay
-		var gid int64
-		if err := rows.Scan(&day.Date, &day.Amount, &gid); err != nil {
-			return f, err
-		}
-		if gid > 0 {
-			f.Custom[gid] = true
-		} else {
-			f.Days = append(f.Days, day)
-		}
-	}
-	return f, rows.Err()
+	page, err := r.membershipFacts(ctx, []int64{userID}, at, true)
+	return page[userID], err
 }
 
-// MembershipDaysByUser loads only the current admin page, without the
-// per-group pricing data used by MembershipFacts. evaluate applies the
-// publication's calendar window to these same daily principal amounts.
-func (r *settingRepository) MembershipDaysByUser(ctx context.Context, ids []int64, at time.Time) (map[int64][]service.MembershipDay, error) {
-	const query = `WITH funds AS (` + membershipFundsSQL + `)
- SELECT uid, to_char(paid AT TIME ZONE 'Asia/Shanghai','YYYY-MM-DD'), sum(principal)
- FROM funds WHERE uid = ANY($2::bigint[]) AND principal > 0
- GROUP BY 1, 2 ORDER BY 1, 2`
-	rows, err := clientFromContext(ctx, r.client).QueryContext(ctx, query, at, pq.Array(ids))
+func (r *settingRepository) MembershipPageFacts(ctx context.Context, ids []int64, at time.Time) (map[int64]service.MembershipFacts, error) {
+	return r.membershipFacts(ctx, ids, at, false)
+}
+
+func (r *settingRepository) membershipFacts(ctx context.Context, ids []int64, at time.Time, custom bool) (map[int64]service.MembershipFacts, error) {
+	const query = `WITH funds AS (` + membershipFundsSQL + `), facts(uid, day, amount, gid) AS (
+     SELECT uid, to_char(paid AT TIME ZONE 'Asia/Shanghai','YYYY-MM-DD'), sum(principal), 0::bigint
+     FROM funds WHERE uid=ANY($2::bigint[]) AND principal>0 AND paid >= LEAST(
+      ((($1::timestamptz AT TIME ZONE 'Asia/Shanghai')::date-29)::timestamp AT TIME ZONE 'Asia/Shanghai'),
+      date_trunc('month',$1::timestamptz,'Asia/Shanghai'))
+     GROUP BY 1, 2
+     UNION ALL
+     SELECT user_id, '',0::numeric,group_id FROM user_group_rate_multipliers
+     WHERE $3::boolean AND user_id=ANY($2::bigint[]) AND rate_multiplier IS NOT NULL
+    )
+    SELECT u.id, COALESCE(f.day,''),COALESCE(f.amount,0),COALESCE(f.gid,0),
+           COALESCE(c.cycle,''), COALESCE(c.version,0), c.confirmed_at
+    FROM unnest($2::bigint[]) AS u(id)
+    LEFT JOIN facts f ON f.uid=u.id
+    LEFT JOIN user_membership_cycles c ON c.user_id=u.id ORDER BY 1,2`
+	rows, err := clientFromContext(ctx, r.client).QueryContext(ctx, query, at, pq.Array(ids), custom)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = rows.Close() }()
-	days := make(map[int64][]service.MembershipDay, len(ids))
+	page := make(map[int64]service.MembershipFacts, len(ids))
 	for rows.Next() {
-		var uid int64
-		var d service.MembershipDay
-		if err := rows.Scan(&uid, &d.Date, &d.Amount); err != nil {
+		var uid, gid int64
+		var day service.MembershipDay
+		var choice service.MembershipChoice
+		var at sql.NullTime
+		if err := rows.Scan(&uid, &day.Date, &day.Amount, &gid, &choice.Cycle, &choice.Version, &at); err != nil {
 			return nil, err
 		}
-		days[uid] = append(days[uid], d)
+		choice.ConfirmedAt = at.Time
+		f := page[uid]
+		f.Choice = choice
+		if gid > 0 {
+			if f.Custom == nil {
+				f.Custom = make(map[int64]bool)
+			}
+			f.Custom[gid] = true
+		} else if day.Date != "" {
+			f.Days = append(f.Days, day)
+		}
+		page[uid] = f
 	}
-	return days, rows.Err()
+	return page, rows.Err()
+}
+
+// Hold a shared lock on the exact publication validated by the service and
+// check the account again. A concurrent confirmation cannot reset the lockout.
+func (r *settingRepository) SaveMembershipChoice(ctx context.Context, uid int64, key, raw string, next service.MembershipChoice) (bool, error) {
+	const query = `WITH eligible AS MATERIALIZED (
+        SELECT u.id FROM users u CROSS JOIN settings s
+        WHERE s.key=$2 AND s.value=$3 AND u.id=$1 AND u.role='user' AND u.status='active' AND u.deleted_at IS NULL
+        FOR SHARE OF u,s
+    )
+    INSERT INTO user_membership_cycles(user_id,cycle,confirmed_at,version)
+    SELECT id,$4,$5,$6 FROM eligible
+    WHERE $6::bigint=1 OR EXISTS (SELECT 1 FROM user_membership_cycles WHERE user_id=$1 AND version=$6::bigint-1)
+    ON CONFLICT (user_id) DO UPDATE SET cycle=excluded.cycle, confirmed_at=excluded.confirmed_at, version=excluded.version
+    WHERE user_membership_cycles.version=excluded.version-1 AND user_membership_cycles.cycle<>excluded.cycle`
+	res, err := clientFromContext(ctx, r.client).ExecContext(ctx, query, uid, key, raw, next.Cycle, next.ConfirmedAt, next.Version)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n == 1, err
 }

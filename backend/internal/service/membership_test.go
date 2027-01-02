@@ -51,16 +51,16 @@ type badgeTestStore struct {
 	fail    bool
 }
 
-func (m *badgeTestStore) MembershipDaysByUser(_ context.Context, ids []int64, at time.Time) (map[int64][]MembershipDay, error) {
+func (m *badgeTestStore) MembershipPageFacts(_ context.Context, ids []int64, at time.Time) (map[int64]MembershipFacts, error) {
 	m.batches = append(m.batches, ids)
 	if m.fail {
 		return nil, errors.New("batch unavailable")
 	}
 	now := at.In(membershipZone)
-	return map[int64][]MembershipDay{
-		1: {{Date: now.Format(time.DateOnly), Amount: decimal.NewFromInt(10)}},
-		2: {{Date: now.Format(time.DateOnly), Amount: decimal.NewFromInt(50)}},
-		3: {{Date: now.AddDate(0, 0, -30).Format(time.DateOnly), Amount: decimal.NewFromInt(60)}},
+	return map[int64]MembershipFacts{
+		1: {Days: []MembershipDay{{Date: now.Format(time.DateOnly), Amount: decimal.NewFromInt(10)}}},
+		2: {Days: []MembershipDay{{Date: now.Format(time.DateOnly), Amount: decimal.NewFromInt(50)}}},
+		3: {Days: []MembershipDay{{Date: now.AddDate(0, 0, -30).Format(time.DateOnly), Amount: decimal.NewFromInt(60)}}},
 	}, nil
 }
 
@@ -238,4 +238,90 @@ func TestMembershipSavingsSnapshotExclusions(t *testing.T) {
 	p.Cost = &CostBreakdown{beforeMembership: .002, ActualCost: 0}
 	p.recordMembershipSavings(log)
 	require.JSONEq(t, `{"membership_saved":0.002}`, *log.PriceSnapshot)
+}
+
+func (m *memberTestStore) SaveMembershipChoice(_ context.Context, _ int64, _ string, raw string, choice MembershipChoice) (bool, error) {
+	if raw != m.value || m.facts.Choice.Version+1 != choice.Version {
+		return false, nil
+	}
+	m.facts.Choice = choice
+	return true, nil
+}
+
+func TestMembershipCustomerPeriod(t *testing.T) {
+	ctx := context.Background()
+	db := &memberTestStore{}
+	settings := NewSettingService(db, nil)
+	keys := &APIKeyService{membershipSettings: settings}
+	rules := memberRules()
+	rules.CooldownMonths = 3
+	draft, err := settings.SaveMembershipPreview(ctx, MembershipDraft{Rules: rules})
+	require.NoError(t, err)
+	draft, err = settings.PublishMembership(ctx, draft.Version, "preview", true)
+	require.NoError(t, err)
+	choose := func(cycle string, version int64) error {
+		return keys.ChooseMembershipCycle(ctx, 8, RoleUser, cycle, draft.Revision, version)
+	}
+	require.ErrorIs(t, choose("month", 0), ErrMembershipConflict)
+	require.Zero(t, db.facts.Choice)
+	draft, err = settings.PublishMembership(ctx, draft.Version, "live", true)
+	require.NoError(t, err)
+	require.ErrorIs(t, keys.ChooseMembershipCycle(ctx, 8, RoleAdmin, "month", 1, 0), ErrMembershipInvalid)
+	require.ErrorIs(t, choose("weekly", 0), ErrMembershipInvalid)
+	require.ErrorIs(t, keys.ChooseMembershipCycle(ctx, 8, RoleUser, "month", 99, 0), ErrMembershipConflict)
+	require.ErrorIs(t, choose("rolling", 0), ErrMembershipLocked)
+	require.Zero(t, db.facts.Choice)
+	require.NoError(t, choose("month", 0))
+	require.Equal(t, int64(1), db.facts.Choice.Version)
+	require.ErrorIs(t, choose("rolling", 0), ErrMembershipConflict)
+	require.ErrorIs(t, choose("rolling", 1), ErrMembershipLocked)
+	db.facts.Choice.ConfirmedAt = time.Now().AddDate(0, -4, 0)
+	require.ErrorIs(t, choose("month", 1), ErrMembershipLocked)
+	require.NoError(t, choose("rolling", 1))
+	require.Equal(t, "rolling", db.facts.Choice.Cycle)
+	rules.Cycle = "month"
+	rules.EnabledCycles = []string{"month"}
+	draft, err = settings.SaveMembershipPreview(ctx, MembershipDraft{Version: draft.Version, Rules: rules})
+	require.NoError(t, err)
+	draft, err = settings.PublishMembership(ctx, draft.Version, "live", true)
+	require.NoError(t, err)
+	require.ErrorIs(t, choose("month", 2), ErrMembershipLocked)
+	require.Equal(t, "rolling", db.facts.Choice.Cycle)
+	v := draft.Live.project(8, db.facts, nil, time.Now())
+	require.Equal(t, "month", v.Cycle)
+	require.Nil(t, v.Alternate)
+}
+
+func TestMembershipCalendarChoiceAndBilling(t *testing.T) {
+	for _, pair := range [][2]string{{"2028-01-31", "2028-02-29"}, {"2027-01-30", "2027-02-28"}, {"2027-12-31", "2028-01-31"}} {
+		at, err := time.Parse(time.RFC3339, pair[0]+"T00:15:07+08:00")
+		require.NoError(t, err)
+		choice := MembershipChoice{Version: 1, ConfirmedAt: at.UTC()}
+		require.Equal(t, pair[1]+"T00:15:07+08:00", choice.nextSwitch(1).Format(time.RFC3339))
+		require.True(t, choice.nextSwitch(0).IsZero())
+	}
+	r := memberRules()
+	pub := &MembershipPublication{Revision: 1, Rules: r}
+	now := time.Date(2027, 1, 31, 16, 0, 0, 0, time.UTC)
+	f := MembershipFacts{Days: []MembershipDay{{Date: "2027-01-30", Amount: decimal.NewFromInt(20)}, {Date: "2027-02-01", Amount: decimal.NewFromInt(10)}}}
+	g := Group{ID: 1, RateMultiplier: .2, SubscriptionType: SubscriptionTypeStandard, Status: StatusActive}
+	before, _ := pub.evaluate(1, f, now)
+	f.Choice = MembershipChoice{Version: 1, Cycle: "month", ConfirmedAt: now}
+	after, _ := pub.evaluate(1, f, now)
+	require.Equal(t, 15, before.concurrency(1, RoleUser))
+	require.Equal(t, 5, after.concurrency(1, RoleUser))
+	require.Equal(t, .16, before.rate(&g, .2))
+	require.Equal(t, .18, after.rate(&g, .2))
+	v := pub.project(1, f, []Group{g}, now)
+	require.Equal(t, "month", v.Cycle)
+	require.Equal(t, 1, v.Tier)
+	require.Equal(t, 3, v.Alternate.Tier)
+	require.Equal(t, "rolling", v.Alternate.Cycle)
+	require.Len(t, v.Alternate.Days, 2)
+	require.Equal(t, "rolling", r.Cycle)
+	require.Equal(t, "month", f.Choice.Cycle)
+	for _, bad := range [][]string{{}, {"month"}, {"rolling", "other"}, {"rolling", "rolling"}, {"month", "month", "rolling"}} {
+		r.EnabledCycles = bad
+		require.False(t, r.Valid())
+	}
 }

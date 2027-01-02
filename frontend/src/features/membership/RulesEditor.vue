@@ -12,10 +12,16 @@
       <div class="member-body v-stack">
         <div class="v-settings">
           <div>
-            <b>{{ tr('会员值统计周期','Points policy') }}</b>
-            <div class="member-tabs"><button v-for="c in cycles" :key="c" :aria-pressed="rules.cycle===c" @click="rules.cycle=c">{{ cycleName(c) }}</button></div>
+            <b>{{ tr('允许选择的周期','Available periods') }}</b>
+            <div class="v-row v-period-toggles">
+              <div v-for="c in cycles" :key="c" class="v-row">
+                <Toggle :model-value="enabled.includes(c)" :aria-label="cycleName(c)" :data-testid="'enable-'+c"
+                  :disabled="enabled.length===1 && enabled[0]===c" @update:model-value="setPeriod(c, $event)" />
+                {{ cycleName(c) }}
+              </div>
+            </div>
           </div>
-          <label>{{ tr('试算切换间隔（月）','Simulated interval (months)') }}
+          <label>{{ tr('切换间隔（月）','Switch interval (months)') }}
             <input v-model.number="rules.cooldown_months" type="number" min="0" max="12" />
           </label>
           <label>{{ tr('7 日让利预警线 ($)','7-day savings warning ($)') }}
@@ -24,13 +30,16 @@
         </div>
         <div class="v-levels">
           <div v-for="(l,i) in rules.levels" :key="i" class="v-level">
-            <b class="v-blue">VIP{{ i+1 }}</b>
+            <b class="v-blue v-tier"><MemberEmblem :tier="i+1" :size="22" />VIP{{ i+1 }}</b>
             <label>{{ tr('显示名称','Name') }}<input v-model.trim="l.name" maxlength="16" /></label>
             <label>{{ tr('会员值下限','Min. points') }}<input v-model.number="l.points" type="number" min="1" max="100000000" :data-testid="'level-'+i" /></label>
             <label>{{ tr('档位并发','Tier slots') }}<input v-model.number="l.concurrency" type="number" min="1" max="10000" /></label>
           </div>
         </div>
-        <p class="member-note">{{ tr('正式生效后，并发取原值与档位中的较高值。切换间隔仅供试算，预警线只提示让利超标。','Live benefits retain the higher of existing and tier slots. The interval is for simulation only. Budget warnings are advisory.') }}</p>
+        <p class="member-note">{{ enabled.length === 2
+          ? tr('默认按近 30 天计算，首次切换无需等待。之后每次切换按设置的间隔生效，填 0 可随时切换。', 'The default is the last 30 days. The first switch is immediate. Set 0 to allow unlimited switches.')
+          : tr('只启用一个周期时，所有客户使用该周期，保留原选择。', 'With one period enabled, it applies to all customers. Their previous choices are kept.') }}
+          {{ tr('至少启用一个周期。预览只试算，正式发布后才影响新请求。', 'Keep at least one period enabled. Only live rules affect new requests.') }}</p>
       </div>
     </article>
     <article class="member-sheet">
@@ -82,7 +91,7 @@
                 <td v-for="(l,i) in rules.levels" :key="i">
                   <input v-model.number="o.discounts[i]" type="number" min="0" max="100" step="0.5" :aria-label="title(o)+' '+l.name+' %'" :data-testid="'discount-'+o.group_id+'-'+i" />
                   <small v-if="lookup(o) && Number.isFinite(o.discounts[i]) && Number.isFinite(o.floor)">
-                    {{ multiplier(quote(rate(o),o,i+1).rate) }}
+                    <span class="v-rate">{{ memberMultiplier(quote(rate(o),o,i+1).rate) }}</span>
                   </small>
                 </td>
                 <td><button class="member-link" :aria-label="tr('移除 ','Remove ')+title(o)" @click="rules.groups=rules.groups.filter(row=>row!==o)"><Icon name="trash" size="md" /></button></td>
@@ -105,12 +114,21 @@ import { usePreferredReducedMotion } from '@vueuse/core'
 import { VueDraggable } from 'vue-draggable-plus'
 import { Icon } from '@/components/icons'
 import Select from '@/components/common/Select.vue'
-import { cycles, multiplier, quote, validate, type CatalogGroup, type Offer, type Rules } from './rules'
+import MemberEmblem from './MemberEmblem.vue'
+import Toggle from '@/components/common/Toggle.vue'
+import { cycles, type Cycle, enabledPeriods, memberMultiplier, multiplier, quote, validate, type CatalogGroup, type Offer, type Rules } from './rules'
 import { useCopy } from './useCopy'
 const { tr, cycleName } = useCopy()
 const props = defineProps<{ catalog: CatalogGroup[]; busy: boolean }>()
 const rules = defineModel<Rules>({ required: true })
 const emit = defineEmits<{ reset: []; preview: [] }>()
+const enabled = computed(() => enabledPeriods(rules.value))
+function setPeriod(c: Cycle, on: boolean) {
+  const next = cycles.filter(period => period === c ? on : enabled.value.includes(period))
+  if (!next.length) return
+  rules.value.enabled_cycles = next
+  rules.value.cycle = next[0]
+}
 const newId = ref<number>()
 const available = computed(() => props.catalog.filter(g => !rules.value.groups.some(o => o.group_id === g.id))
   .map(g => ({ label: g.name + ' · ' + multiplier(g.rate_multiplier), value: g.id })))

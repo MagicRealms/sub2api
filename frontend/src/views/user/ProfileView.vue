@@ -41,7 +41,7 @@
 
       <MemberProfile
         v-if="user && hasMembership && section === 'membership'"
-        :key="[user.id, !!membership.live, !!membership.preview].join('-')" :membership="membership" :admin="user.role === 'admin'" :concurrency="user.concurrency"
+        :key="[user.id, !!membership.live, !!membership.preview].join('-')" :membership="membership" :admin="user.role === 'admin'" :concurrency="user.concurrency" @refresh="refresh(true)"
       />
 
       <div v-show="section === 'security'" class="member-pair profile-security">
@@ -91,7 +91,7 @@ const user = computed(() => authStore.user)
 const MemberProfile = defineAsyncComponent(() => import('@/features/membership/MemberProfile.vue'))
 const route = useRoute()
 const router = useRouter()
-const { membership, view, customer, effectiveConcurrency } = useMembership(true)
+const { membership, view, customer, effectiveConcurrency, refresh } = useMembership(true)
 const hasMembership = computed(() => !!view.value)
 type Section = 'membership' | 'account' | 'security' | 'alerts'
 const section = computed<Section>({

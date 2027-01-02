@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { balance, beijingDate, example, lastDay, levelFor, preset, quote, validate, type CatalogGroup } from './rules'
+import { enabledPeriods, memberMultiplier, balance, beijingDate, example, lastDay, levelFor, preset, quote, validate, type CatalogGroup } from './rules'
 
 const pro: CatalogGroup = { id: 10, name: 'GPT-Pro', rate_multiplier: 0.2, is_exclusive: false, status: 'active', subscription_type: 'standard' }
 describe('membership pilot', () => {
@@ -45,5 +45,24 @@ describe('membership pilot', () => {
     r.groups = []
     r.cooldown_months = 13
     expect(validate(r)).toBe('settings')
+  })
+})
+
+describe('membership periods and prices', () => {
+  it('supports old publications and rejects unusable or duplicate periods', () => {
+    const rules = preset([pro])
+    delete rules.enabled_cycles
+    expect(enabledPeriods(rules)).toEqual(['rolling', 'month'])
+    expect(validate(rules)).toBeNull()
+    expect(validate({ ...rules, enabled_cycles: [] })).toBe('settings')
+    expect(validate({ ...rules, enabled_cycles: ['rolling','rolling'] })).toBe('settings')
+    expect(validate({ ...rules, enabled_cycles: ['month'] })).toBe('settings')
+    expect(validate({ ...rules, enabled_cycles: ['month'], cycle: 'month' })).toBeNull()
+  })
+
+  it('preserves precise prices with a minimum of three decimals', () => {
+    expect(memberMultiplier(0.15)).toBe('0.150×')
+    expect(memberMultiplier(0.4365)).toBe('0.4365×')
+    expect(memberMultiplier(0.01234567)).toBe('0.01234567×')
   })
 })

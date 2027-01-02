@@ -139,3 +139,16 @@
 .vip .v-mode button:disabled { cursor: not-allowed; opacity: .62; }
 .vip .v-publish-note { font-size: 13px; color: var(--muted); padding: 0 var(--pad) 12px; }
 .vip .vip-tabs { border-top: 1px solid var(--line); }
+
+/* Keep small tier marks and decimal rates legible across the profile and rule preview. */
+.vip .v-tier { display: inline-flex; align-items: center; gap: 7px; vertical-align: middle; }
+.vip .v-table .v-rate {
+  display: inline-flex; align-items: center; justify-content: center;
+  padding: 2px 9px; border-radius: 999px; font-size: 13px; font-weight: 700;
+  font-variant-numeric: tabular-nums; line-height: 1.45; white-space: nowrap;
+  color: #00684f; background: #d9f8ed; border: 1px solid #acebd8;
+}
+.dark .vip .v-table .v-rate { color: #85f1cd; background: #103f38; border-color: #216653; }
+.vip .v-rate + small { margin-top: 3px; }
+.vip .v-period-toggles { margin-top: 8px; gap: 12px; }
+.vip .v-period-toggles button:disabled { cursor: not-allowed; opacity: .65; }

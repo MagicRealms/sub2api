@@ -52,6 +52,7 @@ type MembershipDay struct {
 	Amount decimal.Decimal `json:"amount"`
 }
 type MembershipFacts struct {
+	Choice MembershipChoice
 	Days   []MembershipDay
 	Custom map[int64]bool
 }
@@ -78,7 +79,7 @@ type membershipBenefit struct {
 func (p *MembershipPublication) evaluate(uid int64, f MembershipFacts, at time.Time) (*membershipBenefit, []MembershipDay) {
 	now := at.In(membershipZone)
 	since := now.AddDate(0, 0, -29)
-	if p.Rules.Cycle == "month" {
+	if p.Rules.cycleFor(f.Choice) == "month" {
 		since = now.AddDate(0, 0, 1-now.Day())
 	}
 	start, end := since.Format(time.DateOnly), now.Format(time.DateOnly)
@@ -255,12 +256,16 @@ type MembershipOfferView struct {
 	Rates []float64 `json:"rates"`
 }
 type MembershipView struct {
-	Revision int64                 `json:"revision"`
-	Cycle    string                `json:"cycle"`
-	Tier     int                   `json:"tier"`
-	Levels   []MembershipLevel     `json:"levels"`
-	Days     []MembershipDay       `json:"days"`
-	Groups   []MembershipOfferView `json:"groups"`
+	Alternate      *MembershipPeriod     `json:"alternate,omitempty"`
+	CooldownMonths int                   `json:"cooldown_months"`
+	ChoiceVersion  int64                 `json:"choice_version"`
+	NextSwitchAt   *time.Time            `json:"next_switch_at,omitempty"`
+	Revision       int64                 `json:"revision"`
+	Cycle          string                `json:"cycle"`
+	Tier           int                   `json:"tier"`
+	Levels         []MembershipLevel     `json:"levels"`
+	Days           []MembershipDay       `json:"days"`
+	Groups         []MembershipOfferView `json:"groups"`
 }
 type MembershipProfile struct {
 	Today   string          `json:"today,omitempty"`
@@ -298,18 +303,18 @@ func (s *SettingService) AdminMembershipBadges(ctx context.Context, users []User
 		return badges, nil
 	}
 	r, ok := s.settingRepo.(interface {
-		MembershipDaysByUser(context.Context, []int64, time.Time) (map[int64][]MembershipDay, error)
+		MembershipPageFacts(context.Context, []int64, time.Time) (map[int64]MembershipFacts, error)
 	})
 	if !ok {
 		return nil, errors.New("membership unavailable")
 	}
 	now := time.Now()
-	days, err := r.MembershipDaysByUser(ctx, ids, now)
+	page, err := r.MembershipPageFacts(ctx, ids, now)
 	if err != nil {
 		return nil, err
 	}
 	for _, uid := range ids {
-		b, _ := plan.evaluate(uid, MembershipFacts{Days: days[uid]}, now)
+		b, _ := plan.evaluate(uid, page[uid], now)
 		badges[uid].Tier = b.tier
 		badges[uid].Preview = pubs.live == nil
 	}
@@ -321,7 +326,22 @@ func (p *MembershipPublication) project(uid int64, f MembershipFacts, groups []G
 		return nil
 	}
 	b, days := p.evaluate(uid, f, now)
-	v := &MembershipView{Revision: p.Revision, Cycle: p.Rules.Cycle, Tier: b.tier, Levels: p.Rules.Levels, Days: days, Groups: []MembershipOfferView{}}
+	v := &MembershipView{Revision: p.Revision, Cycle: p.Rules.cycleFor(f.Choice), Tier: b.tier, Levels: p.Rules.Levels, Days: days, Groups: []MembershipOfferView{}}
+	v.CooldownMonths = p.Rules.CooldownMonths
+	v.ChoiceVersion = f.Choice.Version
+	if next := f.Choice.nextSwitch(v.CooldownMonths); next.After(now) {
+		v.NextSwitchAt = &next
+	}
+	other := "rolling"
+	if v.Cycle == "rolling" {
+		other = "month"
+	}
+	if p.Rules.available(other) {
+		// Project both options from the same snapshot without changing the cached publication.
+		f.Choice.Cycle = other
+		alt, otherDays := p.evaluate(uid, f, now)
+		v.Alternate = &MembershipPeriod{Cycle: other, Tier: alt.tier, Days: otherDays}
+	}
 	for _, o := range p.Rules.Groups {
 		for i := range groups {
 			g := &groups[i]

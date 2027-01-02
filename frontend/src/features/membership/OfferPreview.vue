@@ -10,9 +10,9 @@
         <button class="member-action" @click="emit('edit')"><Icon name="edit" size="sm" />{{ tr('调整权益','Edit benefits') }}</button>
       </div>
       <div class="member-body vip-overview">
-        <MembershipCard :rules="rules" :current="current" :tier="tier">
+        <MembershipCard :rules="{...rules,cycle}" :current="current" :tier="tier">
           <button class="v-cycle" data-testid="compare" @click="compare=true">
-            <Icon name="calendar" size="md" /><b>{{ cycleName(rules.cycle) }}</b>
+            <Icon name="calendar" size="md" /><b>{{ cycleName(cycle) }}</b>
             <span class="v-right">{{ tr('对比与切换','Compare') }}</span><Icon name="chevronRight" size="sm" />
           </button>
         </MembershipCard>
@@ -30,12 +30,12 @@
                 <tr v-for="(l,i) in rules.levels" :key="i" :class="{ 'is-current': tier===i+1 }">
                   <th>
                     <button class="member-link" :title="tr('用此门槛试算','Simulate this tier')" @click="tryTier(l.points)">
-                      <Icon v-if="tier===i+1" name="checkCircle" size="sm" />{{ l.name }}
+                      <MemberEmblem :tier="i+1" :size="23" />{{ l.name }}
                     </button>
                   </th>
                   <td>≥ {{ l.points }}</td>
                   <td v-for="g in groups" :key="g.id">
-                    <b>{{ multiplier(quote(g.rate_multiplier,g.offer,i+1).rate) }}</b>
+                    <b class="v-rate">{{ memberMultiplier(quote(g.rate_multiplier,g.offer,i+1).rate) }}</b>
                     <small>{{ tr('减免 ', 'Save ') }}{{ g.offer.discounts[i] }}%</small>
                   </td>
                   <td>{{ l.concurrency }}</td>
@@ -93,10 +93,10 @@
       <div class="market-theme vip v-stack">
         <p>{{ tr('每实充 1 美元等值本金得 1 点。赠送不计，消费不扣点。','Each $1 of qualifying principal earns 1 point. Bonuses and usage do not change points.') }}</p>
         <div class="v-comparison">
-          <article v-for="item in policies" :key="item.cycle" :class="{current: item.cycle===rules.cycle}">
+          <article v-for="item in policies" :key="item.cycle" :class="{current: item.cycle===cycle}">
             <div class="v-row">
               <Icon name="calendar" size="md" /><b>{{ cycleName(item.cycle) }}</b>
-              <span class="v-pill v-right">{{ item.cycle===rules.cycle ? tr('使用中','Current') : tr('切换后','Alternative') }}</span>
+              <span class="v-pill v-right">{{ item.cycle===cycle ? tr('使用中','Current') : tr('切换后','Alternative') }}</span>
             </div>
             <strong>{{ item.info.score }} {{ tr('点','pt') }} · {{ name(levelFor(rules,item.info.score)) }}</strong>
             <p>{{ item.cycle==='rolling' ? tr('每笔保留 30 天，可跨月。','Each deposit counts for 30 days.') : tr('只算本月，每月 1 日清零。','Only this month counts. Resets on the 1st.') }}</p>
@@ -105,18 +105,18 @@
             <b>{{ item.cycle==='rolling' ? tr('算到 5 月 24 日','Through May 24') : tr('算到 4 月 30 日','Through April 30') }}</b>
           </article>
         </div>
-        <p class="member-note">{{ tr('两种算法使用同一组示例充值，按北京时间计算，包含充值当天。','Both use the same sample deposits. The credit date counts as day one in Beijing time.') }}</p>
-        <p class="member-note">{{ tr('拟定切换间隔 ', 'Proposed interval ') }}{{ rules.cooldown_months }} {{ tr('个月。预览可随时切换，不影响余额。','months. Preview freely without affecting balances.') }}</p>
+        <p class="member-note">{{ tr('使用示例充值，按北京时间计算，包含充值当天。','Using sample deposits. The credit date counts as day one in Beijing time.') }}</p>
+        <p class="member-note">{{ tr('正式切换间隔 ', 'Live interval ') }}{{ rules.cooldown_months }} {{ tr('个月。预览可随时切换，不影响余额。','months. Preview freely without affecting balances.') }}</p>
       </div>
       <template #footer>
         <button class="btn btn-secondary" @click="compare=false">{{ tr('暂不切换','Cancel') }}</button>
-        <button class="btn btn-primary" data-testid="switch-cycle" @click="rules.cycle=alternate;compare=false">{{ tr('改为「','Use “') }}{{ cycleName(alternate) }}{{ tr('」','”') }}</button>
+        <button v-if="policies.length>1" class="btn btn-primary" data-testid="switch-cycle" @click="cycle=alternate;compare=false">{{ tr('改为「','Use “') }}{{ cycleName(alternate) }}{{ tr('」','”') }}</button>
       </template>
     </BaseDialog>
     <BaseDialog :show="details" width="wide" :title="tr('会员值明细','Points history')" @close="details=false">
       <div class="market-theme vip v-stack">
         <div class="v-row">
-          <span class="v-pill">{{ cycleName(rules.cycle) }}</span><b>{{ current.score }} {{ tr('点','points') }} · {{ name(tier) }}</b>
+          <span class="v-pill">{{ cycleName(cycle) }}</span><b>{{ current.score }} {{ tr('点','points') }} · {{ name(tier) }}</b>
           <small>{{ today }} UTC+8</small>
         </div>
         <p class="member-note">{{ tr('可编辑示例充值。赠送金额不计分，明细仅在本次预览有效。','Edit the sample deposits. Bonuses are excluded. Samples are not saved with the draft.') }}</p>
@@ -124,8 +124,8 @@
           <label>{{ tr('充值日期','Date') }}<input v-model="d.date" type="date" :max="today" min="2000-01-01" /></label>
           <label>{{ tr('本金 ($)','Principal ($)') }}<input v-model.number="d.amount" type="number" min="0" step="0.01" /></label>
           <label>{{ tr('赠送 ($)','Bonus ($)') }}<input v-model.number="d.bonus" type="number" min="0" step="0.01" /></label>
-          <div><small>{{ tr('有效至','Valid through') }}</small><b>{{ lastDay(d.date,rules.cycle) || '—' }}</b>
-            <small v-if="!d.date || d.date > today || !(d.amount > 0) || lastDay(d.date,rules.cycle) < today">{{ tr('未计入','Excluded') }}</small>
+          <div><small>{{ tr('有效至','Valid through') }}</small><b>{{ lastDay(d.date,cycle) || '—' }}</b>
+            <small v-if="!d.date || d.date > today || !(d.amount > 0) || lastDay(d.date,cycle) < today">{{ tr('未计入','Excluded') }}</small>
           </div>
           <button class="member-action" :aria-label="tr('移除','Remove') + (i+1)" @click="deposits.splice(i,1)"><Icon name="trash" size="sm" /></button>
         </div>
@@ -140,11 +140,12 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { Icon } from '@/components/icons'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import MembershipCard from './MembershipCard.vue'
-import { balance, beijingDate, cycles, example, lastDay, levelFor, multiplier, quote, usd, type CatalogGroup, type Rules } from './rules'
+import MemberEmblem from './MemberEmblem.vue'
+import { balance, beijingDate, enabledPeriods, memberMultiplier, example, lastDay, levelFor, multiplier, quote, usd, type CatalogGroup, type Rules } from './rules'
 import { useCopy } from './useCopy'
 
 const rules = defineModel<Rules>({ required: true })
@@ -155,9 +156,12 @@ const today = beijingDate()
 const deposits = ref(example(today))
 const compare = ref(false)
 const details = ref(false)
-const alternate = computed(() => rules.value.cycle === 'rolling' ? 'month' : 'rolling')
-const policies = computed(() => cycles.map(cycle => ({cycle, info: balance(deposits.value,cycle,today)})))
-const current = computed(() => balance(deposits.value,rules.value.cycle,today))
+const cycle = ref(rules.value.cycle)
+watch(() => rules.value.cycle, value => { cycle.value = value })
+watch(() => rules.value.enabled_cycles, () => { cycle.value = rules.value.cycle })
+const alternate = computed(() => cycle.value === 'rolling' ? 'month' : 'rolling')
+const policies = computed(() => enabledPeriods(rules.value).map(cycle => ({cycle, info: balance(deposits.value,cycle,today)})))
+const current = computed(() => balance(deposits.value,cycle.value,today))
 const tier = computed(() => levelFor(rules.value,current.value.score))
 const name = (t: number) => rules.value.levels[t-1]?.name ?? tr('普通用户','Standard')
 function tryTier(points: number) {

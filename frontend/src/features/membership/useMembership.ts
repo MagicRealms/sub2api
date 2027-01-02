@@ -59,7 +59,9 @@ const useSnapshot = createSharedComposable(() => {
       const today = dashboardDate()
       const rollover = day !== today
       day = today
-      if (rollover || Date.now() - lastUpdate >= 300_000) void refresh(rollover)
+      const next = membership.value.live?.next_switch_at
+      const unlocked = next && Date.parse(next) <= Date.now()
+      if (rollover || unlocked || Date.now() - lastUpdate >= 300_000) void refresh(rollover)
     }
     const timer = window.setInterval(resume, 30_000)
     const focus = () => { if (!document.hidden) void refresh() }
