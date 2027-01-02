@@ -5,6 +5,7 @@ package repository
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/stretchr/testify/suite"
@@ -179,4 +180,57 @@ func (s *SettingRepoSuite) TestModelCheckProfileCompareAndSet() {
 	value, err := s.repo.GetValue(s.ctx, key)
 	s.Require().NoError(err)
 	s.Equal("added", value)
+}
+
+func (s *SettingRepoSuite) TestMembershipPreview() {
+	c, ctx := s.repo.client, s.ctx
+	u := mustCreateUser(s.T(), c, &service.User{})
+	g := mustCreateGroup(s.T(), c, &service.Group{Name: "trial-only", RateMultiplier: 0.2})
+	key := mustCreateApiKey(s.T(), c, &service.APIKey{UserID: u.ID})
+	acc := mustCreateAccount(s.T(), c, &service.Account{Name: "trial-account"})
+	svc := service.NewSettingService(s.repo, nil)
+	draft, err := svc.MembershipPreview(ctx)
+	s.Require().NoError(err)
+	s.Nil(draft.Rules)
+	r := service.MembershipRules{Cycle: "rolling", CooldownMonths: 3, Budget: 15, Groups: []service.MembershipGroup{{GroupID: g.ID, Floor: 0.19, Discounts: []float64{1, 5, 10, 15, 20}}}}
+	for i := 1; i <= 5; i++ {
+		r.Levels = append(r.Levels, service.MembershipLevel{Name: "level", Points: i * 10, Concurrency: 10 + i})
+	}
+	input := service.MembershipDraft{Rules: &r}
+	saved, err := svc.SaveMembershipPreview(ctx, input)
+	s.Require().NoError(err)
+	s.Equal(int64(1), saved.Version)
+	_, err = svc.SaveMembershipPreview(ctx, input)
+	s.ErrorIs(err, service.ErrMembershipConflict)
+	saved, err = svc.SaveMembershipPreview(ctx, saved)
+	s.Require().NoError(err)
+	s.Equal(int64(2), saved.Version)
+	exec := func(q string, args ...any) {
+		_, err := c.ExecContext(ctx, q, args...)
+		s.Require().NoError(err)
+	}
+	exec(`INSERT INTO redeem_codes(code,type,value,status,used_by,used_at,exclude_from_affiliate) VALUES
+  ('member-principal','balance',30,'used',$1,'2026-04-25 23:00:00+08',false),
+  ('member-away','balance',100,'used',$1,'2026-05-22 10:00:00+08',true)`, u.ID)
+	exec(`INSERT INTO usage_logs(user_id,group_id,api_key_id,account_id,request_id,model,actual_cost,rate_multiplier,billing_type,billing_mode,created_at)
+  VALUES ($1,$2,$3,$4,'trial-1','demo',10,0.2,0,'token','2026-05-24 23:59:59+08'),
+  ($1,$2,$3,$4,'trial-2','demo',10,0.2,0,'token','2026-05-25 00:00:00+08'),
+  ($1,$2,$3,$4,'trial-3','demo',20,0.2,1,'token','2026-05-24 10:00:00+08')`, u.ID, g.ID, key.ID, acc.ID)
+	run := func() map[string]service.MembershipImpact {
+		rows, err := s.repo.EstimateMembership(ctx, r, time.Date(2026, 5, 25, 1, 0, 0, 0, time.UTC))
+		s.Require().NoError(err)
+		sums := map[string]service.MembershipImpact{}
+		for _, row := range rows {
+			if row.GroupID == g.ID {
+				sums[row.Cycle] = row
+			}
+		}
+		return sums
+	}
+	result := run()
+	s.Equal(20.0, result["rolling"].Cost)
+	s.InDelta(0.5, result["rolling"].Savings, 1e-8)
+	s.Zero(result["month"].Savings)
+	exec(`INSERT INTO user_group_rate_multipliers(user_id,group_id,rate_multiplier) VALUES ($1,$2,0.12)`, u.ID, g.ID)
+	s.Empty(run())
 }

@@ -151,6 +151,10 @@ func (r *settingRepository) Delete(ctx context.Context, key string) error {
 // CompareAndSetModelProfiles prevents concurrent admin changes from silently
 // replacing one another. Normal model check settings use a separate row.
 func (r *settingRepository) CompareAndSetModelProfiles(ctx context.Context, key, previous, next string) (bool, error) {
+	return r.compareAndSet(ctx, key, previous, next)
+}
+
+func (r *settingRepository) compareAndSet(ctx context.Context, key, previous, next string) (bool, error) {
 	client := clientFromContext(ctx, r.client)
 	if previous == "" {
 		err := client.Setting.Create().SetKey(key).SetValue(next).SetUpdatedAt(time.Now()).OnConflictColumns(setting.FieldKey).DoNothing().Exec(ctx)

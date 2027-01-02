@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48">
+  <defs>
+    <linearGradient id="sun-blue" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#43b4f6"/><stop offset="1" stop-color="#2f55c5"/></linearGradient>
+    <linearGradient id="sun-gold" x1="0" x2="0" y2="1"><stop stop-color="#fff3b1"/><stop offset="1" stop-color="#f5b147"/></linearGradient>
+  </defs>
+  <path fill="url(#sun-blue)" d="M20 2Q24 0 28 2L42 9Q45 11 45 15V32Q45 36 41 38L28 45Q24 47 20 45L7 38Q3 36 3 32V15Q3 11 6 9Z"/>
+  <path fill="none" stroke="#c2edff" opacity=".65" d="M22 5Q24 4 26 5L39 12Q41 13 41 15V32Q41 34 39 35L26 42Q24 43 22 42L9 35Q7 34 7 32V15Q7 13 9 12Z"/>
+  <path fill="url(#sun-gold)" d="m12 18 7 5 5-9 5 9 7-5-3 12H15Z"/>
+  <path d="M16 33h16" stroke="#ffd787" stroke-width="2" stroke-linecap="round"/>
+  <g fill="#fff3bd"><circle cx="24" cy="13" r="1.6"/><circle cx="12" cy="17" r="1.4"/><circle cx="36" cy="17" r="1.4"/></g>
+</svg>

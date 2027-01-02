@@ -107,4 +107,26 @@ describe('ProfileView', () => {
     expect(wrapper.get('[data-testid="profile-shell"]').html()).toContain('profile-totp-card')
     wrapper.unmount()
   })
+
+  it.each(['admin', 'user'])('gates membership and its deep link for %s', async (role) => {
+    authState.user = { ...authState.user, role }
+    window.history.replaceState({}, '', '/profile?tab=membership')
+    const wrapper = mount(ProfileView, {
+      global: {
+        stubs: {
+          AppLayout: { template: '<div><slot /></div>' },
+          ProfileInfoCard: { template: '<nav><slot name="navigation" /></nav>' },
+          ProfileBalanceNotifyCard: true, ProfilePasswordForm: true, ProfileTotpCard: true,
+          MembershipPreview: true, ProfilePasskeyCard: true, Icon: true
+        }
+      }
+    })
+    await flushPromises()
+    const tab = wrapper.find('[data-testid="membership-tab"]')
+    expect(tab.exists()).toBe(role === 'admin')
+    expect(wrapper.find('membership-preview-stub').exists()).toBe(role === 'admin')
+    if (role === 'admin') expect(tab.attributes('aria-pressed')).toBe('true')
+    wrapper.unmount()
+    window.history.replaceState({}, '', '/')
+  })
 })

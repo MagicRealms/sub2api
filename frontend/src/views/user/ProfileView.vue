@@ -23,6 +23,9 @@
             <button v-if="user && balanceLowNotifyEnabled" type="button" :aria-pressed="section === 'alerts'" @click="section = 'alerts'">
               <Icon name="bell" size="sm" />{{ t('profile.balanceNotify.title') }}
             </button>
+            <button v-if="user?.role === 'admin'" type="button" data-testid="membership-tab" :aria-pressed="section === 'membership'" @click="section = 'membership'">
+              <Icon name="sparkles" size="sm" />{{ locale === 'en' ? 'Membership pilot' : '会员试运营' }}
+            </button>
           </nav>
         </template>
         <template v-if="contactInfo" #support>
@@ -33,6 +36,12 @@
           </aside>
         </template>
       </ProfileInfoCard>
+
+      <MembershipPreview
+        v-if="user?.role === 'admin' && visitedMembership"
+        v-show="section === 'membership'"
+        :key="user.id"
+      />
 
       <div v-show="section === 'security'" class="member-pair profile-security">
         <ProfilePasswordForm />
@@ -57,7 +66,7 @@
 
 <script setup lang="ts">
 import '@/styles/member-pages.css'
-import { computed, onMounted, ref } from 'vue'
+import { computed, defineAsyncComponent, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Icon } from '@/components/icons'
 import AppLayout from '@/components/layout/AppLayout.vue'
@@ -70,12 +79,22 @@ import { isWeChatWebOAuthEnabled } from '@/api/auth'
 import { useAppStore } from '@/stores/app'
 import { useAuthStore } from '@/stores/auth'
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const appStore = useAppStore()
 const authStore = useAuthStore()
 const user = computed(() => authStore.user)
 
-const section = ref<'account' | 'security' | 'alerts'>('account')
+const MembershipPreview = defineAsyncComponent(() => import('@/features/membership/MembershipPreview.vue'))
+const section = ref<'account' | 'security' | 'alerts' | 'membership'>('account')
+const visitedMembership = ref(false)
+watch(section, value => { if (value === 'membership') visitedMembership.value = true }, { flush: 'sync' })
+watch(() => user.value?.role, role => {
+  if (role === 'admin' && new URLSearchParams(window.location.search).get('tab') === 'membership') {
+    section.value = 'membership'
+  } else if (role !== 'admin' && section.value === 'membership') {
+    section.value = 'account'
+  }
+}, { immediate: true })
 const contactInfo = ref('')
 const balanceLowNotifyEnabled = ref(false)
 const systemDefaultThreshold = ref(0)

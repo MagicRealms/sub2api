@@ -596,6 +596,9 @@ func registerSettingsRoutes(admin *gin.RouterGroup, h *handler.Handlers, stepUpA
 	registerScopedAdminKeyRoutes(adminSettings, h, stepUpAuth)
 	{
 		adminSettings.GET("", h.Admin.Setting.GetSettings)
+		adminSettings.GET("/membership-preview", h.Admin.Setting.GetMembershipPreview)
+		adminSettings.PUT("/membership-preview", h.Admin.Setting.SaveMembershipPreview)
+		adminSettings.POST("/membership-preview/estimate", h.Admin.Setting.EstimateMembership)
 		adminSettings.PUT("", h.Admin.Setting.UpdateSettings)
 		adminSettings.GET("/gateway-error-messages", h.Admin.Setting.GetGatewayErrorMessages)
 		adminSettings.PUT("/gateway-error-messages/:reason", h.Admin.Setting.UpdateGatewayErrorMessage)
